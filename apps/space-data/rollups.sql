@@ -12,5 +12,3 @@ CREATE TRIGGER action_delete AFTER DELETE ON space_action_counts BEGIN
   UPDATE action_totals SET left_count=left_count-old.left_count,right_count=right_count-old.right_count WHERE action_id=old.action_id;
   DELETE FROM action_totals WHERE action_id=old.action_id AND left_count=0 AND right_count=0;
 END;
-CREATE INDEX space_changes ON space_versions(revision,day);
-CREATE INDEX keyboard_maps ON activity_days(source,day,json_type(body,'$.appStats'));

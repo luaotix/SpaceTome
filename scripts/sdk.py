@@ -13,8 +13,7 @@ def sha(p):
 def download(entry):
     file = tools/entry['url'].rsplit('/',1)[1]
     if not file.is_file() or sha(file)!=entry['sha256']:
-        subprocess.run(['curl.exe','-fLsS','--retry','3','--connect-timeout','15',
-                        '--max-time','360',entry['url'],'-o',str(file)],check=True)
+        subprocess.run([*runtime_inputs.CURL,entry['url'],'-o',str(file)],check=True)
     if sha(file)!=entry['sha256']:
         raise ValueError(file.name+' digest mismatch')
     print('verified',file.name,flush=True)

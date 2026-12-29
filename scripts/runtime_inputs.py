@@ -1,4 +1,5 @@
 """Restore the three pinned runtime files. Ordinary builds only verify local files."""
+import argparse
 import hashlib
 from pathlib import Path
 import subprocess
@@ -6,6 +7,8 @@ import tempfile
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+CURL = ("curl.exe", "-q", "--proto", "=https", "--proto-redir", "=https", "-fLsS", "--retry", "3",
+        "--connect-timeout", "15", "--max-time", "360")
 NUGET = "https://api.nuget.org/v3-flatcontainer/"
 QUICKJS = "79aa85a8208596dc04333e99726c254d43b9e814803f2100ea593341f2c95b0e"
 # Destination, upstream URL, archive digest, exact member (if any), runtime digest.
@@ -35,9 +38,11 @@ def valid(path, expected):
         return hashlib.file_digest(stream, "sha256").hexdigest() == expected
 
 
-def prepare(fetch=False, root=ROOT):
+def prepare(fetch=False, root=ROOT, *, web_only=False):
     cache = root / ".tools/runtime-downloads"
     for dest, url, archive_sha, member, expected in FILES:
+        if web_only and not dest.startswith("web/"):
+            continue
         output = root / dest
         if valid(output, expected):
             continue
@@ -48,9 +53,7 @@ def prepare(fetch=False, root=ROOT):
             cache.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache) as tmp:
                 download = Path(tmp) / "download"
-                subprocess.run(["curl.exe", "-q", "--proto", "=https", "-fLsS", "--retry", "3",
-                                "--connect-timeout", "15", "--max-time", "360", url, "-o", download],
-                               check=True)
+                subprocess.run([*CURL, url, "-o", download], check=True)
                 if not valid(download, archive_sha):
                     raise ValueError(f"Upstream digest mismatch: {source.name}")
                 download.replace(source)
@@ -69,4 +72,8 @@ def prepare(fetch=False, root=ROOT):
 
 
 if __name__ == "__main__":
-    prepare()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fetch", action="store_true", help="restore missing or mismatched files from cache or HTTPS")
+    parser.add_argument("--web-only", action="store_true", help="only check or restore the QuickJS renderer")
+    args = parser.parse_args()
+    prepare(args.fetch, web_only=args.web_only)

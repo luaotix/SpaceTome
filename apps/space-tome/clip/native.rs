@@ -65,7 +65,13 @@ fn format_id(name: &str) -> Option<u16> {
     };
     (format != 0).then_some(format as u16)
 }
+enum FormatUse {
+    Capture,
+    Restore,
+}
+
 fn checked_formats(
+    purpose: FormatUse,
     mut next: impl FnMut(u32) -> Option<u32>,
     mut registered: impl FnMut(u32) -> Option<String>,
 ) -> Option<Vec<NativeFormat>> {
@@ -78,15 +84,23 @@ fn checked_formats(
         }
         let name = if let Some(n) = qc::standard_format_name(id) {
             n.to_owned()
-        } else {
+        } else if (0xc000..=0xffff).contains(&id) {
+            // Registered formats can be privacy markers. Never skip a name error.
             registered(id)?
+        } else if id < 0xc000 && matches!(purpose, FormatUse::Capture) {
+            // Unnamed private formats may use owner-managed handles. Leave them
+            // untouched and keep looking for standard data and exclusion flags.
+            continue;
+        } else {
+            return None;
         };
         out.push(NativeFormat { id, name });
     }
     None
 }
-fn formats(_opened: &Opened) -> Option<Vec<NativeFormat>> {
+fn formats(_opened: &Opened, purpose: FormatUse) -> Option<Vec<NativeFormat>> {
     checked_formats(
+        purpose,
         |id| unsafe {
             SetLastError(0);
             let found = EnumClipboardFormats(id);
@@ -279,7 +293,7 @@ pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Opti
         if sequence() != expected || unsafe { GetClipboardOwner() } != origin || published_here() {
             return None;
         }
-        let set = formats(&open)?;
+        let set = formats(&open, FormatUse::Capture)?;
         if let Ok(value) = capture(&open, set, app, delay < 230) {
             return value;
         }
@@ -345,7 +359,7 @@ fn acquire(owner: &Owner, expected: u32) -> Output<Opened> {
     Err(BUSY)
 }
 fn protect(open: &Opened) -> Output<Private> {
-    let set = formats(open).ok_or(READ)?;
+    let set = formats(open, FormatUse::Restore).ok_or(READ)?;
     if file_formats(&set) {
         return Err(FILES);
     }
@@ -590,7 +604,7 @@ fn selection(
             // The source owns this change and the clipboard stays locked.
             // Every outcome (including a file or a format error) restores
             // the original before returning. Never touch a third party copy.
-            let shot = match formats(&open) {
+            let shot = match formats(&open, FormatUse::Capture) {
                 Some(set) if file_formats(&set) => Err(FILES),
                 Some(set) => capture(&open, set, app, false).map_err(|_| READ),
                 None => Err(READ),
@@ -615,17 +629,44 @@ mod tests {
     use windows_sys::w;
 
     #[test]
+    fn private_formats_do_not_mask_text_or_exclusion_flags() {
+        let mut values = [0x200, 13, 0x300, 0xc000, 0].into_iter();
+        let set = checked_formats(
+            FormatUse::Capture,
+            |_| values.next(),
+            |id| {
+                assert_eq!(id, 0xc000);
+                Some(PRIVACY[0].into())
+            },
+        )
+        .unwrap();
+        assert_eq!(set.len(), 2);
+        assert_eq!(find(&set, "CF_UNICODETEXT"), Some(13));
+        assert!(qc::should_ignore_clipboard(&set, true, |_| panic!()));
+        let mut values = [13, 0x200, 0].into_iter();
+        assert!(checked_formats(FormatUse::Restore, |_| values.next(), |_| panic!()).is_none());
+        let mut values = [13, 0x200, 0xffff, 0].into_iter();
+        assert!(checked_formats(FormatUse::Capture, |_| values.next(), |_| None).is_none());
+        assert!(checked_formats(FormatUse::Capture, |_| Some(0x200), |_| panic!()).is_none());
+    }
+
+    #[test]
     fn incomplete_enumeration_never_returns_a_safe_prefix() {
         let mut values = [Some(13), Some(0xc010), None].into_iter();
-        assert!(
-            checked_formats(|_| values.next().flatten(), |_| Some("HTML Format".into())).is_none()
-        );
+        assert!(checked_formats(
+            FormatUse::Capture,
+            |_| values.next().flatten(),
+            |_| Some("HTML Format".into())
+        )
+        .is_none());
         let mut values = [13, 0xc011, 0].into_iter();
-        assert!(checked_formats(|_| values.next(), |_| None).is_none());
-        assert!(checked_formats(|_| Some(13), |_| None).is_none());
+        assert!(checked_formats(FormatUse::Capture, |_| values.next(), |_| None).is_none());
+        assert!(checked_formats(FormatUse::Capture, |_| Some(13), |_| None).is_none());
         let mut values = [13, 0].into_iter();
         assert_eq!(
-            checked_formats(|_| values.next(), |_| None).unwrap().len(),
+            checked_formats(FormatUse::Capture, |_| values.next(), |_| None)
+                .unwrap()
+                .len(),
             1
         );
     }

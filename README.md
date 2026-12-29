@@ -169,6 +169,6 @@ SpaceTome 自有程序代码采用 [GPL-3.0-only](LICENSE)。[许可例外与第
 
 日常测试无论成功或失败都会自动移除本轮临时安装、合成资料和截图原件。[精简记录](tests/README.md)在 `.artifacts/checks/`，最多保留 20 份，合计不超过 64 MiB。测试后按 2 GiB 预算整理可再生的 Rust 中间产物。正式版本通过验收后，先保留必要的报告与经过核验的交付副本。随后可单独执行 `./build.ps1 -Finalize`。验收未通过时暂存包继续保留。
 
-默认只检查工程内 Rust 的 `target`、网页的 `web/dist` 与已登记且内容未变的成功测试输出。若还要回收有完整归档的暂存包，先用 `./build.ps1 -PreviewCleanup -ReleaseArchive $releaseDir` 查看范围，验收完成后用相同路径运行 `./build.ps1 -Finalize -ReleaseArchive $releaseDir`。`$releaseDir` 指向仓库之外的程序包归档目录，仅供逐文件核对。未指定时不查找外部归档，保留所有暂存程序包。旧扁平缓存与两个设备目录分别核验，一次执行即可清除符合条件的缓存。含试用资料的目录会保留，只在父目录已空时移除它。可随时用 `./build.ps1 -PreviewCleanup` 只读查看清理范围。未归档或改过的包以及历史对照程序会保留。
+默认只检查工程内 Rust 的 `target`、网页的 `web/dist` 与已登记且内容未变的成功测试输出。若还要回收有完整归档的暂存包，先用 `./build.ps1 -PreviewCleanup -ReleaseArchive $releaseDir` 查看范围，验收完成后用相同路径运行 `./build.ps1 -Finalize -ReleaseArchive $releaseDir`。`$releaseDir` 指向仓库之外的程序包归档目录，仅供逐文件核对。未指定时不查找外部归档，保留所有暂存程序包。清理脚本会分别核验旧版平铺的缓存和按构建目标分目录存放的缓存，一次清除符合条件的内容。含试用资料的目录会保留，只在父目录已空时移除它。可随时用 `./build.ps1 -PreviewCleanup` 只读查看清理范围。未归档或改过的包以及历史对照程序会保留。
 
 保留本机 `.tools`、`vendor`、`web/node_modules` 和锁文件。下次直接用 `./build.ps1` 离线重建，首次编译耗时会增加。使用依赖上次构建结果的专项测试前，先构建对应版本。

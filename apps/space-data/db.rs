@@ -108,6 +108,22 @@ impl Drop for Staging {
         }
     }
 }
+// Existing v4 databases may already have action totals but lack one or
+// both query indexes. Never replay the totals backfill just to add an index.
+pub(crate) fn ensure_rollups(c: &Connection) -> Result<()> {
+    if !c
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='action_totals'")?
+        .exists([])?
+    {
+        c.execute_batch(include_str!("rollups.sql"))?;
+    }
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS space_changes ON space_versions(revision,day);
+         CREATE INDEX IF NOT EXISTS keyboard_maps ON activity_days(source,day,json_type(body,'$.appStats'));",
+    )?;
+    Ok(())
+}
+
 pub fn initialize(target: &Path, snapshot: Option<&Path>) -> Result<()> {
     ensure!(!target.try_exists()?, "只允许导入空目标");
     let stage = Staging::near(target)?;
@@ -138,7 +154,7 @@ pub fn initialize(target: &Path, snapshot: Option<&Path>) -> Result<()> {
             )?;
         }
     }
-    t.execute_batch(include_str!("rollups.sql"))?;
+    ensure_rollups(&t)?;
     check(&t, 4)?;
     t.commit()?;
     c.execute_batch("PRAGMA journal_mode=DELETE;")?;
@@ -188,12 +204,9 @@ impl Store {
         }
         let mut c = open(&path, true, false)?;
         check(&c, 4)?;
-        if !c
-            .prepare("SELECT 1 FROM sqlite_schema WHERE name='action_totals'")?
-            .exists([])?
         {
             let t = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            t.execute_batch(include_str!("rollups.sql"))?;
+            ensure_rollups(&t)?;
             t.commit()?;
         }
         if space_storage::daily_mode() {

@@ -305,7 +305,7 @@ fn application_range_matches_daily_reads_and_preserves_nulls() -> Result<()> {
     let c = Connection::open_in_memory()?;
     c.execute_batch(include_str!("activity-schema.sql"))?;
     c.execute_batch(include_str!("v4.sql"))?;
-    c.execute_batch(include_str!("rollups.sql"))?;
+    db::ensure_rollups(&c)?;
     let mut expected = Vec::new();
     for (n, maps) in [None, Some(Value::Null), Some(json!({})), Some(json!({}))]
         .into_iter()

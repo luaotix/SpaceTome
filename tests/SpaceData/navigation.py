@@ -1,5 +1,7 @@
 """Replay synthetic physical gestures against the Rust host and both web heatmaps."""
+from contextlib import closing
 import json
+import sqlite3
 import struct
 import subprocess
 import time
@@ -54,6 +56,43 @@ def replay(p,matrix):
               (True,t.action,t.chord,1 if t.side=='L' else 2,'+'.join(t.keys[1:])),t.label)
     return [b.encode() for b in out['batches']]
 
+def verify_v4_indexes(profile, case, actions):
+    database = profile / 'Data/SpaceData/SpaceData.db'
+    url = f'/api/activity/keyboard/app/{case.day}/{case.day}?app=navigation-test'
+    def schema():
+        with closing(sqlite3.connect(database)) as db:
+            assert db.execute('PRAGMA user_version').fetchone() == (4,)
+            return (db.execute('PRAGMA schema_version').fetchone(),
+                    db.execute('SELECT * FROM action_totals ORDER BY action_id').fetchall(),
+                    dict(db.execute("SELECT name, tbl_name FROM sqlite_schema WHERE type='index'")))
+    _, totals, indexes = schema()
+    assert totals and indexes['keyboard_maps'] == 'activity_days' and indexes['space_changes'] == 'space_versions'
+    for missing in [('keyboard_maps',), ('space_changes',), ('keyboard_maps', 'space_changes'),
+                    ('action_totals',), ('action_totals', 'keyboard_maps', 'space_changes'), ()]:
+        with closing(sqlite3.connect(database)) as db:
+            for name in missing:
+                if name == 'action_totals':
+                    db.executescript('''
+                        DROP TRIGGER action_insert;
+                        DROP TRIGGER action_update;
+                        DROP TRIGGER action_delete;
+                        DROP TABLE action_totals;
+                    ''')
+                else:
+                    db.execute('DROP INDEX ' + name)
+            version = db.execute('PRAGMA schema_version').fetchone()
+        with server(profile) as c:
+            row = c.get(url)['days'][0]
+            equal(row['appStats']['navigation-test']['PhysicalKeyCounts'], dict.fromkeys(case.keys, 1), 'v4 keyboard')
+            equal(c.get('/api/stats')['actions'], actions, 'v4 actions')
+        current, after, restored = schema()
+        equal(restored, indexes, 'v4 indexes')
+        equal(after, totals, 'v4 totals')
+        if not missing:
+            equal(current, version, 'healthy v4 schema must not be rebuilt')
+    print('PASS v4 startup repairs missing indexes independently, backfills absent totals and preserves existing totals')
+
+
 def main():
     p=temp()
     matrix=cases()
@@ -99,6 +138,7 @@ def main():
         equal(pipe(c,json.dumps(invalid).encode()),b'\0','per-key mismatch')
         equal(c.get('/api/stats')['days'],sources['space']['days'],'restart')
         equal(c.get('/api/activity')['sources']['keystats']['days'],sources['keystats']['days'],'restart totals')
+    verify_v4_indexes(p, matrix[0], sources['space']['actions'])
     # A later sequence can be committed before an earlier one. A retry
     # after losing the reply must not change its original day or recount it.
     unordered=temp()

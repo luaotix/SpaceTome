@@ -32,49 +32,56 @@ fn catalog(profile: &Path) -> Result<Catalog> {
     if !data.try_exists()? {
         return Ok(files);
     }
-    let mut add = |key: String, label: String, path: PathBuf| -> Result<()> {
-        if !path.try_exists()? {
+    // A bad entry cannot hide unrelated dictionaries. Omitted selections are
+    // still rejected by compile(), before any terms are returned.
+    let mut add = |key: String, label: String, candidate: Result<PathBuf>| -> Result<()> {
+        let Ok(path) = candidate else { return Ok(()) };
+        if space_storage::check_file(&path).is_err() {
             return Ok(());
         }
-        space_storage::check_file(&path)?;
         let id = format!("{:x}", Sha256::digest(key.as_bytes()));
         files.insert(id, (label, path));
         ensure!(files.len() <= 4096, "词库数量过多");
         Ok(())
     };
-    for entry in fs::read_dir(&data)? {
-        let entry = entry?;
+    for entry in fs::read_dir(&data)?.flatten() {
         let Ok(domain) = entry.file_name().into_string() else {
             continue;
         };
-        if !entry.file_type()?.is_dir() || !paths::name_ok(&domain) {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) || !paths::name_ok(&domain) {
             continue;
         }
-        let folder = at(&data, &[&domain])?;
+        let Ok(folder) = at(&data, &[&domain]) else {
+            continue;
+        };
         add(
             format!("{domain}/user.dict.yaml"),
             format!("{domain} · 用户词库"),
-            at(&folder, &["user.dict.yaml"])?,
+            at(&folder, &["user.dict.yaml"]),
         )?;
-        let dir = at(&folder, &["dicts"])?;
-        if !dir.try_exists()? {
+        let Ok(dir) = at(&folder, &["dicts"]) else {
+            continue;
+        };
+        if !dir.is_dir() {
             continue;
         }
-        for file in fs::read_dir(&dir)? {
-            let file = file?;
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for file in entries.flatten() {
             let Ok(name) = file.file_name().into_string() else {
                 continue;
             };
             let Some(label) = name.strip_suffix(".dict.yaml") else {
                 continue;
             };
-            if label.trim().is_empty() || !file.file_type()?.is_file() || !paths::name_ok(&name) {
+            if label.trim().is_empty() || !paths::name_ok(&name) {
                 continue;
             }
             add(
                 format!("{domain}/dicts/{name}"),
                 format!("{domain} · {label}"),
-                at(&dir, &[&name])?,
+                at(&dir, &[&name]),
             )?;
         }
     }
@@ -154,18 +161,10 @@ fn compile(profile: &Path, ids: &[String]) -> Result<Compiled> {
         words,
     })
 }
-enum State {
-    Unloaded,
-    Unavailable,
-    Ready(Compiled),
-}
-impl Default for State {
-    fn default() -> Self {
-        Self::Unloaded
-    }
-}
+// Cache only a successful compilation. A read conflict hides these terms,
+// but the next request can retry without a timer or a settings change.
 #[derive(Default, Clone)]
-pub struct Filters(Arc<Mutex<State>>);
+pub struct Filters(Arc<Mutex<Option<Compiled>>>);
 impl Filters {
     pub fn choices(&self, profile: &Path) -> Result<Value> {
         let _lock = self.0.lock().map_err(|_| anyhow::anyhow!("筛选器不可用"))?;
@@ -193,24 +192,24 @@ impl Filters {
             }
             config::write_checked(&file, &serde_json::to_vec(&ids)?, prior.as_deref())?;
         }
-        *state = State::Ready(next);
+        *state = Some(next);
         Ok(())
     }
     pub fn invalidate(&self) {
         if let Ok(mut cache) = self.0.lock() {
-            *cache = State::Unloaded;
+            *cache = None;
         }
     }
     pub fn apply(&self, profile: &Path, data: &mut Value) -> Result<()> {
         let mut state = self.0.lock().map_err(|_| anyhow::anyhow!("筛选器不可用"))?;
-        if matches!(*state, State::Unloaded) {
+        if state.is_none() {
             let load = || -> Result<_> {
                 let ids = selection(config::read(&preferences(profile)?)?.as_deref())?;
                 compile(profile, &ids)
             };
-            *state = load().map(State::Ready).unwrap_or(State::Unavailable);
+            *state = load().ok();
         }
-        let State::Ready(active) = &*state else {
+        let Some(active) = state.as_ref() else {
             data["terms"] = json!([]);
             data["filterUnavailable"] = json!(true);
             return Ok(());

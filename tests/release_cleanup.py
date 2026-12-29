@@ -256,6 +256,21 @@ class ReleaseCleanup(unittest.TestCase):
                     source_bundle.snapshot(self.root)
                 sources.remove(name)
 
+    def test_standalone_renderer_restore_does_not_require_native_files(self):
+        payload = b'synthetic renderer'
+        cache = self.put('.tools/runtime-downloads/renderer.exe', 'synthetic renderer')
+        target = self.put('web/Render/qjs.exe', 'stale')
+        digest = source_bundle.sha(cache)
+        entry = ('web/Render/qjs.exe', 'https://example.invalid/renderer.exe', digest, None, digest)
+        with patch.object(runtime_inputs, 'FILES', (runtime_inputs.FILES[0], entry)), \
+             patch.object(subprocess, 'run', side_effect=AssertionError('unexpected download')):
+            with self.assertRaisesRegex(ValueError, 'qjs.exe'):
+                runtime_inputs.prepare(root=self.root, web_only=True)
+            runtime_inputs.prepare(True, self.root, web_only=True)
+            self.assertEqual(target.read_bytes(), payload)
+            runtime_inputs.prepare(root=self.root, web_only=True)
+            self.assertFalse((self.root / runtime_inputs.FILES[0][0]).exists())
+
     def test_runtime_restore_pins_both_archive_and_member(self):
         import hashlib
         cache = self.root / '.tools/runtime-downloads'
@@ -284,7 +299,9 @@ class ReleaseCleanup(unittest.TestCase):
             target.write_bytes(b'changed')
             archive.write_bytes(b'changed archive')
             def bad_download(args,check):
-                self.assertIn('=https',args)
+                self.assertEqual(args[:2],['curl.exe','-q'])
+                for flag in ('--proto','--proto-redir'):
+                    self.assertEqual(args[args.index(flag)+1], '=https')
                 Path(args[args.index('-o')+1]).write_bytes(b'untrusted archive')
             with patch.object(subprocess,'run',side_effect=bad_download):
                 with self.assertRaisesRegex(ValueError,'Upstream digest mismatch'):

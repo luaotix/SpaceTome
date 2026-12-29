@@ -227,8 +227,10 @@ async function exercise(repeat=false) {
       const items=['河流','山川'].map((name,i)=>({id:String(i),name,checked:selected.includes(String(i))}));
       await route.fulfill({json:{items,missing:0,unavailable:false}});
     });
+    let filterUnavailable=false;
     const sampleWords=target=>target.route(/\/api\/words\/\d{4}-\d{2}-\d{2}(\?|$)/, async route=>{
       const day=new URL(route.request().url()).pathname.split('/')[3];
+      if(filterUnavailable) return route.fulfill({json:{day,period:'day',meta:{status:'ok'},terms:[],filterUnavailable:true}});
       await route.fulfill({json:{day,period:'day',meta:{status:'ok'},filterCount:selected.length,
         terms:[['江河',7],['高山',6],['花朵',3]].filter((_,i)=>!selected.includes(String(i))),failed:false,collecting:false}});
     });
@@ -239,6 +241,15 @@ async function exercise(repeat=false) {
     const apply=picker.getByRole('button',{name:'应用'});
     const wordRows=page.locator('#home-words [data-word-role="ranking"] [data-word]');
     await wordRows.nth(2).waitFor();
+
+    filterUnavailable=true;
+    await refresh();
+    await page.locator('#home-words [data-word-role="status"]').filter({hasText:/已选词库不可用/}).waitFor();
+    assert.equal(await wordRows.count(),0);
+    filterUnavailable=false;
+    await page.locator('#home-words [data-word-range="day"]').tap();
+    await wordRows.nth(2).waitFor();
+    console.log('PASS hidden words recover by retrying the current period');
 
     // Load the same day in another tab, then take its cloud out of view.
     // A filter change must discard even previously painted, hidden words.

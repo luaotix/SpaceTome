@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, cpSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { THEMES, DEFAULT_THEME_ID } from './src/themes/registry.js';
@@ -65,7 +65,12 @@ function renderer(out) {
     }
   };
   visit('Render/home.mjs');
-  for (const file of readdirSync('Render').filter(file => file === 'qjs.exe' || file.endsWith('LICENSE.txt'))) {
+  if (statSync('Render/qjs.exe', {throwIfNoEntry:false})?.isFile()) {
+    cpSync('Render/qjs.exe', resolve(out, 'Render/qjs.exe'));
+  } else {
+    console.warn('缺少 web/Render/qjs.exe，test:chrome 需要 QuickJS。请在仓库根目录运行 python -B scripts/runtime_inputs.py --fetch --web-only 后重新构建网页。');
+  }
+  for (const file of readdirSync('Render').filter(file => file.endsWith('LICENSE.txt'))) {
     cpSync('Render/' + file, resolve(out, 'Render', file));
   }
 }

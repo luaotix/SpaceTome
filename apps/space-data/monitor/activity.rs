@@ -172,7 +172,7 @@ fn inputs_score_writing_and_rollover() -> Result<()> {
     let c = Connection::open_in_memory()?;
     c.execute_batch(include_str!("../activity-schema.sql"))?;
     c.execute_batch(include_str!("../v4.sql"))?;
-    c.execute_batch(include_str!("../rollups.sql"))?;
+    db::ensure_rollups(&c)?;
     let day = Local::now().date_naive();
     let date = day.to_string();
     let mut cache = Cache::default().update(&c, day, [true; 3])?;

@@ -87,10 +87,15 @@ class Source:
     def fmt(self, name):
         return name if isinstance(name, int) else _check(self.register(name))
 
-    def publish(self, formats):
+    def publish(self, formats, *, delayed_private=False):
         wait(lambda: self.open(self.h), "open private clipboard")
         try:
             _check(self.empty())
+            if delayed_private:
+                # CF_PRIVATEFIRST belongs to this owner. The reader must leave
+                # it unrendered while checking the text and any exclusion flag.
+                self.set(0x200, None)
+                _check(_api(u, 'IsClipboardFormatAvailable', w.BOOL, w.UINT)(0x200))
             for key, data in formats.items():
                 block = _check(self.alloc(66, len(data)))
                 c.memmove(_check(self.lock(block)), data, len(data))
@@ -385,7 +390,7 @@ def exercise():
         html = b'Version:1.0\r\n<html><b>test</b></html>\0'
         rich = utf16("第三章 · 港口来信")
         rtf = b'{\\rtf1\\ansi story}\0'
-        board.publish({13: rich, 'Rich Text Format': rtf, 'HTML Format':html})
+        board.publish({13: rich, 'Rich Text Format': rtf, 'HTML Format':html}, delayed_private=True)
         wait(lambda: count()==1,'rich copy')
         assert latest()[0]==1
         board.publish({13: utf16(url), 'HTML Format':html, 'UniformResourceLocatorW':utf16(url)})
@@ -573,9 +578,10 @@ def exercise():
         assert text(get_child(view,501))=='港口来信'
         field(501,'')
         time.sleep(.35)
-        board.publish({13:utf16("private"), 'CanIncludeInClipboardHistory':b'\0'*4})
+        board.publish({13:utf16("private"), 'CanIncludeInClipboardHistory':b'\0'*4}, delayed_private=True)
         time.sleep(.55)
         assert count()==9
+        print('PASS owner-managed format allows rich text and respects history exclusion')
         # A sorted range and a non-adjacent set survive list repaints.
         search('山色')
         wait(lambda:text(body)=='山色有无中','search history after restoring full query')

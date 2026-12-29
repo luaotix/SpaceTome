@@ -4,7 +4,7 @@
 
 ## 构建与留存
 
-开发机首次准备依赖时可用 `./build.ps1 -Setup -Symbols`。已有普通开发环境只需补取[独立工具的锁定依赖](../scripts/symbolize/Cargo.lock)。在 Development 用 PowerShell 7 运行以下命令，第一组只需准备一次。
+开发机首次准备依赖时可用 `./build.ps1 -Setup -Symbols`。已有普通开发环境只需补取[独立工具的锁定依赖](../scripts/symbolize/Cargo.lock)。在仓库根目录用 PowerShell 7 运行以下命令，第一组只需准备一次。
 
 ~~~powershell
 . ./env.ps1
@@ -21,12 +21,12 @@ cargo fetch --locked --manifest-path scripts/symbolize/Cargo.toml --target x86_6
 | --- | --- |
 | `target/Desktop/diagnostic/` | 继承 release 优化的[诊断配置](../Cargo.toml)，启用完整调试信息。含工具与测试样本，属于编译缓存。 |
 | `target/Desktop/stripped/` | [配对脚本](../scripts/symbols.py)从同一次链接结果生成精简副本。测试和打包均从这里取程序。这里的 `symbols.json` 仅供构建时核对。 |
-| `.artifacts/symbols/*.symbols.zip` | 私有留存，每个设备各一份。内含 `manifest.json` 和每个交付模块的 `.dbg`，主机版覆盖七个程序及让位和外观共用的 DLL，使用 `rust-objcopy --only-keep-debug` 去掉重复的程序代码和资源。构建日志中的 `PASS paired stripped binaries` 会列出对应文件名、大小和 SHA-256。 |
+| `.artifacts/symbols/*.symbols.zip` | 按构建批次私下留存。内含 `manifest.json` 和每个交付模块的 `.dbg`，主机版覆盖七个程序及让位和外观共用的 DLL，使用 `rust-objcopy --only-keep-debug` 去掉重复的程序代码和资源。构建日志中的 `PASS paired stripped binaries` 会列出对应文件名、大小和 SHA-256。 |
 | `.artifacts/packages/` | 原有试用包与更新包。没有附带调试文件、转储、配对清单或调试工具。 |
 
 正式验收时，核对交付包里的实际 EXE、配对 DLL 与私有清单，另行留存符号 ZIP 和日志中的校验值。清单记录版本、设备、Git 提交、有无本地修改、主要 Rust 构建输入摘要、编译器，以及每个模块的 SHA-256、RSDS 标识、映像大小和对应调试文件的 SHA-256。源码副本缺少 Git 时，提交和修改状态为空。有未提交修改的构建需要额外保留实际源码。相同版本号、设备名甚至提交号都不能单独证明程序与符号匹配。
 
-`-Finalize` 可清理两个设备的诊断编译缓存与精简副本，保留 `.artifacts/symbols/`。含转储、独立调试文件或 ZIP 的构建目录也会保留。私有符号可能带有本机源码路径，转储可能含运行中的文本和个人信息。只在可信本机分析，不要随普通发布包、工单或评审材料分发。
+`-Finalize` 可清理各构建目标的诊断编译缓存与精简副本，保留 `.artifacts/symbols/`。含转储、独立调试文件或 ZIP 的构建目录也会保留。私有符号可能带有本机源码路径，转储可能含运行中的文本和个人信息。只在可信本机分析，不要随普通发布包、工单或评审材料分发。
 
 ## 解析异常
 

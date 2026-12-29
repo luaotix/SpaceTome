@@ -9,7 +9,11 @@ import { testOutput } from './output.mjs';
 const dist = resolve("dist", "Desktop");
 const types = {css:'text/css', js:'text/javascript', webp:'image/webp', png:'image/png'};
 function savedPage(snapshot) {
-  return execFileSync(resolve(dist, 'Render/qjs.exe'), ['Render/home.mjs',snapshot.today],
+  const executable = resolve(dist, 'Render/qjs.exe');
+  if (!existsSync(executable)) {
+    throw Error('缺少 QuickJS 渲染器。请在仓库根目录依次运行 python -B scripts/runtime_inputs.py --fetch --web-only 和 pnpm.cmd --dir web run build，再运行 test:chrome。');
+  }
+  return execFileSync(executable, ['Render/home.mjs',snapshot.today],
     {cwd:dist,windowsHide:true,timeout:10000,input:JSON.stringify(snapshot),maxBuffer:32*1024*1024});
 }
 

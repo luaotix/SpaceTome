@@ -179,6 +179,31 @@ def verify_icons(client, root):
     print('PASS explicit PNG refresh, no discovery on GET or ordinary refresh, preserved successful cache')
 
 
+def verify_filter_recovery(client, dictionary, choices, url):
+    # A selected link is unsafe. Hiding every term remains mandatory until
+    # the actual dictionary is readable, even across repeated requests.
+    link = dictionary.with_name('alias.dict.yaml')
+    link.hardlink_to(dictionary)
+    try:
+        refresh_words(client)
+        assert client.get(choices)['missing'] == 1
+        for _ in range(2):
+            hidden = client.get(url)
+            assert hidden['terms'] == [] and hidden['filterUnavailable']
+    finally:
+        link.unlink()
+    assert client.get(url)['terms'] == [['清风',9]]
+    # On Windows a writer conflicts with the reader's FILE_SHARE_READ.
+    with dictionary.open('r+b'):
+        refresh_words(client)
+        hidden = client.get(url)
+        assert hidden['terms'] == [] and hidden['filterUnavailable']
+    recovered = client.get(url)
+    assert recovered['terms'] == [['清风',9]] and recovered['filterCount'] == 1
+    assert 'filterUnavailable' not in recovered
+    print('PASS dictionary isolation, selected-link protection and retry after a sharing violation')
+
+
 def verify_words(client, wind, state):
     source = wind / 'extension-data/daily-wordcloud/words.sqlite3'
     source.parent.mkdir(parents=True)
@@ -188,6 +213,13 @@ def verify_words(client, wind, state):
     second = dictionary.with_name('样本乙.dict.yaml')
     write(second, '---\n...\n清风\tqf\n')
     write(dictionary.with_name('未选中.dict.yaml'), 'invalid header')
+    # Unrelated malformed files, directories and hard links must not poison the catalog.
+    write(wind / 'data/unrelated/dicts', 'not a directory')
+    (wind / 'data/unrelated/user.dict.yaml').mkdir()
+    dictionary.with_name('folder.dict.yaml').mkdir()
+    unrelated = wind / 'data/unrelated/not-a-dictionary.txt'
+    write(unrelated, 'not a dictionary')
+    dictionary.with_name('linked.dict.yaml').hardlink_to(unrelated)
     choices = '/api/words/dictionaries'
     url = '/api/words/' + DAY
     with closing(sqlite3.connect(source)) as db:
@@ -208,7 +240,9 @@ def verify_words(client, wind, state):
         initial = client.get(url)
         assert initial['terms'] == [['清风', 9], ['试验', 8]] and 'path' not in initial['meta']
         assert set(initial['meta']) == {'status', 'updated'}
-        items = client.get(choices)['items']
+        catalog = client.get(choices)
+        assert not catalog['unavailable'] and catalog['missing'] == 0
+        items = catalog['items']
         assert len(items) == 3 and not any(x['checked'] for x in items)
         ids = {x['name'].split(' · ')[1]: x['id'] for x in items}
         for invalid in [['../x'], ['a'*64], [ids['未选中']], [ids['样本甲']]*2]:
@@ -226,15 +260,22 @@ def verify_words(client, wind, state):
         assert '样本甲' not in json.dumps(both, ensure_ascii=False)
         client.get(choices, [ids['样本甲']])
         assert client.get(url + '/all')['terms'] == [['清风',9]]
+
         client.get(choices, [])
         assert client.get(url) == initial
+        client.get(choices, [ids['样本甲']])
+        verify_filter_recovery(client, dictionary, choices, url)
+        client.get(choices, [])
+        # A refresh advances the sync timestamp even when all counts match.
+        refreshed = client.get(url)
+        assert refreshed['terms'] == initial['terms']
         for scope, hits in [('7', 12), ('30', 14), ('all', 15)]:
             assert dict(client.get(url + '/' + scope)['terms']) == {'清风': 9, '试验': hits}
         db.executescript("""
             DELETE FROM daily_words WHERE day<'2026-12-09' OR word='清风';
             UPDATE daily_words SET hits=3 WHERE word='试验';
         """)
-        assert client.get(url) == initial, 'GET read the extension database'
+        assert client.get(url) == refreshed, 'GET read the extension database'
         client.get(choices, [ids['样本甲']])
         write(dictionary, 'invalid header')
         refresh_words(client)

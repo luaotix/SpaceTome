@@ -8,10 +8,11 @@
 
 以下命令都在项目根目录运行。整套工程按[构建说明](../README.md)准备环境，执行 `./build.ps1 -Test` 会先构建网页，再构建 Rust 程序并运行自动化，包括[隔离的 Rust 服务与 Chrome 联测](../tests/SpaceData/chrome.py)。该测试自行生成合成资料并启动服务。
 
-只改网页时可单独执行下列步骤。需要 Node.js 24 或以上、pnpm 11 和 Python 3.11 或以上，浏览器测试另需本机 Google Chrome。已用 `./build.ps1 -Setup` 安装依赖时可跳过第一行。
+只改网页时可单独执行下列步骤。需要 Node.js 24 或以上、pnpm 11 和 Python 3.11 或以上，浏览器测试另需本机 Google Chrome 和 QuickJS。QuickJS 不随 Git 检出，第二条命令只恢复网页渲染器并校验摘要，不需要安装 Rust 工具链。已用 `./build.ps1 -Setup` 准备好依赖时可跳过前两条。只跑构建和模型测试可以跳过第二条，后续补装 QuickJS 时要重新构建网页。
 
 ```powershell
 pnpm.cmd --dir web install --frozen-lockfile --ignore-scripts
+python -B scripts/runtime_inputs.py --fetch --web-only
 pnpm.cmd --dir web run build
 pnpm.cmd --dir web run test
 pnpm.cmd --dir web run test:chrome

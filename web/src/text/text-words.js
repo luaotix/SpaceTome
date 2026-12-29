@@ -170,7 +170,8 @@ function createWordCloudStore() {
     }
     if (data.filterUnavailable) {
       clearView();
-      emptyNotice = statusText = '已选词库不可用，词语已隐藏。请检查「屏蔽部分词库」或刷新。';
+      readFailed = true;
+      emptyNotice = statusText = '已选词库不可用，词语已隐藏。点击当前时间范围可重试，或检查「屏蔽部分词库」。';
       status = 'error';
       notifyAll();
       return;
