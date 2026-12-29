@@ -40,6 +40,20 @@ function validKeyboard(board) {
   });
 }
 
+// The online service supplies only the allocation, never the change log.
+function allocation(data, keys) {
+  const target = key => ['BackspaceLeft','BackspaceUpper','BackspaceRightB'].includes(key) && keys.has(key);
+  if (!data || !target(data.unassigned) || !Array.isArray(data.weights) ||
+      !data.weights.length || data.weights.length > 3 ||
+      !data.weights.every(row => Array.isArray(row) && row.length === 2 && target(row[0]) &&
+          Number.isInteger(row[1]) && row[1] > 0 && row[1] <= 1000000) ||
+      new Set(data.weights.map(row => row[0])).size !== data.weights.length) return;
+  const total = data.weights.reduce((n, [, value]) => n + value, 0);
+  const former = new Set(Array.isArray(data.formerKeys) ? data.formerKeys.filter(k => !keys.has(k)) : []);
+  return { unassigned:data.unassigned, former,
+    positions:data.weights.map(([key, units]) => ({key, weight:units / total, units, total})) };
+}
+
 export function keyboardLayout(name, keys) {
   const bounds = { width: Math.max(...keys.map(k => k.x + k.width)) + Math.min(...keys.map(k => k.x)), height: 412 };
   return { name, keys, bounds, supportedKeys: new Set(keys.map(k => k.id)) };
@@ -52,7 +66,10 @@ export function useDeviceProfile(snapshot, doc) {
   // The local layout never describes another computer or a combined history.
   ordinary = mixed || Boolean(scope && scope !== local) || !validKeyboard(profile);
   delete layouts.custom;
-  if (!ordinary) layouts.custom = { ...keyboardLayout(profile.name, profile.keys), profile };
+  if (!ordinary) {
+    const board = keyboardLayout(profile.name, profile.keys);
+    layouts.custom = { ...board, profile, allocation:allocation(snapshot.keyboardAllocation, board.supportedKeys) };
+  }
   if (!doc?.documentElement) return;
   doc.documentElement.dataset.keyboard = defaultLayout();
   const media = doc.getElementById('fn2-combos-heading');

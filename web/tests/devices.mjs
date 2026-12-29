@@ -341,6 +341,7 @@ async function imported() {
     assert.equal(await page.locator('#ov-heatmap .kb-key').count(),83);
     await page.goto(url+'/saved');
     assert.equal(await page.locator('#ov-heatmap .kb-key').count(),83);
+    assert.doesNotMatch(await page.content(), /synthetic-change|"keyboardAllocation"\s*:/);
     console.log('PASS explicit keyboard import and saved view');
   } finally { await trial.close(); }
 }

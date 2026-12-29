@@ -3,7 +3,7 @@ import { ordinaryKeys, layouts } from '../shared/device-profile.js';
  * Historical schema and unit formulas: debugtheworldbot/keyStats, f07ad1c8c710005aa81f15b075b717018ffa442b.
  * AppStats has no mouse travel or peak-rate fields; these remain unavailable.
  */
-import { volumeEventLabel } from './key-positions.js';
+import { volumeEventLabel, legacyBackspace } from './key-positions.js';
 
 export const mouseButtons = Object.freeze({
   leftClicks: '左键',
@@ -86,7 +86,7 @@ function keyCounts(value) {
   for (const [key, count] of Object.entries(value)) {
     if (!validNumber(count)) return null;
     // Earlier snapshots stored these presses separately. Preserve modifier prefixes.
-    const label = key.replace(/(^|\+)BackspaceUnassigned$/, '$1Backspace');
+    const label = key.replace(/(^|\+)BackspaceUnassigned$/, (_, prefix) => prefix + legacyBackspace());
     result[label] = (result[label] ?? 0) + count;
   }
   return result;
@@ -484,11 +484,12 @@ const shiftedKeys = Object.fromEntries([...'~!@#$%^&*()_+{}|:"<>?'].map((s, i) =
 
 export function handProfile(days, { today = currentDay(), start, end, appId: application = '', includeToday = false, extended = true } = {}, positions) {
   const overrides = new Map((layouts.custom?.keys ?? []).filter(k => k.finger).map(k => [k.id,k.finger]));
+  const supported = k => layouts.custom.supportedKeys.has(k) || layouts.custom.allocation?.former.has(k);
   const mapping = ordinaryKeys() ? fingers : fingers.map(f => ({
     ...f,
-    keys: [...f.keys.filter(k => k !== 'Backspace' && layouts.custom.supportedKeys.has(k) && !overrides.has(k)),
+    keys: [...f.keys.filter(k => k !== 'Backspace' && supported(k) && !overrides.has(k)),
            ...[...overrides].filter(([,id]) => id === f.id).map(([key]) => key)],
-    extra: f.extra.filter(k => layouts.custom.supportedKeys.has(k) && !overrides.has(k))
+    extra: f.extra.filter(k => supported(k) && !overrides.has(k))
   }));
   if (!positions?.eventKeys || !positions?.positionAllocations) throw new Error('按键配列解析器不可用');
   const rows = sortedDays(days).filter((d) => d.date <= today && (!start || d.date >= start) && (!end || d.date <= end));
@@ -517,7 +518,7 @@ export function handProfile(days, { today = currentDay(), start, end, appId: app
       // The collector stores main-key presses; a held modifier is not another press.
       const keys = [...new Set(positions.eventKeys(label).map((k) => shiftedKeys[k] || k))];
       for (const sourceKey of keys) {
-        // Unknown positions stay unassigned on split keyboards.
+        // Count each event once before applying any local allocation.
         participations += value;
         one.total += value;
         if (inAverage) averageParticipations += value;

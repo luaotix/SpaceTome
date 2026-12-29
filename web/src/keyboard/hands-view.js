@@ -93,7 +93,7 @@ export function createHandsView(ctx) {
       el('kh-finger-metrics').append(item);
     }
     const keys = [...finger.keys, ...(handState.extended ? finger.extra : [])];
-    el('kh-finger-rule').textContent = '分配键位：' + keys.map(handKeyName).join(' · ') + (!ordinaryKeys() && keys.some((key) => positions.positionInfo(key).estimated) ? '。' + positions.backspaceRule : '');
+    el('kh-finger-rule').textContent = '分配键位：' + keys.map(handKeyName).join(' · ') + (!ordinaryKeys() && keys.some((key) => positions.positionInfo(key).estimated) ? '。' + positions.backspaceRule() : '');
     const box = el('kh-finger-keys');
     box.replaceChildren();
     for (const key of finger.breakdown) {

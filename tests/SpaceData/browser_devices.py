@@ -75,12 +75,21 @@ def main():
             record(c,day,12000,500,80,600,8)
             subprocess.run(['node','tests/devices.mjs','--profile',first,'--localOnly'],
                            cwd=ROOT/'web',check=True,timeout=90)
+        history=first/'Private/keyboard-history.json'
+        history.parent.mkdir(parents=True,exist_ok=True)
+        policy=dict(weights=[['BackspaceUpper',2],['BackspaceRightB',3]],unassigned='BackspaceRightB')
+        with history.open('x',encoding='utf8') as out:
+            json.dump(dict(format='SpaceKeys.History.1',changedAt='synthetic-change',
+                           layout=json.loads((ROOT/'docs/examples/alice.json').read_bytes()),allocation=policy),out)
         config=first/'Config/SpaceKeys/keyboard.json'
         config.parent.mkdir(parents=True,exist_ok=True)
         with config.open('xb') as out:
             out.write((ROOT/'docs/examples/alice.json').read_bytes())
         with server(first) as c:
-            assert len(c.get('/api/activity')['keyboardProfile']['keys'])==83
+            snapshot=c.get('/api/activity')
+            assert len(snapshot['keyboardProfile']['keys'])==83
+            assert snapshot['keyboardAllocation']['weights']==policy['weights']
+            assert 'synthetic-change' not in json.dumps(snapshot)
             subprocess.run(['node','tests/devices.mjs','--profile',first,'--imported'],
                            cwd=ROOT/'web',check=True,timeout=90)
         config.unlink()
@@ -101,6 +110,10 @@ def main():
             local = devices['local']
             assert 'keyboardProfile' in c.get('/api/activity?device='+local)
             assert 'keyboardProfile' not in c.get('/api/activity?device='+remote)
+            assert 'keyboardAllocation' in c.get('/api/activity?device='+local)
+            assert 'keyboardAllocation' not in c.get('/api/activity?device='+remote)
+            assert 'keyboardAllocation' not in c.get('/api/activity')
+            history.unlink()
             config.unlink()
             panel=c.get('/api/activity/panel',{})
             assert panel['keys']==15020 and panel['clicks']==[800,801],panel

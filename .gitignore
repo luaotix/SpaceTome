@@ -67,3 +67,4 @@ SpaceData.Clipboard.db*
 *.partial
 *.tmp
 *.lnk
+keyboard-history.json

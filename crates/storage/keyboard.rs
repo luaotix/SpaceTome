@@ -1,4 +1,4 @@
-//! A split keyboard is enabled only by an explicitly imported data file.
+//! A split keyboard is enabled only by a local configuration file.
 //! Keep geometry and captions in local settings. No script, paths or commands.
 use serde::{Deserialize, Serialize};
 use std::{
@@ -23,6 +23,65 @@ pub struct Profile {
     media: Vec<(String, String)>,
     notes: Vec<(String, String)>,
     keys: Vec<Key>,
+    // Never serialize a local history policy as part of a portable layout.
+    #[serde(skip)]
+    pub allocation: Option<Allocation>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct History {
+    format: String,
+    layout: serde_json::Value,
+    // Provenance only. Daily aggregates can contain both kinds of records.
+    changed_at: String,
+    allocation: Allocation,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Allocation {
+    weights: Vec<(String, u32)>,
+    unassigned: String,
+    #[serde(default)]
+    former_keys: Vec<String>,
+}
+
+fn history(bytes: &[u8]) -> io::Result<Profile> {
+    if bytes.len() > 2 * LIMIT {
+        return Err(invalid());
+    }
+    let h: History =
+        serde_json::from_slice(crate::config::json_bytes(bytes)).map_err(|_| invalid())?;
+    let mut layout = parse(&serde_json::to_vec(&h.layout).map_err(|_| invalid())?)?;
+    let valid = |id: &str| {
+        matches!(id, "BackspaceUpper" | "BackspaceLeft" | "BackspaceRightB")
+            && layout.keys.iter().any(|key| key.id == id)
+    };
+    let a = &h.allocation;
+    let mut seen = HashSet::new();
+    if h.format != "SpaceKeys.History.1"
+        || h.changed_at.trim().is_empty()
+        || !text(&h.changed_at, 64)
+        || !valid(&a.unassigned)
+        || a.weights.is_empty()
+        || a.weights.len() > 3
+        || a.weights
+            .iter()
+            .any(|(id, n)| !valid(id) || !seen.insert(id) || !(1..=1_000_000).contains(n))
+        || a.former_keys.len() > 160
+        || a.former_keys.iter().any(|id| {
+            id.is_empty()
+                || id.len() > 32
+                || !id.bytes().all(|b| b.is_ascii_graphic())
+                || layout.keys.iter().any(|k| k.id == *id)
+                || !seen.insert(id)
+        })
+    {
+        return Err(invalid());
+    }
+    layout.allocation = Some(h.allocation);
+    Ok(layout)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -131,10 +190,33 @@ fn parse(bytes: &[u8]) -> io::Result<Profile> {
 }
 
 pub fn load(directory: &Path) -> io::Result<Option<Profile>> {
-    match crate::config::read(&directory.join("keyboard.json"))? {
-        Some(raw) if raw != b"null" => parse(&raw).map(Some),
-        _ => Ok(None),
+    let selected = match crate::config::read(&directory.join("keyboard.json"))? {
+        Some(raw) if raw == b"null" => return Ok(None),
+        Some(raw) => Some(parse(&raw)?),
+        None => None,
+    };
+    if !directory.ends_with("Config/SpaceKeys") {
+        return Ok(selected);
     }
+    let root = directory
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(invalid)?;
+    let Some(bytes) = crate::config::read(&root.join("Private/keyboard-history.json"))? else {
+        return Ok(selected);
+    };
+    // A different explicitly selected layout must not inherit someone else's rules.
+    let local = match history(&bytes) {
+        Ok(local) => local,
+        Err(_) if selected.is_some() => return Ok(selected),
+        Err(e) => return Err(e),
+    };
+    if let Some(board) = &selected {
+        if serde_json::to_value(board)? != serde_json::to_value(&local)? {
+            return Ok(selected);
+        }
+    }
+    Ok(Some(local))
 }
 
 pub fn select(directory: &Path, source: Option<&Path>) -> io::Result<()> {
@@ -173,7 +255,7 @@ fn explicit_profile_only_and_no_partial_import() -> io::Result<()> {
         select(&directory, Some(&example))?;
         assert!(load(&directory)?.is_some());
         let old = crate::config::read(&directory.join("keyboard.json"))?;
-        let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(example)?)?;
+        let mut raw: serde_json::Value = serde_json::from_slice(&fs::read(&example)?)?;
         let bad = root.join("invalid.json");
         for mut value in [json!({}), json!({"script":"bad"}), raw.clone(), raw.clone()]
             .into_iter()
@@ -202,6 +284,41 @@ fn explicit_profile_only_and_no_partial_import() -> io::Result<()> {
             }
             fs::write(&bad, malformed.to_string())?;
             assert!(select(&directory, Some(&bad)).is_err());
+        }
+        {
+            let local = root.join("Private/keyboard-history.json");
+            fs::create_dir_all(local.parent().unwrap())?;
+            let rule = json!({
+                "format":"SpaceKeys.History.1","changedAt":"fixture","layout":raw,
+                "allocation":{"weights":[["BackspaceUpper",2],["BackspaceRightB",3]],
+                              "unassigned":"BackspaceRightB","formerKeys":["Apps"]}
+            });
+            for bad in [
+                json!([]),
+                json!([["BackspaceLeft", 0]]),
+                json!([["BackspaceUpper", 1], ["BackspaceUpper", 2]]),
+                json!([["Tab", 2]]),
+            ] {
+                let mut broken = rule.clone();
+                broken["allocation"]["weights"] = bad;
+                assert!(history(&serde_json::to_vec(&broken)?).is_err());
+            }
+            fs::write(&local, rule.to_string())?;
+            let matched = load(&directory)?.unwrap();
+            assert!(matched.allocation.is_some());
+            let public = serde_json::to_value(&matched)?;
+            assert!(public.get("allocation").is_none() && public.get("changedAt").is_none());
+            let mut other = rule.clone();
+            other["layout"]["name"] = json!("Another");
+            fs::write(&local, other.to_string())?;
+            assert!(load(&directory)?.unwrap().allocation.is_none());
+            fs::remove_file(directory.join("keyboard.json"))?;
+            assert!(load(&directory)?.unwrap().allocation.is_some());
+            crate::bundle::consolidate(&root)?;
+            assert!(load(&directory)?.unwrap().allocation.is_some());
+            select(&directory, Some(&example))?;
+            assert!(load(&directory)?.unwrap().allocation.is_none());
+            assert_eq!(fs::read(&local)?, other.to_string().as_bytes());
         }
         raw["unexpected"] = json!(true);
         fs::write(&bad, raw.to_string())?;

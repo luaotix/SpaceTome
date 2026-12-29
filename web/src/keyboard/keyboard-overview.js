@@ -212,7 +212,7 @@ export function createKeyboardDashboard({ navigate, navigateDay, refreshIcons, l
     const singleDay = detailPeriod.start === detailPeriod.end, observed = rows.filter((row) => row.known).length;
     el('ks-key-trend-heading').textContent = singleDay ? '近期每日次数' : '每日次数';
     el('ks-key-trend-note').textContent = rows.length
-      ? `${dateText(trendPeriod.start)} — ${dateText(trendPeriod.end)} · ${observed} 天有记录${singleDay ? ' · 截至所选日，最多展示近 7 天' : ''}${trendPeriod.end === today ? ' · 今日尚未结束' : ''}。${average ? '图中显示每天次数；上方与构成标签显示日均。' : '下方构成标签仍对应所选范围。'}${position && Object.hasOwn(position, 'historical') ? ' ' + positions.backspaceRule : ''}`
+      ? `${dateText(trendPeriod.start)} — ${dateText(trendPeriod.end)} · ${observed} 天有记录${singleDay ? ' · 截至所选日，最多展示近 7 天' : ''}${trendPeriod.end === today ? ' · 今日尚未结束' : ''}。${average ? '图中显示每天次数；上方与构成标签显示日均。' : '下方构成标签仍对应所选范围。'}${position && Object.hasOwn(position, 'historical') ? ' ' + positions.backspaceRule() : ''}`
       : '此范围暂无每日记录。';
     ctx.drawChart('ks-key-trend', 'bar', rows.map((r) => r.date), [lineDataset(mode === 'heat' ? '按下次数' : '按键事件', rows)], {
       plugins: { legend: { display: false }, tooltip: { callbacks: { title: (items) => dateText(items[0]?.label) } } },

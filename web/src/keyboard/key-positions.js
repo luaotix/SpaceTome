@@ -62,13 +62,17 @@ export function mediaLabel(label) {
 // A count with no recorded position stays unassigned on a split keyboard.
 const backspaceNames = { BackspaceUpper: 'F14', BackspaceLeft: 'F15', BackspaceRightB: 'B' };
 export const backspaceKeys = ['Backspace', ...Object.keys(backspaceNames)];
-export const backspaceRule = '只显示有位置记录的退格。没有位置的次数单列在配列外按键中。';
+export function backspaceRule() {
+  return layouts.custom?.allocation
+    ? '历史普通退格按本机配置分摊，单独记录的键位直接计入，旧版未归位标签按本机配置处理。'
+    : '只显示有位置记录的退格。没有位置的次数单列在配列外按键中。';
+}
 for (const key of Object.keys(backspaceNames)) alias(key, key.toUpperCase());
-alias('Backspace', 'BACKSPACEUNASSIGNED');
+export const legacyBackspace = () => layouts.custom?.allocation?.unassigned ?? 'Backspace';
 
 export function eventName(label) {
   return String(label).replace(/Backspace(Upper|Left|RightB|Unassigned)$/, key =>
-    key === 'BackspaceUnassigned' ? '退格（位置未知）' : '退格（' + backspaceNames[key] + '）');
+    key === 'BackspaceUnassigned' && !layouts.custom?.allocation ? '退格（位置未知）' : '退格（' + backspaceNames[normalizeKey(key)] + '）');
 }
 
 // Use a separate position ID so a drill-down keeps its meaning across views:
@@ -98,7 +102,12 @@ export function positionInfo(key, counts, layoutId = defaultLayout()) {
   if (key === 'SpaceCombined') return ordinaryKeys() ? {sourceKeys:['Space'],weight:1,name:'空格 · Space',estimated:false} : combinedSpace;
   if (key === 'Backspace' && layoutId !== 'custom') return {sourceKeys:backspaceKeys,weight:1,name:'退格 · Backspace',estimated:false};
   if (Object.hasOwn(backspaceNames, key)) {
-    return { sourceKey:key, weight:1, name:eventName(key), measured: counts?.[key] || 0, estimated:false };
+    const base = { sourceKey:key, weight:1, name:eventName(key), measured: counts?.[key] || 0, estimated:false };
+    const rule = layoutId === 'custom' && layouts.custom?.allocation?.positions.find(p => p.key === key);
+    if (!rule) return base;
+    const historical = (counts?.Backspace || 0) * rule.weight;
+    return { ...base, sourceKey:'Backspace', weight:rule.weight, historical,
+      fraction:rule.units + '/' + rule.total, estimated: !counts || historical > 0 };
   }
   if (key === 'Backspace') return { sourceKey:key, weight:1, name:'退格（位置未知）', estimated:false };
   const sourceKey = normalizeKey(key) || String(key);
@@ -114,6 +123,9 @@ export function positionAllocations(key, layoutId = defaultLayout()) {
   if (media) return [{ key: media.direction, weight: 1 }];
   if (layoutId === 'custom' && key === 'NumEnter' && layouts.custom?.supportedKeys.has('Fn2Tap')) return [{ key: 'Fn2Tap', weight: 1 }];
   if (layoutId === 'standard108' && (ordinaryKeys() ? key === 'Space' : combinedSpace.sourceKeys.includes(key))) return [{ key: 'SpaceCombined', weight: 1 }];
+  if (layoutId === 'custom' && key === 'Backspace' && layouts.custom?.allocation) {
+    return layouts.custom.allocation.positions.map(({key, weight}) => ({key, weight}));
+  }
   if (layoutId !== 'custom' && backspaceKeys.includes(key)) return [{ key: 'Backspace', weight: 1 }];
   return [{ key, weight: 1 }];
 }
@@ -136,6 +148,7 @@ export function normalizeKey(raw) {
   if (typeof raw !== 'string') return null;
   const key = raw.trim().toUpperCase();
   if (!key) return null;
+  if (key === 'BACKSPACEUNASSIGNED') return legacyBackspace();
   if (Object.hasOwn(aliases, key)) return aliases[key];
   const vk = /^KEY(\d+)$/.exec(key);
   if (vk && +vk[1] >= 112 && +vk[1] <= 135) return `F${+vk[1] - 111}`;
@@ -178,6 +191,9 @@ export function primaryKeyCounts(raw) {
 }
 
 function positionWeight(key, source, layoutId) {
+  if (layoutId === 'custom' && layouts.custom?.allocation && backspaceKeys.includes(source)) {
+    return positionAllocations(source, layoutId).find(p => p.key === key)?.weight ?? 0;
+  }
   const info = positionInfo(key, undefined, layoutId);
   return (info.sourceKeys || [info.sourceKey]).includes(source) ? info.weight : 0;
 }
@@ -197,6 +213,8 @@ export function positionTotal(raw, key, layoutId = defaultLayout()) {
 }
 
 export function positionSummary(info, format) {
+  if (info.historical) return '历史估算 ' + format(info.historical) + '（' + info.fraction + '）' +
+    (info.measured ? ' + 键位计数 ' + format(info.measured) : '');
   return info.measured ? '键位计数 ' + format(info.measured) : '';
 }
 

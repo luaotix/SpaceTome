@@ -262,4 +262,29 @@ check('explicit positions, unknown keys and rankings reconcile without inference
   assert.equal(ranking.items.find(item=>item.key==='BackspaceLeft').count,4);
   assert.equal(ranking.items.find(item=>item.key==='Backspace').count,2);
 });
+check('local history policy conserves counts and never follows a device switch', () => {
+  const keyboardAllocation={weights:[['BackspaceUpper',2],['BackspaceRightB',3]],unassigned:'BackspaceRightB',formerKeys:['Apps']};
+  deviceProfile.useDeviceProfile({keyboardProfile,keyboardAllocation});
+  const raw={Backspace:10,BackspaceUpper:3,'Ctrl+BackspaceLeft':4,BackspaceRightB:5,BackspaceUnassigned:2};
+  const counts=keyPositions.positionCounts(raw);
+  assert.deepEqual(obj(counts),{BackspaceUpper:7,BackspaceLeft:4,BackspaceRightB:13});
+  assert.deepEqual(obj(keyPositions.positionCounts(raw,'standard108')),{Backspace:24});
+  for(const [key,n] of Object.entries(counts)) assert.equal(keyPositions.positionTotal(raw,key),n);
+  const model=require('../src/keyboard/keystats-model.js'), start='2024-01-01',end='2024-01-02';
+  const days=[{date:start,keyPressCounts:raw,appStats:{test:{KeyPressCounts:{Backspace:1}}}},
+              {date:end,keyPressCounts:{Backspace:8},physicalKeyCounts:{Backspace:5}}];
+  const hands=model.handProfile(days.slice(0,1),{today:start,includeToday:true},keyPositions);
+  for(const [id,count] of [['LP',4],['RI',13],['RP',7]])assert.equal(hands.fingers.find(f=>f.id===id).count,count);
+  assert.equal(hands.unassigned,0);
+  assert.deepEqual(model.keyPositionHistory(days,'BackspaceUpper',{start,end},keyPositions).map(r=>r.value),[7,2]);
+  assert.equal(model.keyPositionHistory(days,'BackspaceUpper',{start,end,appId:'test'},keyPositions)[0].value,0.4);
+  for (const devices of [{otherThrough:end},{scope:'remote',local:'local'}]) {
+    deviceProfile.useDeviceProfile({keyboardProfile,keyboardAllocation,devices});
+    assert.deepEqual(obj(keyPositions.positionCounts(raw)),{Backspace:24});
+  }
+  for(const policy of [undefined,{...keyboardAllocation,weights:[['BackspaceUpper',0]]}]) {
+    deviceProfile.useDeviceProfile({keyboardProfile,keyboardAllocation:policy});
+    assert.equal(keyPositions.positionCounts(raw).Backspace,12);
+  }
+});
 console.log(JSON.stringify({passed:checks.length,checks},null,2));

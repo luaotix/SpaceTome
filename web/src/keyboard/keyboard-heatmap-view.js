@@ -394,7 +394,7 @@ export function render(container, raw = {}, options = {}) {
       paragraph.append(node('strong', '', heading), ' ' + description);
       explanations.append(paragraph);
     }
-    explanations.append(node('p', '', backspaceRule));
+    explanations.append(node('p', '', backspaceRule()));
   } else {
     const compact = layoutId === 'laptop';
     explanations.append(node('p', '', compact ? '通用 84 键为示意图。未列键位可在“配列外按键”中查看。'

@@ -137,7 +137,7 @@ async fn asset(web: &Path, name: &str) -> Result<Response> {
     )
         .into_response())
 }
-fn with_keyboard(mut snapshot: Value, profile: &std::path::Path) -> Result<Value> {
+fn with_keyboard(mut snapshot: Value, profile: &std::path::Path, online: bool) -> Result<Value> {
     // The optional layout belongs only to the local view. Do not attach it
     // to another member's snapshot, a mixed view or its offline renderer.
     let devices = &snapshot["devices"];
@@ -148,6 +148,11 @@ fn with_keyboard(mut snapshot: Value, profile: &std::path::Path) -> Result<Value
         return Ok(snapshot);
     }
     if let Ok(Some(board)) = space_storage::keyboard::load(&profile.join("Config/SpaceKeys")) {
+        if online {
+            if let Some(allocation) = &board.allocation {
+                snapshot["keyboardAllocation"] = serde_json::to_value(allocation)?;
+            }
+        }
         snapshot["keyboardProfile"] = serde_json::to_value(board)?;
     }
     Ok(snapshot)
@@ -162,6 +167,7 @@ async fn saved(app: &App, scope: String) -> Result<Response> {
             Ok(serde_json::to_vec(&with_keyboard(
                 devices::snapshot(c, &scope, false, false, false, 0, 0)?,
                 &profile,
+                false,
             )?)?)
         })
         .await?;
@@ -375,7 +381,11 @@ async fn dispatch(app: Arc<App>, origin: &web_listener::Origin, req: Request) ->
                 let p = profile.clone();
                 store
                     .read(move |c| {
-                        with_keyboard(devices::snapshot(c, &scope, true, true, false, sv, wv)?, &p)
+                        with_keyboard(
+                            devices::snapshot(c, &scope, true, true, false, sv, wv)?,
+                            &p,
+                            true,
+                        )
                     })
                     .await?
             }
@@ -386,7 +396,11 @@ async fn dispatch(app: Arc<App>, origin: &web_listener::Origin, req: Request) ->
                 let p = profile.clone();
                 let mut v = store
                     .read(move |c| {
-                        with_keyboard(devices::snapshot(c, &scope, true, true, false, 0, 0)?, &p)
+                        with_keyboard(
+                            devices::snapshot(c, &scope, true, true, false, 0, 0)?,
+                            &p,
+                            true,
+                        )
                     })
                     .await?;
                 v["collectionError"] = json!(jobs.warning());
@@ -506,7 +520,11 @@ async fn dispatch(app: Arc<App>, origin: &web_listener::Origin, req: Request) ->
             let p = profile.clone();
             store
                 .read(move |c| {
-                    with_keyboard(devices::snapshot(c, &scope, false, true, icons, 0, 0)?, &p)
+                    with_keyboard(
+                        devices::snapshot(c, &scope, false, true, icons, 0, 0)?,
+                        &p,
+                        true,
+                    )
                 })
                 .await?
         }
