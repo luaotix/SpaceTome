@@ -620,7 +620,7 @@ impl Painter<'_> {
         );
         self.label(
             Box2(258, 573, 430, 34),
-            "对应源码包名称和校验值见 SOURCE.txt。",
+            "源码下载地址与构建说明见 SOURCE.txt。",
             14,
             p.soft,
         );

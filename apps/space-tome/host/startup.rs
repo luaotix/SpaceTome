@@ -31,7 +31,7 @@ pub(super) fn prepare(root: &Path, manual: bool) -> Result<bool, String> {
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
-            "无法启用桌面版。请保留原目录，升级时须完整复制原有 Profile。\n{}",
+            "无法启动 SpaceTome。请保留原目录，升级时须完整复制原有 Profile。\n{}",
             detail.trim()
         ));
     }

@@ -8,11 +8,11 @@
 
 ## 安装与更新
 
-从 [GitHub Releases](https://github.com/luaotix/SpaceTome/releases/latest) 下载 **SpaceTome-Desktop-0.9.1-win64.zip**。新装和更新共用同一个桌面包。请完整解压到本地可写的新目录，保留原目录，勿覆盖解压。
+从 [GitHub Releases](https://github.com/luaotix/SpaceTome/releases/latest) 下载 **SpaceTome-0.9.1-windows-x64.zip**。新装和更新共用同一个程序包。请完整解压到本地可写的新目录，保留原目录，勿覆盖解压。
 
 - **第一次使用**　直接双击 `SpaceTome.exe`。程序会在旁边建立空白 `Profile` 并打开主面板。默认按 Shift＋空格唤出，按空格＋F1 查看操作表。
 - **已有资料**　先保存工作、正常退出原程序并备份原目录。**启动新版前**，把原来的完整 [Profile](docs/personal-data.md) 复制到新目录，与 `Modules` 并列。双击启动后核对历史、便笺和设置，已有键位会继续生效。
-- **添加另一台电脑**　在原电脑的「SpaceTransfer.exe → 新电脑」准备同组的独立 `Profile`，放入新电脑的桌面包目录后再启动。之后可通过 `.jilu` 交换统计。详见[多设备使用说明](docs/devices.md)。
+- **添加另一台电脑**　在原电脑的「SpaceTransfer.exe → 新电脑」准备同组的独立 `Profile`，放入新电脑的程序目录后再启动。之后可通过 `.jilu` 交换统计。详见[多设备使用说明](docs/devices.md)。
 
 日用时启用全局快捷键、本机活动统计和任务栏读数。剪藏历史默认关闭，程序不会自行设置开机启动。个人资料和备份未加密，请妥善保管。
 
@@ -86,7 +86,7 @@
 
 SpaceTome 自有程序代码采用 [GPL-3.0-only](LICENSE)。[许可例外与第三方标志](EXCEPTIONS.md)说明 WebView2 和 NVIDIA NVML 的链接许可，以及速启中网站标志的使用范围。第三方组件和素材保留各自的许可。
 
-[第三方许可清单](THIRD_PARTY.md)列出随包组件及素材。下载程序时，可在同一发布页免费获取对应的 `SpaceTome-Source-*.zip`。请按包内 `licenses/SpaceTome/SOURCE.txt` 给出的文件名和 SHA-256 选择源码，日用包的许可目录位于 `Modules/Shared` 下。
+[第三方许可清单](THIRD_PARTY.md)列出随包组件及素材。在对应版本的发布页选择 `Source code (zip)` 或 `Source code (tar.gz)` 即可免费获取工程源码。参见[依赖源码与构建说明](docs/development.md#对应源码交付)。程序包内的 `Modules/Shared/licenses/SpaceTome/SOURCE.txt` 也列出了本次构建的固定链接。
 
 <!-- source-only -->
 ## 维护与交接
@@ -139,7 +139,7 @@ SpaceTome 自有程序代码采用 [GPL-3.0-only](LICENSE)。[许可例外与第
 
 ## 构建与验证
 
-首次制作源码和程序配套的交付包，请先阅读[对应源码交付](docs/development.md#对应源码交付)。普通编译无需准备第三方源码缓存。
+首次打包，请先阅读[对应源码交付](docs/development.md#对应源码交付)。普通编译无需准备第三方源码缓存。
 
 在本仓库根目录使用 PowerShell 7、Python 3.11 以上、Node.js 24 以上和 pnpm 11。首次运行 `./build.ps1 -Setup` 下载项目专用的 Rust 工具链、Zstandard 静态库和[锁定的运行库](scripts/runtime_inputs.py)，校验下载内容后安装依赖并构建。Git 中不含 QuickJS、SQLite 与 WebView2 加载器的可执行文件。已有开发环境缺少 .tools/zstd/libzstd.a 时也需运行一次，解包依赖支持 Zstandard 的 tar.exe。之后可离线构建。集成测试需要本机 Chrome，Obsidian 专项的环境变量见[选区说明](docs/pairs.md)。
 
@@ -149,7 +149,7 @@ SpaceTome 自有程序代码采用 [GPL-3.0-only](LICENSE)。[许可例外与第
 ./build.ps1 -Package -Performance
 ~~~
 
-第一条只构建，第二条执行常规回归，第三条执行回归和性能评估，在 `.artifacts/packages/` 下生成一个桌面程序 ZIP 和一个对应源码 ZIP，并校验文件和第三方许可。追加 `-WithObsidian` 可联测隔离的 Obsidian 实例。普通构建不会读取个人资料或改动日用安装。详见[程序包与设备初始化](docs/architecture.md#程序包与设备初始化)。
+第一条只构建，第二条执行常规回归，第三条执行回归和性能评估，在 `.artifacts/packages/` 下生成程序包和本地源码归档，并校验文件和第三方许可。GitHub Releases 只上传程序包。追加 `-WithObsidian` 可联测隔离的 Obsidian 实例。普通构建不会读取个人资料或改动日用安装。详见[程序包与设备初始化](docs/architecture.md#程序包与设备初始化)。
 
 需要留存源码行号时，按[离线排障说明](docs/diagnostics.md)准备独立开发依赖，再执行 `./build.ps1 -Symbols -Test -Package`。完整回归和打包使用同一次编译得到的精简程序。对应的私有符号包放在 `.artifacts/symbols/`，与发布包分开保存。普通构建保持原有行为。
 

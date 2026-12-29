@@ -141,18 +141,18 @@ pub fn installed_profile(install: &Path) -> io::Result<PathBuf> {
         && install.join(install::INSTALLED).try_exists()?
     {
         return Err(io::Error::other(
-            "请勿覆盖解压。请先备份原目录，再把桌面版解压到新目录。",
+            "请勿覆盖解压。请先备份原目录，再把程序包解压到新目录。",
         ));
     }
     if install.join(OLD_PROFILE).try_exists()? || install.join("app").try_exists()? {
         return Err(io::Error::other(
-            "此处已有其他资料。请将桌面版解压到新目录，按说明保留原资料。",
+            "此处已有其他资料。请将程序包解压到新目录，按说明保留原资料。",
         ));
     }
     let root = install.join(PROFILE_DIR);
     if !root.try_exists()? {
         return Err(io::Error::other(
-            "缺少 Profile。升级请完整复制原来的 Profile。首次使用请将桌面版完整解压到新目录，双击 SpaceTome.exe。",
+            "缺少 Profile。升级请完整复制原来的 Profile。首次使用请将程序包完整解压到新目录，双击 SpaceTome.exe。",
         ));
     }
     for dir in root.ancestors() {

@@ -77,9 +77,9 @@ class ReleaseCleanup(unittest.TestCase):
         self.assertTrue(old.exists() and changed.exists())
         self.assertFalse(launcher.exists())
         self.assertFalse(new.exists() or sample.exists() or image.exists())
-        for name in ('SpaceTome-Desktop-0.9.1-win64.zip', 'SpaceTome-Desktop-0.9.1-win64-2.zip'):
+        for name in ('SpaceTome-0.9.1-windows-x64.zip', 'SpaceTome-0.9.1-windows-x64-2.zip'):
             self.assertTrue(cleanup.PACKAGE.fullmatch(name))
-        for name in ('SpaceTome-Desktop-0.9.1-win64-个人资料.zip', 'SpaceTome-Source-0.9.1-test.zip'):
+        for name in ('SpaceTome-0.9.1-windows-x64-个人资料.zip', 'SpaceTome-Source-0.9.1-test.zip'):
             self.assertFalse(cleanup.PACKAGE.fullmatch(name))
 
     def test_caches_and_dependencies(self):
@@ -213,6 +213,8 @@ class ReleaseCleanup(unittest.TestCase):
         self.assertIn('Modules/Shared/licenses/SpaceTome', guide)
         self.assertIn('第一次使用', guide)
         self.assertIn('完整 Profile', guide)
+        self.assertIn('SOURCE.txt', guide)
+        self.assertNotIn('源码包名称', guide)
         for name in pack.PROJECT_NOTICES:
             self.assertEqual((out / 'SpaceTome' / name).read_bytes(), (ROOT / name).read_bytes())
 
@@ -236,8 +238,10 @@ class ReleaseCleanup(unittest.TestCase):
             before = source_bundle.fingerprint(source_bundle.snapshot(self.root))
             archive = source_bundle.deliver(self.work, project, before, [])
             pointer = (project / 'SOURCE.txt').read_text('utf8')
-            self.assertIn(archive.name, pointer)
-            self.assertIn(portable.digest(archive), pointer)
+            self.assertNotIn(archive.name, pointer)
+            self.assertIn('本地构建', pointer)
+            self.assertIn(before, pointer)
+            self.assertIn(portable.digest(archive)[:16], archive.name)
             with zipfile.ZipFile(archive) as z:
                 self.assertIn('Development/apps/demo.rs', z.namelist())
                 self.assertFalse(any(p.endswith(('private.txt', 'cache.txt', 'log.txt', 'HEAD'))
@@ -253,6 +257,30 @@ class ReleaseCleanup(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'unexpected source path'):
                     source_bundle.snapshot(self.root)
                 sources.remove(name)
+
+    def test_only_matching_tag_can_supply_public_source_links(self):
+        commit = 'a' * 40
+        tag = subprocess.CompletedProcess([], 0, stdout=(commit + '\n').encode('ascii'))
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('repo/', b'')
+            z.writestr('repo/demo.rs', b'synthetic')
+        files = {'repo/demo.rs': portable.digest(self.put('repo/demo.rs'))}
+        with patch.object(subprocess, 'run', return_value=tag) as resolve, \
+             patch.object(subprocess, 'check_output', return_value=archive.getvalue()):
+            self.assertEqual(source_bundle.release_commit('1.2.3', files), commit)
+            self.assertEqual(resolve.call_args.args[0][-1], 'refs/tags/v1.2.3^{commit}')
+            self.assertIsNone(source_bundle.release_commit('1.2.3', {}))
+            self.assertIsNone(source_bundle.release_commit('1.2.3', {'repo/demo.rs': 'b' * 64}))
+        text = source_bundle.source_notice('1.2.3', commit, 'c' * 64)
+        self.assertIn(f'/archive/{commit}.zip', text)
+        self.assertIn(f'/blob/{commit}/docs/development.md', text)
+        self.assertIn(f'/blob/{commit}/scripts/source-inputs.json', text)
+        self.assertIn('RUST-DEPENDENCIES.tsv', text)
+        self.assertNotIn('SpaceTome-Source-', text)
+        entry = dict(name='sample', version='2.0.0', checksum='d' * 64)
+        table = source_bundle.inventory([(entry, Path('sample-2.0.0'), None, 'MIT')])
+        self.assertIn(b'https://static.crates.io/crates/sample/sample-2.0.0.crate', table)
 
     def test_standalone_renderer_restore_does_not_require_native_files(self):
         payload = b'synthetic renderer'
@@ -332,7 +360,7 @@ class ReleaseCleanup(unittest.TestCase):
             self.assertFalse(out.exists() or out.with_suffix(".zip.partial").exists())
 
     def test_staged_packages_need_an_identical_archive_and_tree(self):
-        name = 'SpaceTome-Desktop-1.2.3-win64'
+        name = 'SpaceTome-1.2.3-windows-x64'
         folder = self.work / 'packages' / name
         exe = self.put(folder / 'SpaceNotes.exe')
         package = folder.parent / (name + '.zip')

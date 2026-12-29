@@ -16,7 +16,7 @@ pub(super) enum Mode {
 }
 
 pub(super) fn initialize(exe: &Path, mode: Mode) -> Result<()> {
-    let root = install::root_for(exe).context("请完整解压桌面版")?;
+    let root = install::root_for(exe).context("请完整解压程序包")?;
     ensure!(Module::SpaceData.checked(root)? == exe);
     for module in Module::ALL {
         module.checked(root)?;
@@ -53,12 +53,12 @@ fn prepare(root: &Path, mode: Mode) -> Result<()> {
     ensure!(
         fs::metadata(&request)?.len() == SETUP_STAMP.len() as u64
             && fs::read(&request)? == SETUP_STAMP,
-        "桌面版文件不完整，请重新解压"
+        "程序文件不完整，请重新解压"
     );
     let receipt = paths::at(root, &[INSTALLED])?;
     ensure!(
         !receipt.try_exists()?,
-        "请勿覆盖解压，请把桌面版解压到新目录"
+        "请勿覆盖解压，请把程序包解压到新目录"
     );
     let profile = paths::at(root, &[PROFILE_DIR])?;
     match mode {

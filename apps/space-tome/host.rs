@@ -571,7 +571,7 @@ pub fn run() -> Result<ExitCode, String> {
     }
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] if space_storage::installed() => {}
-        [] => return Err("请完整解压桌面版，保留 SpaceTome.exe 旁的 Modules 目录。".into()),
+        [] => return Err("请完整解压程序包，保留 SpaceTome.exe 旁的 Modules 目录。".into()),
         [arg] if arg == "--readout-status" => {
             return Ok(if startup::readout_status().is_ok() {
                 ExitCode::SUCCESS

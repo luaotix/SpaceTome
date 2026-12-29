@@ -113,7 +113,7 @@ def guide():
 剪藏历史默认关闭。在「设置 → 剪藏」开启后，可能保存原文、图片和文件路径。
 个人资料和备份保存在本机 Profile，未加密，请妥善保管。
 
-许可和第三方清单见 Modules/Shared/licenses/SpaceTome，源码包名称和校验值见其中的 SOURCE.txt。""")
+许可和第三方清单见 Modules/Shared/licenses/SpaceTome，源码获取方式与构建说明见其中的 SOURCE.txt。""")
 
 
 def installed_files(release, edition):
@@ -154,7 +154,7 @@ def write_zip(items, destination, edition):
 
 
 def distribute(release, edition):
-    prefix = f'{PROJECT_NAME}-{edition}-{VERSION}-win64'
+    prefix = f'{PROJECT_NAME}-{VERSION}-windows-x64'
     file=release.parent/(prefix+'.zip')
     i=1
     while file.exists() or file.with_name(file.name+'.partial').exists():

@@ -1,6 +1,7 @@
 """Collect the reviewed working tree and pinned source archives for one build."""
 import argparse
 import hashlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -136,11 +137,12 @@ def dependencies(packages, fetch=False):
 
 
 def inventory(packages):
-    rows = ["名称\t版本\t上游许可表达式\t许可目录\t源码 SHA-256\t上游"]
+    rows = ["名称\t版本\t上游许可表达式\t许可目录\t源码 SHA-256\t上游\t源码下载"]
     for entry, folder, _, license_id in packages:
         name, version = entry["name"], entry["version"]
         rows.append("\t".join([name, version, license_id, folder.name, entry["checksum"],
-                               f"https://crates.io/crates/{name}/{version}"]))
+                               f"https://crates.io/crates/{name}/{version}",
+                               f"https://static.crates.io/crates/{name}/{folder.name}.crate"]))
     return ("\n".join(rows) + "\n").encode("utf8")
 
 
@@ -158,6 +160,34 @@ def write_archive(destination, entries, metadata):
     with ZipFile(destination) as bundle:
         if bundle.testzip() or len(bundle.namelist()) != len(set(bundle.namelist())):
             raise ValueError("Invalid source archive")
+
+
+def release_commit(version, files):
+    """Only advertise a release when its tag exports these exact build inputs."""
+    tag = f"refs/tags/v{version}^{{commit}}"
+    ref = subprocess.run(["git", "rev-parse", "--verify", "--quiet", tag], cwd=ROOT,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if ref.returncode:
+        return None
+    commit = ref.stdout.decode("ascii").strip()
+    archive = subprocess.check_output(["git", "archive", "--format=zip", commit], cwd=ROOT)
+    with ZipFile(io.BytesIO(archive)) as z:
+        exported = {p.filename: hashlib.sha256(z.read(p)).hexdigest()
+                    for p in z.infolist() if not p.is_dir()}
+    return commit if exported == files else None
+
+
+def source_notice(version, commit, expected):
+    header = (f"SpaceTome {version} · Windows x64\n"
+              f"工程内容 SHA-256  {expected}\n\n")
+    if not commit:
+        return header + "本地构建，未匹配发行标签。请向提供程序的人索取对应源码和构建说明。\n"
+    repo = "https://github.com/luaotix/SpaceTome"
+    return (header + f"对应源码（免费获取）\n{repo}/archive/{commit}.zip\n\n"
+            f"构建说明\n{repo}/blob/{commit}/docs/development.md#对应源码交付\n\n"
+            "Rust 依赖的下载地址和 SHA-256 见同目录 RUST-DEPENDENCIES.tsv。\n"
+            "其他第三方源码和素材的下载地址与 SHA-256 见以下清单。\n"
+            f"{repo}/blob/{commit}/scripts/source-inputs.json\n")
 
 
 def deliver(base, project, expected, packages):
@@ -188,11 +218,10 @@ def deliver(base, project, expected, packages):
                 raise ValueError("Existing source ZIP has different contents")
         else:
             candidate.rename(target)
-    pointer = (f"请在获取本程序的同一位置查找以下源码包，可单独获取，无需额外付费。\n"
-               f"{target.name}\nSHA-256  {digest}\n\n{info}")
+    pointer = source_notice(version, release_commit(version, files), expected)
     (project / "SOURCE.txt").write_bytes(pointer.encode())
     (project / "RUST-DEPENDENCIES.tsv").write_bytes(table)
-    print("Verified source", target, digest)
+    print("Verified local source archive", target, digest)
     return target
 
 

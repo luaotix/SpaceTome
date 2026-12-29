@@ -38,18 +38,23 @@ cargo test --offline --locked --target-dir target/Desktop -p space-tome --test s
 
 ## 对应源码交付
 
-[运行文件清单](../scripts/runtime_inputs.py)固定 QuickJS、SQLite 和 WebView2 加载器的上游地址、下载摘要、归档成员和文件摘要。首次 `-Setup` 将缺少的依赖下载到 `.tools/runtime-downloads/` 并单独复核目标文件。日常构建和打包只用本地已验证的文件。检出路径可包含空格，Rust 参数在 PowerShell 和任务栏组件脚本中都用 Cargo 的编码参数格式传递。
+### 获取与重建
 
-1. 在 Git 检出目录运行 `./build.ps1 -Setup -Package`。已安装开发工具时，也可先在加载 `. ./env.ps1` 的终端运行 `python -B scripts/source_bundle.py prepare --fetch`，仅补齐缺少的上游源码。下载地址和 SHA-256 固定在 [source-inputs.json](../scripts/source-inputs.json)。缓存位于 `.tools/source-cache`，普通 `-Package` 离线使用。不要用未经核验的新摘要绕过校验。
-2. 编译前记录工作区文件摘要，打包时核对同一批文件的实际内容。交付范围包括工程源码、文档、脚本、测试、固定资源和锁文件，不带 Git 历史、安装目录、Profile、编译器或缓存目录。新增文件先核对再加入 Git。未提交的已跟踪改动也会进入源码包，正式发布前必须复核差异。
-3. 在 `.artifacts/packages` 核对桌面 ZIP 和对应源码 ZIP。桌面包的 `Modules/Shared/licenses/SpaceTome/SOURCE.txt` 列出对应源码文件名和 SHA-256。先核对整包摘要，再按 ZIP 内的 `SHA256SUMS.txt` 复核内容。同版不同构建按摘要区分。
-4. [GPLv3 第 6 条](https://spdx.org/licenses/GPL-3.0-only.html)要求的对应源码随程序一起归档。提供程序下载时，在同一位置同时提供匹配的源码 ZIP，免额外费用，程序可下载期间保持源码可用。不得只提供最新分支。打包脚本不会上传文件或更改仓库可见性。
+1. 在所用版本的发布页下载 `Source code (zip)` 或 `Source code (tar.gz)`。程序目录内的 `Modules/Shared/licenses/SpaceTome/SOURCE.txt` 直接指向本次构建的提交。对应源码可免费获取。
+2. 将工程解压到简短的新路径。按[环境要求](../README.md#构建与验证)安装开发工具，在含 `Cargo.toml` 的根目录用 PowerShell 7 运行 `./build.ps1 -Setup`。普通构建无需 Git 历史。首次运行需联网获取工具链、Cargo 与 pnpm 依赖和[运行库](../scripts/runtime_inputs.py)。
+3. Rust 依赖的名称、版本和原包 SHA-256 见 [Cargo.lock](../Cargo.lock)。按 `https://static.crates.io/crates/{名称}/{名称}-{版本}.crate` 下载，文件可用 tar 解压。程序包内与 `SOURCE.txt` 同目录的 `RUST-DEPENDENCIES.tsv` 列出了本次构建解析的各个原包直链。诊断工具另有[锁文件](../scripts/symbolize/Cargo.lock)。
+4. SQLite、QuickJS、图表库、表情原始数据等的下载地址与 SHA-256 见[外部源码清单](../scripts/source-inputs.json)。可用 `Get-FileHash -Algorithm SHA256` 核对下载内容。更新表情目录见 [PICKER.md](../vendor/qcclip/PICKER.md)。
 
-**从源码重建**。把源码 ZIP 解压到简短的新路径，按 `BUILD.txt` 在 `Development` 下执行命令。普通重建无需 Git 历史，首次安装需联网取得工具链、Cargo 索引和 pnpm 构建依赖。原始 Rust 依赖在同级 `crates` 中，均为可解包的 `.crate` 文件，校验值与 `Cargo.lock` 一致。外部库和表情原始数据在 `upstream` 中，更新表情目录时按 [PICKER.md](../vendor/qcclip/PICKER.md) 操作。重新发行前将审核后的工程纳入自己的 Git 仓库，再按上述步骤打包。
+### 维护者打包与发布
+
+1. 从独立 Git 检出目录构建。复核提交、版本和隐私边界，确保本地 `v<版本>` 标签指向准备发布的提交。运行 `./build.ps1 -Setup -Package`，已有开发环境和缓存时可执行 `./build.ps1 -Test -Package`。打包过程不会上传文件或更新标签。
+2. 打包前后核对工程文件摘要。仅当标签导出内容和实际工程逐文件一致时，`SOURCE.txt` 才写入固定提交的链接。缺少匹配标签时按本地构建处理，不发布这个包。其他发行者须提供与其修改版对应的源码地址。
+3. 核对 `.artifacts/packages/` 中的程序包、第三方许可和本地完整源码 ZIP 内的 `SHA256SUMS.txt`。本地归档含工程、Rust 依赖原包、外部源码和构建说明，供核验和恢复。依赖未变时复用原有来源。
+4. GitHub Releases 只上传 `SpaceTome-<版本>-windows-x64.zip`。在程序下载处提供对应提交的源码、依赖清单和构建说明。发布前后以未登录状态验证入口、内容和校验值，核对标签自动生成的两份源码归档。按 [GPLv3 第 1 条及第 6(d) 条](https://spdx.org/licenses/GPL-3.0-only.html)持续提供对应源码，缺少可靠上游来源时另行托管并更新指引。
 
 ## 安装和回退
 
-1. **核对程序包。** 可用 `./build.ps1 -Test -Package` 验证桌面程序及对应源码。按需增加[诊断符号](diagnostics.md)、性能及 Obsidian 专项。检查版本、网页、设备标志、许可和校验清单。桌面包不含个人资料，首次使用和更新流程见[资料说明](personal-data.md#第一次使用和升级)。
+1. **核对程序包。** 可用 `./build.ps1 -Test -Package` 验证程序及对应源码。按需增加[诊断符号](diagnostics.md)、性能及 Obsidian 专项。检查版本、网页、设备标志、许可和校验清单。程序包不含个人资料，首次使用和更新流程见[资料说明](personal-data.md#第一次使用和升级)。
 2. **保留资料。** 更新前，保存编辑中的文档，确认统计入账，正常退出并检查待提交批次。核对现有程序及依赖，备份完整的 Profile，包括隐藏标记和数据库旁文件。先解压到新目录，再按[升级步骤](devices.md#更新与故障恢复)处理，遇到冲突或不兼容先停下查明原因。
 3. **复核与回退。** 检查启动入口、服务、统计保存确认和受影响功能。回退程序前确认资料格式兼容，单独保存升级后产生的记录，避免用旧资料覆盖新内容。涉及机况时核对下方的显示状态。
 4. **保留验证结果。** 正式版本更新 [CHANGELOG](../CHANGELOG.md)，只写产品变化、兼容范围和可复现的验证方法。按[正式版本验收](../README.md#正式版本验收)预览清理范围。日常测试的临时目录由[统一入口](../scripts/test_runs.py)回收，失败同样留痕。
