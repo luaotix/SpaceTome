@@ -1,0 +1,52 @@
+<section id="panel-sound" class="source-panel mon snd" role="tabpanel" aria-labelledby="tab-sound" hidden>
+  <header class="page-title-block">
+    <div class="page-identity">
+      <span class="page-emblem" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#icon-sound"/></svg></span>
+      <div><p class="page-kicker">06 / SpaceSound</p><h1>声音活动</h1>
+        <p id="snd-start" hidden></p>
+      </div>
+    </div>
+    <div class="mon-actions"><span class="mon-status" id="snd-status" role="status">正在读取…</span>
+      <button type="button" id="snd-edit" aria-controls="snd-form" aria-expanded="false" disabled>记录设置</button></div>
+  </header>
+  <p id="snd-message" role="status" hidden></p>
+  <form id="snd-form" class="snd-card" hidden>
+    <div class="mon-line"><h2>记录设置</h2><label><input type="checkbox" id="snd-enabled"> 在本机记录声音活动</label></div>
+    <p>只统计默认输出的应用名和时段，不录音。暂停或更改排除名单会清空最近发声，保留已记入的历史。</p>
+    <label for="snd-ignore">排除的程序名，逗号分隔，可带 .exe</label>
+    <textarea id="snd-ignore" rows="2" maxlength="3000" spellcheck="false"></textarea>
+    <div class="mon-actions"><button type="submit">保存设置</button><button type="button" id="snd-cancel">取消</button><span id="snd-result" role="status"></span></div>
+  </form>
+  <div id="snd-content">
+    <section class="snd-card" id="sound-overview">
+      <div class="mon-line"><h2>声音时间轴</h2>
+        <div class="mon-actions"><button type="button" id="snd-back" aria-label="前一天">‹</button><input type="date" id="snd-date" aria-label="观察日期"><button type="button" id="snd-next" aria-label="后一天">›</button><button type="button" id="snd-today">今天</button></div>
+      </div>
+      <p id="snd-policy"></p>
+      <div id="snd-metrics"></div>
+      <div class="snd-axis"><span>本机 · 24 小时</span><div><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div><span>时长</span></div>
+      <div id="snd-tracks"></div>
+      <p id="snd-empty"></p>
+      <div id="sound-compare">
+        <div class="mon-line"><h2>输入对照</h2><select id="snd-measure" aria-label="输入指标"><option value="keys">按键数</option><option value="chars">打字数</option></select></div>
+        <div id="snd-bars"></div>
+        <div class="snd-axis"><span>选择时段</span><input id="snd-hour" type="range" min="0" max="23" value="12" aria-label="查看小时"><span id="snd-time"></span></div>
+        <div id="snd-detail"></div>
+        <p>上下两行分别按时长和输入量显示。只对照同一小时，不推断具体按键与声音的关系。缺少分时记录时显示「—」。</p>
+      </div>
+    </section>
+    <div class="snd-columns">
+      <section id="sound-archive" class="snd-card">
+        <div class="mon-line"><h2>应用档案</h2><select id="snd-order" aria-label="应用排序"><option value="total">累计时长</option><option value="days">发声天数</option><option value="longest">最长单段</option></select></div>
+        <p>从开始记录至今。点开应用可查看首次、最近发声日期与单日详情。</p>
+        <div id="snd-apps"></div>
+      </section>
+      <section id="sound-recent" class="snd-card">
+        <div class="mon-line"><h2>最近发声</h2><span>本次运行 · 最多 24 条</span></div>
+        <div id="snd-events"></div>
+        <p>仅显示达到记录门槛的片段，包含系统声音。此列表保存在内存中，重启后清空。</p>
+      </section>
+    </div>
+    <p>时长为估算值。连续两次采到声音后，从第一次算起。合并时计入中间的间隔，停播后不额外计时。仅统计默认输出，系统声音、静音和排除的程序不计入历史。锁屏和休眠时暂停，跨天分段。旧记录保留原有统计结果。</p>
+  </div>
+</section>

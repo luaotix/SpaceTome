@@ -1,0 +1,561 @@
+/* Steampunk component & atmospheric styles (theme tokens live in themes.css). */
+[data-theme='steampunk'] body {
+  background:var(--paper);
+  background-image:radial-gradient(ellipse at 0 200px,#67472b32,transparent 45%),linear-gradient(90deg,#ffffff02 1px,transparent 1px);
+  background-size:auto,80px 100%;
+}
+[data-theme='steampunk'] body::before {
+  opacity:.28;
+  background:radial-gradient(ellipse at 90% 5%,#786142,transparent 60%);
+}
+[data-theme='steampunk'] ::selection {
+  background:#ba9455;
+  color:#122426;
+}
+[data-theme='steampunk'] :focus-visible {
+  outline-color:#f1c883;
+  outline-offset:3px;
+}
+[data-theme='steampunk'] :is(button,a,summary) {
+  -webkit-tap-highlight-color:#d9b57830;
+}
+[data-theme='steampunk'] button:enabled:not(.kb-key):not(.kb-extra-key) {
+  transition:background .2s,color .2s,border-color .2s,box-shadow .2s,transform .2s;
+}
+[data-theme='steampunk'] button:enabled:active:not(.kb-key):not(.nav-orb) {
+  transform:translateY(1px);
+}
+[data-theme='steampunk'] .workspace-header {
+  border-bottom:1px solid #aa885244;
+  backdrop-filter:blur(18px);
+}
+[data-theme='steampunk'] .workspace-header::before {
+  background:#101b1c;
+  opacity:.95;
+}
+[data-theme='steampunk'] .workspace-brand {
+  font-family:'Palatino Linotype','Book Antiqua','STZhongsong','SimSun',serif;
+  font-weight:600;
+  letter-spacing:.2em;
+}
+[data-theme='steampunk'] .workspace-brand small {
+  font-family:var(--font);
+  color:#b8a580;
+  font-size:8px;
+  letter-spacing:.2em;
+}
+[data-theme='steampunk'] .brand-symbol {
+  color:#f5d89e;
+  border:1px solid #b28b4d;
+  border-radius:50%;
+  background:radial-gradient(circle,#31504a 0,#152b2b 65%,#80613b 68%,#2e2c23 73%);
+  box-shadow:inset 0 0 0 3px #171c18,0 0 0 2px #594b33,0 4px 15px #0005;
+}
+[data-theme='steampunk'] .page-emblem {
+  border-color:#a4864d;
+  border-radius:50%;
+  background:repeating-conic-gradient(from 0deg,#a3885238 0 1deg,transparent 1deg 15deg),radial-gradient(circle,#223a37 0 55%,#625137 57%,#152625 62%,#152625 70%,#83643d 72%);
+  box-shadow:inset 0 0 0 4px #132525,0 0 0 3px #4b423126,0 5px 18px #0003;
+}
+[data-theme='steampunk'] .page-emblem .icon {
+  filter:drop-shadow(0 1px 1px #000);
+}
+[data-theme='steampunk'] .page-identity>div>h1 {
+  font-family:'STZhongsong','Songti SC','SimSun',serif;
+  font-weight:600;
+  letter-spacing:2px;
+}
+[data-theme='steampunk'] .page-identity :is(.page-kicker,.ks-eyebrow,.tx-eyebrow) {
+  font-family:Georgia,serif;
+  letter-spacing:.21em;
+  color:#d8b578;
+}
+[data-theme='steampunk'] .workspace-edition {
+  color:#b39b70;
+}
+[data-theme='steampunk'] .chapter::before {
+  left:0;
+  right:0;
+  background:linear-gradient(90deg,#9f7c4230,#c8a76c8a 25%,#c8a76c28 50%,#c8a76c8a 75%,#9f7c4230);
+}
+[data-theme='steampunk'] :is(.chapter:not(.chapter-open),.chart-panel,.details-panel,.ov-surface,.ks-section,.tx-section,.activity-storage) {
+  border-radius:12px;
+  border-color:#655438;
+  background:linear-gradient(165deg,#29322c 0,#1c2929 28%,#1b2828 100%);
+  box-shadow:inset 0 1px 0 #dabb8121,inset 0 0 0 4px #111f2040,0 8px 24px #0002;
+}
+[data-theme='steampunk'] .chapter>.chapter-head {
+  border-bottom-color:#a0874d35;
+}
+[data-theme='steampunk'] .chapter-icon {
+  border-radius:50%;
+  background:radial-gradient(circle,#39483e,#1c2b28);
+  border-color:#9c7e47;
+  box-shadow:inset 0 0 0 3px #152623,0 0 0 2px #9c7e4717;
+  color:#e3be7d;
+}
+[data-theme='steampunk'] .chapter .chapter-copy :is(h2,h3) {
+  font-family:'STZhongsong','Songti SC','SimSun',serif;
+  letter-spacing:.08em;
+}
+[data-theme='steampunk'] :is(.ov-metric,.ov-insight,.summary-panel,.tx-summary-card,.ks-mouse-card) {
+  border-radius:10px;
+  border-color:#76603d;
+  background:radial-gradient(circle at 9px 9px,#c2a577 0 1.5px,#67583e 2px,transparent 3px),radial-gradient(circle at calc(100% - 9px) 9px,#c2a577 0 1.5px,#67583e 2px,transparent 3px),linear-gradient(145deg,#2b352e,#1b2929 65%);
+  box-shadow:inset 0 1px 0 #dabb812b,inset 0 0 0 4px #121f2038,0 7px 22px #0002;
+}
+[data-theme='steampunk'] .ov-metric:hover:enabled {
+  border-color:#c6a16b;
+  box-shadow:inset 0 1px 0 #dabb8144,0 10px 25px #0003;
+}
+[data-theme='steampunk'] .ov-metric-reading strong {
+  color:#f1d6a8;
+  text-shadow:0 2px 2px #0005;
+}
+[data-theme='steampunk'] :is(.ov-metric-reading,.hero-number,.tx-hero-number,.ks-hero-value) {
+  font-variant-numeric:tabular-nums;
+}
+[data-theme='steampunk'] :is(.lf-feature,.chapter .lf-feature) {
+  border-radius:9px;
+  background:linear-gradient(140deg,#24312c,#182829);
+}
+[data-theme='steampunk'] .lf-source {
+  border-top-color:#87714c45;
+}
+[data-theme='steampunk'] :is(.source-label,.count-badge,.today-chip,.ks-small-tag) {
+  background:#30362b;
+  color:#dfc698;
+  border-color:#77613e;
+}
+[data-theme='steampunk'] :is(.source-status,.tx-source-tag) {
+  background:#243c34;
+  color:#b6d2be;
+  border-color:#557361;
+}
+[data-theme='steampunk'] .source-status:is([data-status='stale'],[data-status='error']) {
+  background:#443429;
+  color:#e5bd91;
+  border-color:#9c7548;
+}
+[data-theme='steampunk'] :is(.notice,.warning) {
+  background:#3b3327;
+  color:#e5c796;
+  border-color:#7c6340;
+}
+[data-theme='steampunk'] :is(.notice-badge,.warning .notice-badge) {
+  background:#c99f5c;
+  color:#19282a;
+}
+[data-theme='steampunk'] :is(.quiet-button,.icon-button,.theme-toggle,.ks-button,.ks-icon-button,#detail-date-button,.tx-detail-controls select,.tx-detail-controls input,.ks-panel select,.ks-panel input[type='search'],.ks-panel input[type='date']) {
+  background:#20302e;
+  color:#e0cfad;
+  border-color:#75613e;
+  border-radius:6px;
+  box-shadow:inset 0 1px 0 #ccb88b13,0 2px 3px #0002;
+}
+[data-theme='steampunk'] :is(.quiet-button,.icon-button,.ks-button,.ks-icon-button):enabled:hover {
+  background:#34443b;
+  border-color:#bd995c;
+  color:#f3d49a;
+}
+[data-theme='steampunk'] .refresh-button {
+  background:linear-gradient(#dfbe83,#b98e4d);
+  border-color:#ebcc91;
+  color:#182726;
+  border-radius:6px;
+  box-shadow:inset 0 1px 0 #f9dfb2,0 3px 0 #6c502d,0 4px 12px #0004;
+}
+[data-theme='steampunk'] .refresh-button:hover {
+  background:linear-gradient(#f0d5a4,#cda05f);
+  border-color:#f2d69e;
+}
+[data-theme='steampunk'] .demo-button {
+  background:transparent;
+  border-color:transparent;
+  box-shadow:none;
+}
+[data-theme='steampunk'] :is(input,select) {
+  color-scheme:dark;
+  accent-color:#d6ae6d;
+}
+[data-theme='steampunk'] :is(input,select):focus-visible {
+  border-color:#dfbb79;
+  box-shadow:0 0 0 3px #d9b57820;
+}
+[data-theme='steampunk'] :is(.ks-panel input::placeholder,input::placeholder) {
+  color:#a39881;
+}
+[data-theme='steampunk'] :is(.range-picker,.chart-view-switch,.ks-heat-period) {
+  background:#111f20;
+  border:1px solid #5c4e35;
+  border-radius:7px;
+  box-shadow:inset 0 1px 4px #0003;
+}
+[data-theme='steampunk'] :is(.range-picker,.chart-view-switch,.ks-heat-period) button[aria-pressed='true'] {
+  background:linear-gradient(#77613d,#594b32);
+  color:#fae1b6;
+  border-radius:4px;
+  box-shadow:inset 0 1px 0 #d7b27b77,0 1px 3px #0006;
+}
+[data-theme='steampunk'] .theme-panel {
+  border-color:#a0824e;
+  border-radius:10px;
+  box-shadow:0 22px 65px #0009,inset 0 0 0 4px #d9b5780b;
+}
+[data-theme='steampunk'] .theme-options button {
+  border-radius:7px;
+  background:#172425;
+}
+.theme-options button[data-set-theme='steampunk'] {
+  grid-column:1/-1;
+  display:grid;
+  grid-template-columns:89px 1fr;
+  grid-template-rows:1fr 1fr;
+  column-gap:10px;
+  padding:6px;
+  align-items:center;
+}
+.theme-options button[data-set-theme='steampunk'] .theme-preview {
+  grid-row:1/3;
+  grid-column:1;
+  margin:0;
+  height:54px;
+}
+.theme-options button[data-set-theme='steampunk'] .theme-option-name {
+  align-self:end;
+  padding:0 6px 3px 0;
+}
+.theme-options button[data-set-theme='steampunk']>small {
+  align-self:start;
+  padding:1px 6px 0 0;
+  font-size:9px;
+}
+.steampunk-preview {
+  background:radial-gradient(ellipse at 75% 30%,#947347,#172b2a 74%);
+  border-color:#937247;
+}
+.steampunk-preview::before {
+  background:#d0ad74;
+}
+.steampunk-preview i:first-child {
+  background:linear-gradient(135deg,#836139,#c4a166);
+  border-color:#d9b981;
+  border-radius:9px 3px 9px 3px;
+}
+.steampunk-preview i:nth-child(2) {
+  background:#2b504b;
+  border-color:#8a764c;
+  border-radius:50%;
+}
+.steampunk-preview i:nth-child(3) {
+  background:#b9b28c45;
+  border-color:#a58c5738;
+  top:45px;
+}
+[data-theme='steampunk'] .theme-indicator {
+  background:conic-gradient(#dab675,#243f3a,#c28c55,#dab675);
+  border-color:#c19b5b;
+  box-shadow:0 0 0 2px #b0915e1f;
+}
+[data-theme='steampunk'] .nav-orb {
+  border-color:#a17c45;
+  border-radius:27px 27px 9px 9px;
+  background:linear-gradient(#233d37,#142525);
+  box-shadow:inset 0 0 0 3px #132223,inset 0 0 0 4px #a17c4545,0 8px 24px #0007;
+}
+[data-theme='steampunk'] .nav-orb .orb-mark .icon {
+  color:#e7c281;
+}
+[data-theme='steampunk'] .dashboard-nav {
+  border-color:#9b7d45;
+  border-radius:12px;
+}
+[data-theme='steampunk'] .nav-parent {
+  border-radius:7px;
+}
+[data-theme='steampunk'] .nav-parent:not([aria-selected='true']):hover {
+  color:#efcb8c;
+}
+[data-theme='steampunk'] .nav-parent[aria-selected='true'] {
+  background:linear-gradient(100deg,#cda46b,#b49058);
+  box-shadow:inset 0 1px 0 #e7cc9a;
+}
+[data-theme='steampunk'] .nav-dock-controls button:hover {
+  background:#4a5037;
+  color:#f2d49b;
+}
+[data-theme='steampunk'] .nav-children a:is(:hover,[aria-current='location']) {
+  color:#efcb8c;
+}
+[data-theme='steampunk'] .nav-children a[aria-current='location'] .nav-track::after {
+  background:#e8bf7c;
+  box-shadow:0 0 0 4px #d6ab6d20;
+}
+[data-theme='steampunk'] .space-press-card {
+  --left:#dbb477;
+  --right:#77b8ad;
+  --secondary:#c7bda7;
+  --muted:#a99e88;
+  --line:#66573b;
+  color:var(--ink);
+  background:radial-gradient(ellipse at 100% 0,#84704430,transparent 60%),linear-gradient(135deg,#283a33,#192a2b);
+}
+[data-theme='steampunk'] .space-press-card :is(.heading-icon,.metric-value,.hero-number strong) {
+  color:#e7c58d;
+}
+[data-theme='steampunk'] .space-press-card :is(.hero-number>span,.today-chip) {
+  color:var(--secondary);
+}
+[data-theme='steampunk'] :is(.space-press-card .balance-track,.balance-track) {
+  background:#101f20;
+}
+[data-theme='steampunk'] .space-press-card .key-id {
+  border-color:#8d744c;
+}
+[data-theme='steampunk'] .sculpture-key {
+  background:linear-gradient(150deg,#dfc38f,#a77e44);
+  border-color:#eccf92;
+  color:#233630;
+  box-shadow:0 4px 0 #796039,0 6px 0 #483b29,0 12px 19px #0008;
+}
+[data-theme='steampunk'] .sculpture-key.right {
+  background:linear-gradient(150deg,#6b9a8c,#2f655b);
+  border-color:#99b6a1;
+  color:#f0e0b4;
+  box-shadow:0 4px 0 #214b43,0 6px 0 #172a27,0 12px 19px #0008;
+}
+[data-theme='steampunk'] .combo-glyph span {
+  background:linear-gradient(145deg,#4b4934,#273b35);
+  border-color:#9c804d;
+  color:#e5c894;
+  box-shadow:0 5px 0 #182825,0 8px 13px #0006;
+}
+[data-theme='steampunk'] :is(.chart-note,.detail-controls,.pie-legend li,td,.tx-chart-note,.ks-chart-caption,.ks-pie-legend li,.ks-click-breakdown,.ks-table-heading,.ks-chart-card+.ks-chart-card) {
+  border-color:var(--chart-grid);
+}
+[data-theme='steampunk'] :is(th,.ks-table th) {
+  background:#2c372f;
+  color:#d3bd98;
+}
+[data-theme='steampunk'] :is(.table-wrap tbody tr:hover,.ks-table tbody tr:hover td,.ks-table tbody tr:hover:nth-child(even) td) {
+  background:#394435;
+}
+[data-theme='steampunk'] .ks-table tbody tr:nth-child(even) td {
+  background:#cdb67e06;
+}
+[data-theme='steampunk'] :is(.ks-table-scroll,.ks-pie-legend,.ks-dialog) {
+  border-color:var(--line);
+  scrollbar-color:#7f6a44 #172627;
+}
+[data-theme='steampunk'] .ks-table {
+  color:var(--secondary);
+}
+[data-theme='steampunk'] :is(.ks-key-link,.ks-app-link,.ks-sort-button[aria-pressed='true']) {
+  color:#e4be7b;
+}
+[data-theme='steampunk'] :is(.ks-key-link,.ks-app-link):hover {
+  color:#f7dcad;
+}
+[data-theme='steampunk'] .ks-cell-bar {
+  background:#665439;
+}
+[data-theme='steampunk'] .ks-apps-table td:nth-child(3) .ks-cell-bar {
+  background:#2f5249;
+}
+[data-theme='steampunk'] .ks-apps-table td:nth-child(4) .ks-cell-bar {
+  background:#634636;
+}
+[data-theme='steampunk'] .ks-apps-table .quiet-button {
+  background:#263831;
+  border-color:#6f6040;
+  color:#dcc698;
+}
+[data-theme='steampunk'] kbd {
+  background:linear-gradient(#394437,#23342f);
+  color:#e7d1a5;
+  border-color:#7c6743;
+  border-bottom-color:#a98a50;
+  border-radius:4px;
+}
+[data-theme='steampunk'] :is(.key-join,.zero) {
+  color:#b2a58a;
+}
+[data-theme='steampunk'] .ks-key-hero {
+  background:radial-gradient(ellipse at 100% 0,#8e6f3930,transparent 65%),linear-gradient(130deg,#283a32,#122728);
+  border-color:#9e7f4b;
+  border-radius:12px;
+  box-shadow:inset 0 0 0 4px #b3925520;
+}
+[data-theme='steampunk'] .ks-key-hero::after {
+  border-radius:50%;
+  border-color:#c1a56c30;
+  box-shadow:0 0 0 15px #c1a56c07,0 0 0 16px #c1a56c1a,0 0 0 30px #c1a56c07;
+}
+[data-theme='steampunk'] :is(.ks-key-hero h3,.ks-mouse-card h3,.ks-motion-card h3,.ks-peak-pair>div>span) {
+  color:#cbb997;
+}
+[data-theme='steampunk'] .ks-hero-symbol {
+  color:#e9c385;
+  border-color:#8d7347;
+  border-radius:50%;
+  background:#263b31;
+}
+[data-theme='steampunk'] .ks-hero-value>span:first-child {
+  color:#efd1a0;
+  text-shadow:0 2px 2px #0006;
+}
+[data-theme='steampunk'] :is(.ks-hero-description,.ks-hero-foot,.ks-peak-pair small,.ks-peak-pair abbr,.ks-unit,.ks-click-item,.ks-metric-note,.ks-inline-field select,.ks-source-meta,.ks-chart-caption,.ks-pie-legend li,.ks-pie-legend strong,.ks-source-note) {
+  color:var(--secondary);
+}
+[data-theme='steampunk'] :is(.ks-peak-pair,.ks-peak-pair>div+div) {
+  border-color:#a1874f35;
+}
+[data-theme='steampunk'] .ks-peak-pair strong {
+  color:#dfb97a;
+}
+[data-theme='steampunk'] :is(.ks-metric-value,.ks-motion-value,.ks-click-item strong) {
+  color:var(--ink);
+}
+[data-theme='steampunk'] .ks-metric-symbol {
+  color:var(--accent);
+}
+[data-theme='steampunk'] .ks-motion-card {
+  background:linear-gradient(135deg,#2b4239,#213330);
+  border-color:#6d724c;
+  border-radius:10px;
+}
+[data-theme='steampunk'] .ks-motion-card+.ks-motion-card {
+  background:linear-gradient(135deg,#463b2d,#2b2f28);
+  border-color:#7b6540;
+}
+[data-theme='steampunk'] .ks-section :is(h3,h4) {
+  color:var(--ink);
+}
+[data-theme='steampunk'] .ks-section h3 .icon {
+  color:var(--accent);
+}
+[data-theme='steampunk'] .ks-section-number {
+  color:#a88b58;
+}
+[data-theme='steampunk'] .ks-heatmap.ks-kb {
+  background:#172626;
+  border-color:#6d5a3a;
+  border-radius:9px;
+  box-shadow:inset 0 1px 0 #a8874b19;
+}
+[data-theme='steampunk'] #ov-heatmap {
+  background:transparent;
+  border:0;
+  box-shadow:none;
+}
+[data-theme='steampunk'] .ks-dialog {
+  background:#182828;
+  border-color:#b29254;
+  color:var(--ink);
+  border-radius:12px;
+  box-shadow:0 30px 100px #000a,inset 0 0 0 4px #a1814722;
+}
+[data-theme='steampunk'] .ks-dialog::backdrop {
+  background:#061517b8;
+  backdrop-filter:blur(9px);
+}
+[data-theme='steampunk'] .ks-dialog-head {
+  background:#1c2c29f7;
+  border-color:#866f44;
+}
+[data-theme='steampunk'] :is(.ks-dialog-head h2,.ks-dialog-section h3) {
+  color:var(--ink);
+}
+[data-theme='steampunk'] .ks-close-button {
+  background:#2c3b32;
+  color:#e1c695;
+  border-color:#8a7348;
+}
+[data-theme='steampunk'] .ks-app-metric {
+  background:#283b32;
+  border-color:#706445;
+}
+[data-theme='steampunk'] .ks-app-metric:nth-child(2) {
+  background:#3a3529;
+  border-color:#806646;
+}
+[data-theme='steampunk'] .ks-app-metric>span {
+  color:var(--secondary);
+}
+[data-theme='steampunk'] .ks-app-metric>strong {
+  color:#e9c489;
+}
+[data-theme='steampunk'] .chart-tooltip {
+  background:#152627;
+  border-color:#a0844c;
+  box-shadow:0 8px 28px #0007;
+}
+[data-theme='steampunk'] .tx-today-card {
+  background:radial-gradient(ellipse at 100% 0,#8e6f3930,transparent 65%),linear-gradient(130deg,#283a32,#122728);
+  color:var(--ink);
+  border-color:#987d4c;
+  border-radius:12px;
+  box-shadow:inset 0 0 0 4px #b3925520;
+}
+[data-theme='steampunk'] .tx-today-card .tx-card-label {
+  color:#d5bf99;
+}
+[data-theme='steampunk'] .tx-hero-number strong {
+  color:#efd1a0;
+  text-shadow:0 2px 2px #0006;
+}
+[data-theme='steampunk'] :is(.tx-hero-number>span,.tx-hero-caption,.tx-hero-bottom) {
+  color:var(--secondary);
+}
+[data-theme='steampunk'] .tx-hero-bottom {
+  border-color:#a1874f35;
+}
+[data-theme='steampunk'] .tx-status-dot {
+  background:#d8b271;
+  box-shadow:0 0 8px #dab27170;
+}
+[data-theme='steampunk'] .tx-letter-art {
+  font-family:'STZhongsong','SimSun',serif;
+  color:#e9ca8420;
+  transform:rotate(-12deg);
+}
+[data-theme='steampunk'] .tx-section-index {
+  color:var(--muted);
+}
+[data-theme='steampunk'] .tx-category {
+  --category:var(--accent);
+}
+[data-theme='steampunk'] .tx-category[data-category='english'] {
+  --category:var(--category-english);
+}
+[data-theme='steampunk'] .tx-category[data-category='punct'] {
+  --category:var(--right);
+}
+[data-theme='steampunk'] .tx-category[data-category='other'] {
+  --category:var(--chart-neutral);
+}
+[data-theme='steampunk'] :is(.tx-category-track,.tx-hour-summary) {
+  background:#142324;
+}
+[data-theme='steampunk'] .tx-calendar-day[data-level='4'] {
+  background:#bb9459;
+  border-color:#d1b078;
+  color:#132527;
+}
+[data-theme='steampunk'] :is(.tx-period-grid,.tx-speed-grid article,.tx-analysis-scope,.tx-calendar-detail,.kh-inspector,.kh-controls,.tx-efficiency-metrics) {
+  border-color:#76613d;
+  border-radius:9px;
+}
+[data-theme='steampunk'] .workspace-footer {
+  border-color:#876c3a55;
+  color:#b39c73;
+}
+
+@media(prefers-reduced-motion:reduce) {
+  [data-theme='steampunk'] button:enabled:not(.kb-key):not(.kb-extra-key) {
+    transition:none;
+  }
+  [data-theme='steampunk'] button:enabled:active:not(.kb-key):not(.nav-orb) {
+    transform:none;
+  }
+}

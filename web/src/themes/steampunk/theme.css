@@ -1,0 +1,219 @@
+/* Theme 03: Steampunk / Brass Harbor (铜雾航纪) — Copper, etched enamel and a mist-lit harbor. */
+:root[data-theme='steampunk'] {
+  color-scheme: dark;
+
+  /* 1. Surface Hierarchy */
+  --bg-canvas: #101b1c;
+  --bg-surface: #1c2929;
+  --bg-inset: #223131;
+  --bg-elevated: #243333;
+  --bg-hover: #33413b;
+  --bg-glass: #1c2828fa;
+
+  /* 2. Ink Hierarchy */
+  --ink-primary: #f1e4c8;
+  --ink-secondary: #c7bda7;
+  --ink-muted: #a99e88;
+  --ink-inverse: #152425;
+
+  /* 3. Borders & Focus */
+  --border-subtle: #4d4a3a;
+  --border-strong: #8d744c;
+  --focus-ring: #f1c883;
+  --shadow-card: 0 8px 24px #0003;
+  --shadow-popover: 0 20px 55px #0007, inset 0 1px 0 #c6a16b32;
+
+  /* 4. Semantic & Data Colors */
+  --accent: #dbb477;
+  --accent-soft: #3e3628;
+  --accent-ink: #f0cb8d;
+  --accent-2: #91b9ad;
+  --left: #dbb477;
+  --left-soft: #3e3628;
+  --left-ink: #f0cb8d;
+  --right: #77b8ad;
+  --right-soft: #223f3b;
+  --right-ink: #9cd8ca;
+  --status-ok: #77b8ad;
+  --status-warn: #dbb477;
+  --status-error: #d88370;
+  --chart-1: #dbb477;
+  --chart-2: #77b8ad;
+  --chart-3: #c58970;
+  --chart-4: #a4b377;
+  --chart-5: #9aa6c1;
+  --chart-6: #dfcd9d;
+  --chart-7: #86aaa1;
+  --chart-8: #bd9e88;
+  --chart-9: #9aa976;
+  --chart-10: #bd98a2;
+  --chart-neutral: #8f9b90;
+  --category-english: #b5b880;
+  --chart-grid: #36433d;
+  --tooltip-bg: #102324;
+  --tooltip-ink: #f1e4c8;
+
+  /* 6. Typography & Geometry */
+  --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-display: 'STZhongsong', 'Songti SC', 'SimSun', serif;
+  --font-num: 'Bahnschrift', 'Segoe UI', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei', monospace;
+  --radius-control: 6px;
+  --radius-card: 12px;
+  --radius-panel: 12px;
+
+  /* Legacy Aliases & Theme Specifics */
+  --paper: var(--bg-canvas);
+  --page: var(--bg-canvas);
+  --card: var(--bg-surface);
+  --surface: var(--bg-surface);
+  --surface-raised: var(--bg-inset);
+  --ink: var(--ink-primary);
+  --secondary: var(--ink-secondary);
+  --muted: var(--ink-muted);
+  --line: var(--border-subtle);
+  --soft-left: var(--left-soft);
+  --soft-right: var(--right-soft);
+  --rail: #152728;
+  --lime: #e8c181;
+  --font: var(--font-ui);
+  --numbers: var(--font-num);
+  --radius: 12px;
+  --panel-radius: 12px;
+  --control: #182323;
+  --hover: var(--bg-hover);
+  --halo: #685336;
+  --glass: var(--bg-glass);
+  --tooltip: var(--tooltip-bg);
+  --nav-bg: #152425f7;
+  --nav-ink: #eadbc0;
+  --nav-muted: #b4aa93;
+  --nav-line: #8f764645;
+  --nav-hover: #e4ba7020;
+  --nav-active: #d3aa6d;
+  --nav-active-ink: #17292a;
+  --nav-shadow: 0 20px 55px #0007, inset 0 1px 0 #c6a16b32, inset 0 0 0 4px #101b1c;
+  --section-wash: #28332e;
+  --steam-brass: #d9b578;
+  --steam-copper: #b77b53;
+  --steam-deep: #0d1b1d;
+}
+
+/* 5. Score Card & Etched Brass Botanical Plates for Steampunk */
+[data-theme='steampunk'] .forest-score {
+  --fs-keys: var(--accent);
+  --fs-writing: var(--right);
+  --fs-copper: var(--chart-3);
+  --fs-focus: var(--focus-ring);
+  --fs-print-accent: var(--accent);
+  --fs-print-trailing: #66573b;
+  --fs-title: #f5e7c9;
+  --fs-ink: #eadbc0;
+  --fs-muted: #b8ac94;
+  --fs-status: var(--right-ink);
+  --fs-edge: #655438;
+  --fs-rule: #cfa767;
+  --fs-wash: #4d3e2860;
+  --fs-base-paper: #26312c;
+  --fs-paper: #1c2929;
+  --fs-paper-shade: #162223;
+  --fs-surface-glint: #dabb8124;
+  --fs-track: #101c1d;
+  --fs-formula-paper: #132021;
+  --fs-fold-paper: #152223d8;
+  --fs-fold-edge: #6a593c77;
+  --fs-row-hover: #2c3e3a99;
+  --fs-medal-ink: #f3d59c;
+  --fs-medal-soft: #9bb8ad;
+  --fs-medal-patina: #61553c;
+  --fs-medal-shadow: #121d1c;
+  --fs-medal-face-bg: radial-gradient(ellipse at 34% 19%, #2b3e3a, #1a2a29 73%, #121f1f);
+  --fs-medal-face-edge: #937645;
+  --fs-medal-face-ring: #253835;
+  --fs-medal-text-shadow: 0 1px 2px #000b, 0 -1px 0 #f6dca630;
+  --fs-ribbon-top: #a78248;
+  --fs-ribbon-bottom: #6a5028;
+  --fs-ribbon-edge: #e7c688;
+  --fs-ribbon-shadow: #2f2310;
+  --fs-sprig-ink: #b9975a;
+  --fs-sprig-fill: #514933;
+  --fs-bookmark-a: #22302e;
+  --fs-bookmark-b: #182525;
+  --fs-bookmark-edge: #9a7d4a;
+  --fs-bookmark-light: #2b3c39;
+  --fs-bookmark-ink: #e0bc7e;
+  --fs-bookmark-sheen: #80673b;
+  --fs-bookmark-line: #d9b57828;
+  --fs-bookmark-shadow: #00000066;
+  --fs-spine: #5c4e35;
+  --fs-spine-light: #816e49;
+  --fs-spine-gutter: #26312d;
+  --fs-spine-shadow: #0e1718;
+  --fs-folio-paper: #1c2929;
+  --fs-backdrop: #070f10cc;
+  --fs-record-ink: #152424;
+  --fs-record-sheen: #2e4841;
+  --fs-record-text: #d6cbb3;
+  --fs-record-best: #f7da9f;
+  --fs-award-paper: #2f3328;
+  --fs-print-halo: #78603652;
+  --fs-print-shadow: #0000007a;
+  --fs-flower-filter: saturate(.92) contrast(1.03);
+  --fs-plate-paper-light: #2d4c45;
+  --fs-plate-paper-dark: #162927;
+  --fs-plate-rim: #cfa96a;
+  --fs-plate-ink: #f4e1b7;
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 1px 0 #dabb8124, inset 0 0 0 4px #111f2040, 0 12px 28px #0005;
+}
+
+[data-theme='steampunk'] .forest-score[data-art='SS'] {
+  --fs-halo: #374f56;
+  --fs-accent: #77b8ad;
+  --fs-award-surface: #1f3235;
+  --fs-award-paper: #1f3335;
+  --fs-plate-paper-light: #2b444d;
+  --fs-plate-paper-dark: #16252b;
+  --fs-plate-rim: #d4b072;
+}
+
+[data-theme='steampunk'] .forest-score[data-art='SSS'] {
+  --fs-halo: #3a5146;
+  --fs-accent: #a4b377;
+  --fs-award-surface: #22342c;
+  --fs-award-paper: #24352d;
+  --fs-plate-paper-light: #23423c;
+  --fs-plate-paper-dark: #132523;
+  --fs-plate-rim: #e0bd7b;
+}
+
+[data-theme='steampunk'] .forest-score[data-art='SSSS'] {
+  --fs-halo: #564a31;
+  --fs-accent: #dbb477;
+  --fs-award-surface: #2d2c22;
+  --fs-award-paper: #342f22;
+  /* Warm antique parchment plate so dark-jade peony petals retain crisp figure-ground contrast */
+  --fs-plate-paper-light: #ded3b3;
+  --fs-plate-paper-dark: #b6a67e;
+  --fs-plate-rim: #8f6f3b;
+  --fs-plate-ink: #222e28;
+  --fs-flower-filter: none;
+}
+
+[data-theme='steampunk'] .forest-score .fs-heading-line h2 {
+  font-family: var(--font-display);
+  letter-spacing: .06em;
+}
+
+[data-theme='steampunk'] .forest-score .fs-medal-back {
+  background: linear-gradient(145deg, #c6a163, #5a4e37 56%, #162221);
+}
+
+[data-theme='steampunk'] .forest-score .fs-medal-edge {
+  background: conic-gradient(from -40deg, #e0bd82, #a88d54 19%, #514732 45%, #a88d54 67%, #ebd09d 84%, #e0bd82);
+  box-shadow: inset 0 0 0 1px #7d653e, inset 0 0 0 4px #453d2c, inset 0 0 0 5px #6a593c;
+}
+
+[data-theme='steampunk'] .forest-score .fs-rhythm-day:last-child > i {
+  border-color: var(--fs-paper);
+}

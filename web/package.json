@@ -1,0 +1,18 @@
+{
+  "name": "jilu-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=24.0.0" },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "node tests/run.mjs",
+    "test:chrome": "node tests/chrome.mjs",
+    "test:performance": "node tests/incremental.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  }
+}

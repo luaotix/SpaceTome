@@ -1,0 +1,677 @@
+<section id="panel-keyboard" class="source-panel ks-panel" role="tabpanel" aria-labelledby="tab-keyboard" hidden>
+  <section id="keyboard-overview" class="ks-overview" data-page-section aria-label="键迹概览">
+    <div class="ks-heading">
+      <div class="page-identity"><span class="page-emblem"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-keyboard"/></svg></span>
+<div>
+<p class="ks-eyebrow">01 / SpaceInput</p>
+<h1>键迹</h1>
+<p class="ks-caption">键位热度、指法分布与应用使用，附点击和光标移动统计。</p>
+</div>
+</div>
+      <span id="keyboard-status" class="source-status">等待获取</span>
+    </div>
+    <p id="keyboard-message" class="notice warning" role="status" hidden></p>
+    <div class="ks-scope-bar">
+      <div class="ks-controls">
+        <label class="ks-field"><span class="ks-control-label">统计范围</span>
+          <select id="ks-scope">
+            <option value="today" selected>今日</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天</option>
+            <option value="all">全部记录</option>
+            <option value="day">指定日期</option>
+          </select>
+        </label>
+        <div class="ks-date-navigation" role="group" aria-label="按日期查看统计">
+          <button id="ks-prev" class="ks-icon-button" type="button" aria-label="前一天" title="前一天">‹</button>
+          <label class="ks-date-field"><span class="ks-sr-only">统计日期</span><input id="ks-date" type="date"></label>
+          <button id="ks-next" class="ks-icon-button" type="button" aria-label="后一天" title="后一天">›</button>
+          <button id="ks-today" class="ks-button" type="button">今天</button>
+        </div>
+      </div>
+      <p id="ks-period" class="ks-caption" aria-live="polite">等待获取统计范围</p>
+    </div>
+    <div class="ks-overview-grid" aria-label="当前范围统计概览">
+      <article class="ks-key-hero">
+        <div class="ks-hero-top"><h3>键击事件</h3><span class="ks-hero-symbol" aria-hidden="true">↵</span></div>
+        <p class="ks-hero-value"><span id="ks-keyPresses"><!--reading:keys-->—</span><span class="ks-unit">次</span></p>
+        <p class="ks-hero-description" id="ks-key-source">所选日期的键鼠记录</p>
+        <details class="ks-count-examples" id="ks-count-examples" hidden>
+          <summary>直采怎样计数？</summary>
+          <ul>
+            <li data-ordinary="按住空格，轻点 J 一次，两枚键帽各加 1，「空格与快捷键」记 1 次功能触发。脚本发出的左移只计入模拟按下。">按住左空格，轻点 J 一次，两枚键帽各加 1，「空格与快捷键」记 1 次功能触发。脚本发出的左移只计入模拟按下。</li>
+            <li>一直按住 J，J 的键帽只加 1。松开前系统重复上报的按下次数计入长按连发。</li>
+            <li>轻点退格键计 1 次，程序模拟的重复输出不计入实体按键。</li>
+          </ul>
+        </details>
+        <div class="ks-peak-pair">
+          <div>
+            <span>键击峰值 <abbr title="来源保存的每秒键击峰值，直采日仅计首次实体按下">KPS</abbr></span>
+            <p>
+              <strong id="ks-peakKPS">—</strong><small>次 / 秒</small>
+            </p>
+          </div>
+          <div>
+            <span>点击峰值 <abbr title="每秒点击次数">CPS</abbr></span>
+            <p>
+              <strong id="ks-peakCPS">—</strong><small>次 / 秒</small>
+            </p>
+          </div>
+        </div>
+        <p class="ks-hero-foot">峰值取所选范围内最高 1 秒计数</p>
+      </article>
+      <div class="ks-mouse-overview">
+        <article class="ks-mouse-card">
+          <div class="ks-metric-top"><h3>鼠标点击</h3><span class="ks-metric-symbol" aria-hidden="true">↖</span></div>
+          <p class="ks-metric-value"><span id="ks-mouseClicks"><!--reading:clicks-->—</span><span class="ks-unit">次</span></p>
+          <a class="ks-mouse-breakdown-link" href="#keyboard-mouse-buttons">查看鼠标统计 <span aria-hidden="true">↗</span></a>
+        </article>
+        <div class="ks-motion-pair">
+          <article class="ks-motion-card">
+            <h3>鼠标移动</h3>
+            <p class="ks-motion-value">
+              <span id="ks-mouseDistance">—</span>
+            </p>
+            <label class="ks-inline-field"><span class="ks-sr-only">鼠标移动距离单位</span>
+              <select id="ks-distance-unit">
+                <option value="auto" selected>自动换算距离</option>
+                <option value="px">原始像素 px</option>
+              </select>
+            </label>
+          </article>
+          <article class="ks-motion-card">
+            <h3>滚轮移动</h3>
+            <p class="ks-motion-value">
+              <span id="ks-scrollDistance">—</span><span class="ks-unit">刻度</span>
+            </p>
+            <p class="ks-metric-note">横向与纵向滚动合计</p>
+          </article>
+        </div>
+      </div>
+    </div>
+    <div class="source-meta ks-source-meta"><span id="keyboard-imported"></span><span id="keyboard-saved"></span></div>
+  </section>
+
+  <section id="keyboard-trends" class="chapter ks-section" data-page-section aria-labelledby="ks-trend-heading">
+    <div class="ks-section-head chapter-head">
+      <div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-trend"/></svg></span><div><h3 id="ks-trend-heading">每日趋势</h3><p class="ks-caption">按天观察键盘和鼠标活动</p></div></div>
+      <div class="ks-controls">
+        <label class="ks-field"><span class="ks-sr-only">趋势指标</span>
+          <select id="ks-trend-metric">
+            <option value="keyPresses" selected>键击事件</option>
+            <option value="mouseClicks">鼠标点击</option>
+            <option value="mouseDistance">鼠标移动</option>
+            <option value="scrollDistance">滚轮移动</option>
+          </select>
+        </label>
+        <label class="ks-field"><span class="ks-sr-only">趋势日期范围</span>
+          <select id="ks-trend-range">
+            <option value="7" selected>近 7 天</option>
+            <option value="30">近 30 天</option>
+            <option value="all">全部记录</option>
+          </select>
+        </label>
+        <label class="ks-field"><span class="ks-sr-only">趋势图样式</span>
+          <select id="ks-trend-style">
+            <option value="line" selected>折线图</option>
+            <option value="bar">柱形图</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="ks-plot ks-trend-plot"><canvas id="ks-trend-chart" role="img" aria-label="全键盘和鼠标每日活动趋势"></canvas></div>
+    <p id="ks-trend-caption" class="ks-chart-caption">等待获取每日记录</p>
+  </section>
+
+  <section id="keyboard-heatmap" class="chapter ks-section ks-keyboard-section" data-page-section aria-labelledby="ks-keyboard-heading">
+    <div class="ks-section-head chapter-head">
+      <div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-heatmap"/></svg></span><div><h3 id="ks-keyboard-heading">键盘热力图</h3><p id="ks-key-scope" class="ks-caption">等待获取按键分布</p></div></div>
+    </div>
+    <div class="ks-heat-filters" aria-label="热力图的日期与应用">
+      <div class="ks-heat-period" role="group" aria-label="热力图日期统计方式">
+        <button type="button" data-heat-mode="today" aria-pressed="true">今日</button>
+        <button type="button" data-heat-mode="all" aria-pressed="false">总计</button>
+        <button type="button" data-heat-mode="average" aria-pressed="false">日均</button>
+        <button type="button" data-heat-mode="day" aria-pressed="false">指定日期</button>
+      </div>
+      <div id="ks-heat-date-controls" class="ks-date-navigation" hidden>
+        <button id="ks-heat-prev" type="button" class="ks-icon-button" aria-label="热力图前一天" title="前一天">‹</button>
+        <label class="ks-date-field"><span class="ks-sr-only">热力图日期</span><input id="ks-heat-date" type="date"></label>
+        <button id="ks-heat-next" type="button" class="ks-icon-button" aria-label="热力图后一天" title="后一天">›</button>
+      </div>
+      <label class="ks-field ks-app-filter"><span>应用</span>
+        <select id="ks-app-filter">
+          <option value="">所有应用</option>
+        </select>
+      </label>
+    </div>
+    <div id="ks-heatmap" class="ks-heatmap" aria-label="所选范围的按键热力图"></div>
+    <p id="ks-heatmap-note" class="ks-chart-caption">按键颜色表示当前范围的按下次数，点击查看明细。</p>
+
+  </section>
+
+  <section id="keyboard-hands" class="chapter ks-section kh-section" data-page-section aria-labelledby="kh-heading">
+    <div class="ks-section-head chapter-head"><div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-hands"/></svg></span>
+<div>
+<h3 id="kh-heading">指法分布</h3>
+            <p class="ks-caption">按 QWERTY 指法和所选设备估算 · 点击手指，查看负责的键位</p>
+</div>
+</div>
+<span class="kh-method-tag">指法估算</span>
+</div>
+    <div class="kh-controls">
+      <label class="ks-field"><span>分析范围</span>
+        <select id="kh-range">
+          <option value="all">全部记录</option>
+          <option value="7">近 7 天</option>
+          <option value="30">近 30 天</option>
+          <option value="today">今日</option>
+          <option value="day">指定日期</option>
+        </select>
+      </label>
+      <input id="kh-date" type="date" aria-label="手指分析日期" hidden>
+      <label class="ks-field kh-app-control"><span>应用</span>
+        <select id="kh-app">
+          <option value="">所有应用</option>
+        </select>
+      </label>
+      <label class="kh-check"><input id="kh-extended" type="checkbox" checked>包含功能与导航键</label>
+      <label class="kh-check"><input id="kh-today" type="checkbox">日均包含今天</label>
+    </div>
+    <p id="kh-period" class="kh-period"></p>
+    <div class="kh-summary">
+      <article class="kh-hand-total" data-hand="left">
+        <div>
+          <span class="kh-side-dot"></span><span>左手</span><strong id="kh-left-share">—</strong>
+        </div>
+        <p>
+          <strong id="kh-left-total">—</strong><span>次按下</span>
+        </p>
+        <small id="kh-left-average"></small>
+      </article>
+      <div class="kh-balance">
+        <p id="kh-balance-label">
+        </p>
+        <div class="kh-balance-track" aria-hidden="true">
+          <i id="kh-balance-left"></i><i id="kh-balance-right"></i><i id="kh-balance-unknown"></i>
+        </div>
+        <p id="kh-coverage">
+        </p>
+        <button id="kh-show-unknown" class="kh-unknown-button" type="button"></button>
+      </div>
+      <article class="kh-hand-total" data-hand="right">
+        <div>
+          <span class="kh-side-dot"></span><span>右手</span><strong id="kh-right-share">—</strong>
+        </div>
+        <p>
+          <strong id="kh-right-total">—</strong><span>次按下</span>
+        </p>
+        <small id="kh-right-average"></small>
+      </article>
+    </div>
+    <div class="kh-visual-toolbar">
+      <label class="ks-field kh-style-control"><span>手形风格</span>
+        <select id="kh-style">
+          <option value="soft">柔和掌形</option>
+          <option value="rig">机械工坊</option>
+          <option value="classic">经典分区</option>
+        </select>
+      </label><span><i class="kh-gradient" aria-hidden="true"></i><span id="kh-heat-caption">颜色越深，承担次数越多</span></span>
+      <div class="range-picker" role="group" aria-label="手形图显示数值">
+        <button type="button" data-hand-value="count" aria-pressed="true">总次数</button><button type="button" data-hand-value="average" aria-pressed="false">日均</button>
+      </div>
+    </div>
+    <div id="kh-hands" class="kh-hands" aria-label="左右手十指的按键分布"></div>
+    <div class="kh-inspector" aria-live="polite">
+      <div class="kh-inspector-heading">
+        <span id="kh-finger-name"></span><span id="kh-finger-pin"></span>
+      </div>
+      <div id="kh-finger-metrics" class="kh-finger-metrics">
+      </div>
+      <p id="kh-finger-rule" class="kh-finger-rule">
+      </p>
+      <div id="kh-finger-keys" class="kh-key-chips">
+      </div>
+    </div>
+    <p id="kh-average-note" class="kh-footnote"></p>
+    <details id="kh-rules" class="kh-rules"><summary>指法分配、未分配按键与完整明细</summary>
+      <p data-ordinary="字母区按 QWERTY 指法估算。B 归左食指，6 归右食指，空格归左拇指。未区分左右的修饰键单列。">配列可为单个键指定手指，其余按 QWERTY 指法估算。缺少位置的退格不分摊给具体手指。</p>
+      <p>功能键按横向位置分配；方向键采用右食指 ←、右中指 ↑↓、右无名指 →，右侧导航键归右小指，小键盘按右手分列。这些是本页的扩展键约定，可取消勾选。未映射的媒体键等也会完整列出。</p>
+      <p>主键按下一次只计一次，组合前缀不重复累加。基础指法参考 <a href="https://teach.files.bbci.co.uk/skillswise/en09typi-l1-f-computer-typing.pdf" target="_blank" rel="noopener noreferrer">BBC Skillswise 指法图</a>。</p>
+      <div class="ks-table-scroll kh-table-scroll" tabindex="0" aria-label="每根手指的完整统计">
+        <table class="ks-table kh-table">
+          <thead>
+            <tr>
+              <th>手指</th>
+              <th>总按下次数</th>
+              <th>日均</th>
+              <th>占全部按下</th>
+              <th>分配键位</th>
+            </tr>
+          </thead>
+          <tbody id="kh-table-body">
+          </tbody>
+        </table>
+      </div>
+      <h4>未分配到手指</h4><p id="kh-unknown-note" class="ks-caption"></p><div id="kh-unknown" class="kh-unknown-list"></div>
+    </details>
+  </section>
+
+  <section id="keyboard-ranking" class="chapter ks-section ks-ranking-section" data-page-section aria-labelledby="ks-ranking-heading">
+    <div class="ks-section-head chapter-head"><div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-rank"/></svg></span>
+<div>
+<h3 id="ks-ranking-heading">按键分布</h3>
+<p id="ks-rank-scope" class="ks-caption">日期沿用页面顶部的统计范围</p>
+</div>
+</div>
+<label class="ks-field ks-app-filter"><span>应用</span>
+<select id="ks-rank-app-filter">
+<option value="">所有应用</option>
+</select>
+</label>
+</div>
+    <div class="kr-workbench" id="ks-rank-workbench">
+      <article class="kr-ranking" aria-labelledby="ks-rank-chart-title">
+        <div class="kr-heading"><h4 id="ks-rank-chart-title">按键排行</h4></div>
+        <p id="ks-rank-summary" class="kr-summary">等待按键明细</p>
+        <div id="ks-rank-axis" class="kr-axis" aria-hidden="true">
+          <span>名次 / 标签</span>
+          <div class="kr-axis-track">
+            <span>0</span><span id="ks-rank-half"></span><span id="ks-rank-max"></span>
+          </div>
+          <span>次数</span><span>占比</span>
+        </div>
+        <ol id="ks-rank-list" class="kr-list" aria-label="当前范围按键事件标签排行"></ol>
+        <button id="ks-rank-more" class="kr-more" type="button" aria-controls="ks-rank-list" aria-expanded="false" hidden>展开前 20 项</button>
+        <p class="kr-note">点击标签查看明细，方向键切换行。占比以已记录标签的次数合计为分母。</p>
+      </article>
+      <article id="ks-rank-composition" class="kr-composition" aria-labelledby="ks-rank-composition-title">
+        <div class="kr-heading"><h4 id="ks-rank-composition-title">主键类别构成</h4><span>全部标签</span></div>
+        <div class="kr-donut">
+          <canvas id="ks-distribution-chart" role="img" aria-label="全部已记录标签按主键类别汇总的占比"></canvas>
+          <div class="kr-total">
+            <span>标签事件合计</span><strong id="ks-rank-total">—</strong><small id="ks-rank-types">等待按键明细</small>
+          </div>
+        </div>
+        <ul id="ks-rank-categories" class="kr-categories" aria-label="各主键类别的次数与占比"></ul>
+        <p class="kr-note">颜色按主键类别区分，每个组合单独计数。音量键的新旧名称合并显示，点开可看各原始标签的次数。</p>
+      </article>
+    </div>
+
+    <div class="ks-section-head ks-table-heading chapter-head">
+      <div><h4>按键明细</h4><p id="ks-key-count" class="ks-caption">组合标签与主键次数分别保留</p></div>
+      <div class="ks-controls">
+        <label class="ks-field ks-search-field"><span class="ks-sr-only">搜索按键标签</span><input id="ks-key-search" type="search" placeholder="搜索按键，如 Space、F13" autocomplete="off" spellcheck="false"></label>
+        <label class="ks-field"><span class="ks-sr-only">按键标签类型</span>
+          <select id="ks-key-mode">
+            <option value="all" selected>全部标签</option>
+            <option value="single">单键</option>
+            <option value="combo">组合标签</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="ks-table-scroll" tabindex="0" role="region" aria-label="全部按键标签明细，可滚动">
+      <table class="ks-table ks-keys-table">
+        <colgroup><col class="ks-label-col"><col class="ks-value-col"><col class="ks-value-col"></colgroup>
+        <thead>
+          <tr>
+            <th scope="col">按键标签</th>
+            <th scope="col">次数</th>
+            <th scope="col">占比</th>
+          </tr>
+        </thead>
+        <tbody id="ks-keys-body">
+          <tr>
+            <td colspan="3" class="ks-empty">等待获取统计数据</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="keyboard-mouse-buttons" class="chapter ks-section km-section" data-page-section aria-labelledby="ks-mouse-heading">
+    <div class="ks-section-head chapter-head">
+      <div class="chapter-copy"><span class="chapter-icon"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5.5" y="2.5" width="13" height="19" rx="6.5"/><path d="M12 2.5v8M5.8 10.5h12.4"/></svg></span><div><h3 id="ks-mouse-heading">鼠标统计</h3><p class="ks-caption" id="ks-mouse-period"></p></div></div>
+      <div class="ks-controls">
+        <label class="ks-field"><span>统计日期</span><input id="km-scope-date" type="date" aria-label="鼠标统计日期"></label>
+        <button type="button" id="km-today" class="quiet-button">今天</button>
+      </div>
+    </div>
+    <div class="km-workbench">
+      <dl class="km-overview" aria-label="鼠标五键合计">
+        <div>
+          <dt>当日点击</dt>
+          <dd>
+            <strong id="km-sum-day">—</strong><span>次</span>
+          </dd>
+          <dd id="km-day-span" class="km-sum-note">
+          </dd>
+        </div>
+        <div>
+          <dt>近 7 日合计</dt>
+          <dd>
+            <strong id="km-sum-week">—</strong><span>次</span>
+          </dd>
+          <dd id="km-week-span" class="km-sum-note">
+          </dd>
+        </div>
+        <div>
+          <dt>全部累计</dt>
+          <dd>
+            <strong id="km-sum-all">—</strong><span>次</span>
+          </dd>
+          <dd id="km-all-span" class="km-sum-note">
+          </dd>
+        </div>
+        <div>
+          <dt>历史日均</dt>
+          <dd>
+            <strong id="km-sum-mean">—</strong><span>次／日</span>
+          </dd>
+          <dd id="km-mean-span" class="km-sum-note">
+          </dd>
+        </div>
+      </dl>
+      <div class="kr-workbench km-distribution">
+        <article class="kr-ranking km-ledger" aria-labelledby="km-rank-heading">
+          <div class="kr-heading"><h4 id="km-rank-heading">鼠标按键排行</h4>
+            <label class="ks-field"><span>排行范围</span>
+              <select id="km-scope">
+                <option value="today">当日</option>
+                <option value="7">近 7 日</option>
+                <option value="30">近 30 日</option>
+                <option value="all">全部</option>
+              </select>
+            </label>
+          </div>
+          <p class="kr-summary" id="km-rank-summary"></p>
+          <div class="km-rank-scroll">
+          <table id="ks-mouse-buttons" class="km-ranked-data" aria-labelledby="km-rank-heading">
+            <thead>
+              <tr>
+                <th scope="col">名次 / 按键</th>
+                <th scope="col" class="km-share-heading">
+                  <div class="km-rank-meter">
+                    <span class="kr-axis-track" aria-hidden="true"><span>0</span><span>50%</span><span>100%</span></span><span>占比</span>
+                  </div>
+                </th>
+                <th scope="col" id="km-table-range-label">当日次数</th>
+                <th scope="col" id="km-table-total-label">历史累计</th>
+                <th scope="col">日均</th>
+              </tr>
+            </thead>
+            <tbody id="km-button-stats"></tbody>
+          </table>
+          </div>
+        </article>
+        <aside class="kr-composition km-device-card" aria-label="所选鼠标按键的键位与统计">
+          <div class="kr-heading km-stat-channel">
+            <h4 id="km-stat-title">全部按键</h4>
+            <button type="button" id="km-all" class="quiet-button km-all" aria-pressed="true">查看全部</button>
+          </div>
+          <figure class="km-figure">
+            <svg class="km-device" viewBox="0 0 380 204" role="group" aria-label="鼠标俯视和拇指侧视，可选择五个按键">
+              <defs>
+                <linearGradient id="km-shell-tone" x1="0" y1="0" x2="1" y2=".8" gradientUnits="objectBoundingBox">
+                  <stop class="km-shell-light"/><stop offset=".68" class="km-shell-mid"/><stop offset="1" class="km-shell-shadow"/>
+                </linearGradient>
+              </defs>
+              <g class="km-drawing">
+                <!-- The outer rim and palm shell follow the same outline as the thumb profile. -->
+                <path class="km-rim" d="M81 9C103 7 120 16 129 37C136 55 134 78 139 101C146 133 141 155 124 169C112 180 94 184 74 181C55 179 42 169 37 153C32 138 36 121 41 102C46 83 46 63 47 46C48 25 59 12 81 9Z"/>
+                <path class="km-shell" d="M81 11C103 9 118 17 127 38C133 54 132 78 137 102C143 130 140 152 123 167C111 177 94 181 75 179C55 176 44 167 39 153C35 139 38 122 43 103C48 83 48 62 49 46C50 25 60 14 81 11Z"/>
+                <path class="km-body-detail" d="M43 108C40 127 37 147 47 160M135 110C138 130 137 147 128 158"/>
+                <g class="km-key" role="button" tabindex="0" data-mouse-key="leftClicks" aria-label="左键" aria-pressed="false">
+                  <title>左键</title>
+                  <path class="km-face" d="M84 13C62 14 53 27 51 45C50 58 51 76 47 93C58 89 68 86 77 84C81 83 83 79 83 74L84 13Z"/>
+                </g>
+                <g class="km-key" role="button" tabindex="0" data-mouse-key="rightClicks" aria-label="右键" aria-pressed="false">
+                  <title>右键</title>
+                  <path class="km-face" d="M92 12C109 12 120 22 125 39C130 53 129 70 131 83C121 81 109 80 99 81C94 81 91 78 91 73L92 12Z"/>
+                </g>
+                <rect class="km-well" x="80.4" y="30" width="15" height="43" rx="7.5"/>
+                <g class="km-key km-wheel" role="button" tabindex="0" data-mouse-key="middleClicks" aria-label="中键" aria-pressed="false">
+                  <title>中键（按下滚轮）</title>
+                  <rect class="km-hit" x="78" y="28" width="20" height="46" rx="8"/>
+                  <rect class="km-face" x="82.6" y="32.6" width="10.6" height="36.8" rx="5.3"/>
+                  <path class="km-tread" d="M85.7 36.8h4.3m-5.6 4.2h6.9m-7.2 4.4h7.5m-7.5 4.4h7.5m-7.5 4.4h7.5m-7.5 4.4h7.5m-7.3 4.3h7m-5.9 4h4.8"/>
+                </g>
+
+                <!-- Thumb flank, seen from the left. The nose is at the left edge. -->
+                <path class="km-profile-wheel" d="M188 108C185 103 187 96 194 91C200 86.7 207 86.6 211 91C213 93 213 96 212 99Z"/>
+                <path class="km-profile-tread" d="M189 98l3 2m-.4-5.4 3.1 2.8m.4-5.7 3.1 3.4m1-6 2.3 4m2.1-5 1.3 4.1m3.2-3 .7 3.5"/>
+                <path class="km-profile-shell" d="M166 121C169 114 179 109 189 105C209 97 232 84 252 75C269 67 285 61 302 64C324 68 335 83 345 99C353 112 359 121 361 128Q363 135 356 138C343 142 313 142 283 142L185 140C175 140 169 137 168 131Z"/>
+                <path class="km-profile-cap" d="M165 120Q167 116 174 113C197 105 223 89 247 78L249 82.3C228 92 202 107 185 114L172 121Q168 123 165 122Z"/>
+                <path class="km-profile-seam" d="M249 82.4Q256 80 260 83C282 77 301 74 316 80C331 86 344 103 350 115"/>
+                <path class="km-profile-rest" d="M185 128C199 128 214 122 229 117M246 112C259 108 271 107 281 109C291 111 298 115 306 120"/>
+                <path class="km-profile-base" d="M171 134C187 138 231 138 278 139C316 139 343 139 356 135"/>
+                <path class="km-profile-feet" d="M181 140.5l18 .4m127 .5 16-1"/>
+                <g class="km-key" role="button" tabindex="0" data-mouse-key="sideForwardClicks" aria-label="前进侧键" aria-pressed="false">
+                  <title>前进侧键</title>
+                  <path class="km-hit" d="M193 104L226 92L235 115L201 127Z"/>
+                  <path class="km-face" d="M203 108.6L226.9 99.4L230.4 107.8L207 117.3Q204 118.3 201.8 116.5L199.4 114L200.5 111Z"/>
+                </g>
+                <g class="km-key" role="button" tabindex="0" data-mouse-key="sideBackClicks" aria-label="后退侧键" aria-pressed="false">
+                  <title>后退侧键</title>
+                  <path class="km-hit" d="M227 91L266 77L275 100L236 114Z"/>
+                  <path class="km-face" d="M230.6 98L259.7 86.7Q262.5 85.8 264.1 88.7L265.5 92.4Q266.3 94.3 263.5 95.9L234 106.3Z"/>
+                </g>
+                <g class="km-inlay" display="none" pointer-events="none" aria-hidden="true" fill="none" stroke-linecap="round">
+                  <path d="M43 115C42 145 57 171 87 174C120 173 133 149 134 116M171 131C188 136 232 136 278 136C316 137 343 137 355 132"/>
+                  <path d="M249 84.6Q256 82 260 85C282 79 301 76 316 82Q335 90 347 114M206 119L231 109M234 108L263 97"/>
+                  <path d="M87.5 149C87 143 86 138 92 131M87 145Q77 142 77 132Q86 133 87 145ZM88 141Q86 130 99 127Q99 139 88 141Z"/>
+                  <path stroke="#fff" stroke-width="1.8" d="M85 38Q83.8 53 85 64M205 110l20-8M234 99l25-10M191 106C227 93 276 54 311 70"/>
+                </g>
+              </g>
+              <g class="km-callouts" aria-hidden="true">
+                <path d="M213 104V68H195"/><circle cx="213" cy="104" r="1.6"/>
+                <text x="191" y="71" text-anchor="end">前进</text>
+                <path d="M250 89V42H266"/><circle cx="250" cy="89" r="1.6"/>
+                <text x="270" y="45">后退</text>
+              </g>
+              <g class="km-projections" aria-hidden="true">
+                <text x="87" y="198" text-anchor="middle">俯视</text>
+                <text x="264" y="171" text-anchor="middle">拇指侧视</text>
+              </g>
+            </svg>
+          </figure>
+          <dl class="km-stat-pair">
+            <div id="km-range-stat"><dt id="km-range-label">当日点击</dt><dd id="km-stat-range">—</dd></div>
+            <div><dt id="km-total-label">历史累计</dt><dd id="km-stat-total">—</dd></div>
+            <div><dt id="km-average-label">历史日均</dt><dd id="km-stat-average">—</dd></div>
+          </dl>
+          <p id="km-stat-note" class="kr-note"></p>
+        </aside>
+      </div>
+      <div class="km-history" data-style="bar">
+        <div class="kr-heading km-history-head">
+          <div class="km-history-heading">
+            <h4 id="km-history-title">每日点击</h4>
+            <span id="km-history-span" class="km-history-span"></span>
+          </div>
+          <div class="km-chart-legend">
+            <span id="km-chart-average" hidden></span><span id="km-chart-today" hidden>今日进行中</span>
+            <div class="ks-heat-period km-trend-ranges" role="group" aria-label="每日点击趋势时段">
+              <button type="button" data-mouse-range="7" aria-pressed="true">近 7 日</button><button type="button" data-mouse-range="30" aria-pressed="false">近 30 日</button><button type="button" data-mouse-range="all" aria-pressed="false">全部</button>
+            </div>
+            <label class="ks-field"><span class="ks-sr-only">鼠标每日趋势图样式</span>
+              <select id="km-trend-style">
+                <option value="bar">柱形图</option>
+                <option value="line">折线图</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="ks-plot ks-trend-plot km-plot">
+          <canvas id="km-trend" role="img" tabindex="0" aria-label="鼠标按键每日点击趋势"></canvas>
+          <p id="km-trend-empty" class="km-trend-empty" hidden>
+          </p>
+        </div>
+        <div class="km-inspect">
+          <div class="km-inspect-line">
+            <div class="ks-date-navigation km-day-controls" role="group" aria-label="浏览趋势图中的日期">
+              <button id="km-prev-day" class="ks-icon-button" type="button" title="前一天" aria-label="前一天">‹</button>
+              <input id="km-inspect-date" type="date" aria-label="查看当日鼠标明细">
+              <button id="km-next-day" class="ks-icon-button" type="button" title="后一天" aria-label="后一天">›</button>
+            </div>
+            <h4 id="km-readout-title" aria-live="polite" aria-atomic="true">当日明细</h4>
+            <p id="km-day-comparison" class="km-day-comparison" hidden></p>
+          </div>
+          <dl id="km-inspect-buttons" class="km-inspect-buttons" aria-label="当日各按键的点击次数"></dl>
+          <p id="km-day-app" class="km-day-app"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="keyboard-apps" class="chapter ks-section" data-page-section aria-labelledby="ks-apps-heading">
+    <div class="ks-section-head chapter-head">
+      <div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-apps"/></svg></span><div><h3 id="ks-apps-heading">应用统计</h3><p id="ks-app-count" class="ks-caption">查看每个应用的输入活动</p></div></div>
+      <div class="ks-controls">
+        <label class="ks-field ks-search-field"><span class="ks-sr-only">搜索应用</span><input id="ks-app-search" type="search" placeholder="搜索应用名称" autocomplete="off" spellcheck="false"></label>
+        <label class="ks-field"><span class="ks-sr-only">应用排序方式</span>
+          <select id="ks-app-sort">
+            <option value="keyPresses" selected>按键击排序</option>
+            <option value="mouseClicks">按点击排序</option>
+            <option value="scrollDistance">按滚轮排序</option>
+            <option value="displayName">按名称排序</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <section class="lf-feature lf-apps" aria-labelledby="ks-app-map-heading" data-lieflat-template="F8">
+      <div class="lf-heading">
+        <div>
+          <h3 id="ks-app-map-heading">应用关系</h3>
+          <p id="ks-app-map-caption" class="lf-caption">
+          </p>
+        </div>
+        <button type="button" class="chart-replay" data-chart-replay="ks-app-map" title="重播图表动画" aria-label="重播应用关系图动画">↻</button>
+      </div>
+      <div class="lf-scroll"><svg id="ks-app-map" viewBox="0 0 900 350" aria-labelledby="ks-app-map-heading"></svg></div>
+      <p id="ks-app-map-readout" class="chart-readout" aria-live="polite">悬停查看应用数据，点击打开详情。</p>
+      <p class="lf-source">横向为键击，纵向为鼠标点击；每个点代表一个应用，投影线帮助定位。完整记录见下表。</p>
+    </section>
+    <div class="ks-table-scroll ks-apps-scroll" tabindex="0" role="region" aria-label="应用统计明细，可滚动">
+      <table class="ks-table ks-apps-table">
+        <colgroup><col class="ks-app-name-col"><col class="ks-app-value-col"><col class="ks-app-value-col"><col class="ks-app-value-col"><col class="ks-app-action-col"></colgroup>
+        <thead>
+          <tr>
+            <th scope="col">应用</th>
+            <th scope="col">
+              <button class="ks-sort-button" type="button" data-ks-sort="keyPresses">键击</button>
+            </th>
+            <th scope="col">
+              <button class="ks-sort-button" type="button" data-ks-sort="mouseClicks">点击</button>
+            </th>
+            <th scope="col">
+              <button class="ks-sort-button" type="button" data-ks-sort="scrollDistance">滚轮</button>
+            </th>
+            <th scope="col">详情</th>
+          </tr>
+        </thead>
+        <tbody id="ks-apps-body">
+          <tr>
+            <td colspan="5" class="ks-empty">等待获取统计数据</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ks-icon-cache-tools">
+      <p id="ks-icon-cache-note" class="ks-chart-caption" role="status">图标固定保存在本地，刷新统计不会重新读取。</p>
+      <button id="ks-icons-add" class="quiet-button" type="button">补充新应用图标</button>
+    </div>
+    <p class="ks-chart-caption">每列色条按该列最大值比较；打开应用详情可查看按键分布与每日活动。</p>
+  </section>
+
+  <p class="ks-source-note">直采日按实体首次按下和前台应用直接累计，快捷功能由输入引擎单独记录。KeyStats 历史日沿用已有的导航、空格和退格校正。滚轮按标准刻度合计，包含横向与纵向滚动；鼠标距离由原始像素和来源校准系数换算。</p>
+
+  <dialog id="ks-app-dialog" class="ks-dialog" aria-labelledby="ks-app-title" aria-describedby="ks-app-period">
+    <div class="ks-dialog-head">
+      <div>
+        <p class="ks-eyebrow">应用详情</p>
+        <h2 id="ks-app-title">应用统计</h2>
+        <p id="ks-app-period" class="ks-caption">
+        </p>
+      </div>
+      <button id="ks-app-close" class="ks-icon-button ks-close-button" type="button" aria-label="关闭应用详情" title="关闭">×</button>
+    </div>
+    <div class="ks-dialog-body">
+      <div id="ks-app-metrics" class="ks-app-metrics" aria-label="应用输入活动概览"></div>
+      <section class="ks-dialog-section" aria-labelledby="ks-app-trend-heading">
+        <h3 id="ks-app-trend-heading">每日活动</h3>
+        <div class="ks-plot ks-dialog-trend">
+          <canvas id="ks-app-trend" role="img" aria-label="所选应用每日输入活动"></canvas>
+        </div>
+      </section>
+      <section class="ks-dialog-section" aria-labelledby="ks-app-heatmap-heading">
+        <h3 id="ks-app-heatmap-heading">应用键盘热力图</h3>
+        <div id="ks-app-heatmap" class="ks-heatmap" aria-label="所选应用按键热力图">
+        </div>
+      </section>
+      <section class="ks-dialog-section" aria-labelledby="ks-app-keys-heading">
+        <h3 id="ks-app-keys-heading">按键标签明细</h3>
+        <div class="ks-table-scroll ks-dialog-table" tabindex="0" role="region" aria-label="应用按键明细，可滚动">
+          <table class="ks-table">
+            <colgroup><col class="ks-label-col"><col class="ks-value-col"></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">事件标签</th>
+                <th scope="col">次数</th>
+              </tr>
+            </thead>
+            <tbody id="ks-app-keys">
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p class="ks-chart-caption">此表按应用归集键击、点击和滚轮。</p>
+    </div>
+  </dialog>
+
+  <dialog id="ks-key-dialog" class="ks-dialog ks-key-dialog" aria-labelledby="ks-key-title" aria-describedby="ks-key-caption">
+    <div class="ks-dialog-head">
+      <div>
+        <p class="ks-eyebrow">按键详情</p>
+        <h2 id="ks-key-title">按键统计</h2>
+        <p id="ks-key-caption" class="ks-caption">
+        </p>
+      </div>
+      <button id="ks-key-close" class="ks-icon-button ks-close-button" type="button" aria-label="关闭按键详情" title="关闭">×</button>
+    </div>
+    <div class="ks-dialog-body">
+      <section class="ks-dialog-section" aria-labelledby="ks-key-trend-heading">
+        <h3 id="ks-key-trend-heading">近期每日次数</h3>
+        <p id="ks-key-trend-note" class="ks-caption">
+        </p>
+        <div class="ks-plot ks-dialog-trend">
+          <canvas id="ks-key-trend" role="img" aria-label="所选按键近期每日次数趋势"></canvas>
+        </div>
+      </section>
+      <section id="ks-fn2-media" class="ks-dialog-section" hidden>
+        <h3>Fn2 媒体组合</h3>
+        <p id="ks-fn2-readout">
+        </p>
+        <p class="ks-caption">键帽次数 = 以 NumEnter 为主键的点按次数。按住一次 Fn2 可以连续触发多个媒体操作，这里单列触发次数。</p>
+      </section>
+      <section class="ks-dialog-section" aria-labelledby="ks-key-breakdown-heading">
+        <h3 id="ks-key-breakdown-heading">构成标签</h3>
+        <p class="ks-caption">查看计入当前按键的标签及次数。</p>
+        <div class="ks-table-scroll ks-dialog-table" tabindex="0" role="region" aria-label="按键构成标签，可滚动">
+          <table class="ks-table">
+            <colgroup><col class="ks-label-col"><col class="ks-value-col"></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">事件标签</th>
+                <th scope="col">次数</th>
+              </tr>
+            </thead>
+            <tbody id="ks-key-breakdown">
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </dialog>
+</section>

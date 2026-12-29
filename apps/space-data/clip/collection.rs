@@ -1,0 +1,404 @@
+//! 收藏和历史共用内容表。手动短语没有历史排名。原文匣只作为一次性只读来源。
+use super::*;
+use serde::Deserialize;
+use space_core::snippets::Tag;
+use space_storage::config;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Default, Deserialize)]
+struct Library {
+    tags: Vec<String>,
+    #[serde(default)]
+    tag_ids: Vec<u32>,
+    rows: Vec<Phrase>,
+}
+#[derive(Deserialize)]
+struct Phrase {
+    text: String,
+    tags: Vec<String>,
+    star: bool,
+}
+
+pub(super) fn labels(db: &Connection) -> Result<Vec<(u32, String, usize)>> {
+    let mut stmt = db.prepare_cached(
+        "SELECT id,name,(SELECT count(*) FROM favorite_links WHERE label=favorite_labels.id)
+         FROM favorite_labels ORDER BY position",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+fn next(db: &Connection) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT COALESCE(MAX(position),0)+1 FROM favorite_meta",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+pub(super) fn star(db: &Connection, id: i64, on: bool) -> Result<()> {
+    ensure!(db.execute("UPDATE items SET starred=?2 WHERE id=?1", params![id, on])? == 1);
+    if on {
+        db.execute(
+            "INSERT OR IGNORE INTO favorite_meta(item,position) VALUES(?1,?2)",
+            params![id, next(db)?],
+        )?;
+    } else {
+        db.execute("DELETE FROM favorite_meta WHERE item=?1", [id])?;
+    }
+    Ok(())
+}
+
+fn title(text: &str) -> String {
+    text.chars()
+        .take(120)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(80)
+        .collect()
+}
+
+pub(super) fn phrase(db: &Connection, mut id: i64, text: &str, tags: &[u32]) -> Result<i64> {
+    ensure!(!text.trim().is_empty() && text.len() <= MAX_TEXT && !text.contains('\0'));
+    let bytes: Vec<u8> = text
+        .encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let title = title(text);
+    if id == 0 {
+        // A 16-byte random identity is disjoint from 32-byte capture digests.
+        // Editing a phrase must never rewrite a copy or independent slot.
+        db.execute(
+            "INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent,copies,starred)
+             VALUES(randomblob(16),?1,'文匣',0,?2,'',0,0,?3,x'',0,0,1)",
+            params![chrono::Utc::now().timestamp_millis(),title,bytes.len()])?;
+        id = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO favorite_meta(item,manual,position) VALUES(?1,1,?2)",
+            params![id, next(db)?],
+        )?;
+    } else {
+        // Detach once on edit so slots still paste the exact original bytes.
+        if db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM slots WHERE item=?)",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )? {
+            db.execute("INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent,copies)
+                SELECT randomblob(16),stamp,source,kind,title,link,width,height,bytes,thumb,0,0 FROM items WHERE id=?",[id])?;
+            let snapshot = db.last_insert_rowid();
+            db.execute(
+                "INSERT INTO finder(rowid,body) SELECT ?1,body FROM finder WHERE rowid=?2",
+                params![snapshot, id],
+            )?;
+            db.execute(
+                "INSERT INTO formats SELECT ?1,position,name,bytes FROM formats WHERE item=?2",
+                params![snapshot, id],
+            )?;
+            db.execute(
+                "UPDATE slots SET item=?1 WHERE item=?2",
+                params![snapshot, id],
+            )?;
+        }
+        ensure!(
+            db.execute(
+                "UPDATE items SET title=?2,bytes=?3,stamp=?4 WHERE id=?1 AND starred=1
+             AND recent=0 AND id IN(SELECT item FROM favorite_meta WHERE manual=1)",
+                params![
+                    id,
+                    title,
+                    bytes.len(),
+                    chrono::Utc::now().timestamp_millis()
+                ]
+            )? == 1
+        );
+        db.execute("DELETE FROM favorite_links WHERE item=?", [id])?;
+        db.execute("DELETE FROM formats WHERE item=?", [id])?;
+        db.execute("DELETE FROM finder WHERE rowid=?", [id])?;
+    }
+    db.execute(
+        "INSERT INTO finder(rowid,body) VALUES(?1,?2)",
+        params![id, text],
+    )?;
+    db.execute(
+        "INSERT INTO formats VALUES(?1,0,'CF_UNICODETEXT',?2)",
+        params![id, bytes],
+    )?;
+    for &key in tags {
+        db.execute(
+            "INSERT OR IGNORE INTO favorite_links VALUES(?1,?2)",
+            params![id, key],
+        )?;
+    }
+    Ok(id)
+}
+
+pub(super) fn label(db: &Connection, id: u32, name: &str) -> Result<i64> {
+    let name = name.trim();
+    ensure!(!name.is_empty() && name.chars().count() <= 48 && !name.contains(['\0', '\r', '\n']));
+    if id != 0 {
+        ensure!(
+            db.execute(
+                "UPDATE favorite_labels SET name=?2 WHERE id=?1",
+                params![id, name]
+            )? == 1
+        );
+        Ok(id.into())
+    } else {
+        let n: u32 = loop {
+            let n = db.query_row("SELECT (random() & 4294967295)", [], |r| r.get::<_, u32>(0))?;
+            if n != 0
+                && !db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM favorite_labels WHERE id=?)",
+                    [n],
+                    |r| r.get::<_, bool>(0),
+                )?
+            {
+                break n;
+            }
+        };
+        db.execute(
+            "INSERT INTO favorite_labels(id,name,position)
+             VALUES(?1,?2,(SELECT COALESCE(MAX(position),-1)+1 FROM favorite_labels))",
+            params![n, name],
+        )?;
+        Ok(n.into())
+    }
+}
+
+impl Archive {
+    pub(super) fn sync_collection(&mut self) {
+        if let Some(root) = self.profile.clone() {
+            self.import_failed = self.import_library(&root).is_err();
+            self.refresh_index();
+        }
+    }
+    fn import_library(&mut self, root: &Path) -> Result<()> {
+        if self.imported()? {
+            return Ok(());
+        }
+        let raw = config::read(&root.join("Data/SpaceNotes/Snippets.json"))?;
+        self.import_once(raw.as_deref())
+    }
+    fn imported(&self) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM collection_origin WHERE source='SpaceNotes')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    fn import_once(&mut self, raw: Option<&[u8]>) -> Result<()> {
+        if self.imported()? {
+            return Ok(());
+        }
+        let mut lib: Library = match raw {
+            Some(data) => serde_json::from_slice(config::json_bytes(data))?,
+            None => Library::default(),
+        };
+        if lib.tag_ids.is_empty() {
+            lib.tag_ids = (1..=u32::try_from(lib.tags.len())?).collect();
+        }
+        ensure!(lib.tags.len() == lib.tag_ids.len());
+        let t = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut by_name = HashMap::new();
+        for (pos, (name, &id)) in lib.tags.iter().zip(&lib.tag_ids).enumerate() {
+            ensure!(id != 0 && !name.trim().is_empty() && !name.contains('\0'));
+            t.execute(
+                "INSERT INTO favorite_labels(id,position,name) VALUES(?1,?2,?3)",
+                params![id, pos, name],
+            )?;
+            by_name.insert(name, id);
+        }
+        // Reverse insertion preserves the order of the original library,
+        // including duplicates with different labels.
+        for row in lib.rows.iter().rev() {
+            let tags = row
+                .tags
+                .iter()
+                .map(|k| by_name.get(k).copied().context("标签编号缺失"))
+                .collect::<Result<Vec<_>>>()?;
+            let item = phrase(&t, 0, &row.text, &tags)?;
+            if row.star {
+                t.execute("UPDATE favorite_meta SET important=1 WHERE item=?", [item])?;
+            }
+        }
+        t.execute(
+            "INSERT INTO collection_origin VALUES('SpaceNotes',?1,?2)",
+            params![lib.rows.len(), lib.tags.len()],
+        )?;
+        t.commit()?;
+        Ok(())
+    }
+    pub(super) fn refresh_index(&mut self) {
+        let Some(root) = self.profile.as_ref() else {
+            return;
+        };
+        if self.import_failed {
+            return;
+        }
+        let publish = || -> Result<()> {
+            let path = root.join(LABEL_INDEX);
+            let data = labels(&self.db)?
+                .into_iter()
+                .map(|(id, name, count)| Tag { id, name, count })
+                .collect::<Vec<_>>();
+            let bytes = serde_json::to_vec(&data)?;
+            if config::read(&path)?.as_deref() != Some(bytes.as_slice()) {
+                config::write(&path, &bytes)?;
+            }
+            Ok(())
+        };
+        self.index_failed = publish().is_err();
+    }
+}
+
+pub(super) fn remove(db: &Connection, ids: &[i64], shelf: &Shelf) -> Result<()> {
+    ensure!(!ids.is_empty());
+    let mut seen = HashSet::new();
+    for &id in ids {
+        if !seen.insert(id) {
+            continue;
+        }
+        ensure!(id > 0);
+        if shelf.collection() {
+            star(db, id, false)?;
+        } else if *shelf == Shelf::Slots {
+            db.execute("DELETE FROM slots WHERE item=?", [id])?;
+        } else if let Shelf::Group(g) = shelf {
+            db.execute(
+                "DELETE FROM members WHERE item=?1 AND tag=?2",
+                params![id, g],
+            )?;
+        } else {
+            db.execute("UPDATE items SET recent=0 WHERE id=?", [id])?;
+            db.execute("DELETE FROM members WHERE item=?", [id])?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(a: &Archive, shelf: Shelf) -> Page {
+        let (Reply::Page(p), _) = a
+            .list(Query {
+                shelf,
+                ..Default::default()
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        p
+    }
+    fn update(a: &mut Archive, e: Edit) -> i64 {
+        let (Reply::Saved(id), _) = a.apply(Command::Update(e), vec![]).unwrap() else {
+            panic!()
+        };
+        id
+    }
+    #[test]
+    fn migrates_v1_once_without_disturbing_history_or_slots() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(include_str!("../clip.sql")).unwrap();
+        db.execute_batch("INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent,starred)
+            VALUES(x'AB',1,'test',0,'old','',0,0,4,x'',1,1);
+            INSERT INTO slots VALUES(2,1); INSERT INTO finder(rowid,body) VALUES(1,'old');").unwrap();
+        let mut a = Archive::new(db).unwrap();
+        let bad = r#"{"tags":["临时"],"rows":[{"text":"x","tags":["缺失"],"star":false}]}"#;
+        assert!(a.import_once(Some(bad.as_bytes())).is_err());
+        assert!(labels(&a.db).unwrap().is_empty());
+        assert!(!a.imported().unwrap());
+        let fixture = r#"{"tags":["写作","常用"],"tag_ids":[4294967294,91],"rows":[{"text":"同文","tags":["写作","常用"],"star":true},{"text":"同文","tags":[],"star":false}]}"#;
+        a.import_once(Some(fixture.as_bytes())).unwrap();
+        let p = view(&a, Shelf::Favorites);
+        assert_eq!(
+            (p.history, p.stars, p.important, p.untagged, p.slots),
+            (1, 3, 1, 2, [0, 1, 0])
+        );
+        assert!(p.items[0].manual && p.items[0].important && p.storage_bytes > 0);
+        assert_eq!(p.items[0].labels, [91, 4294967294]);
+        assert_eq!(view(&a, Shelf::Label(91)).items[0].id, p.items[0].id);
+        assert_eq!(view(&a, Shelf::Important).total, 1);
+        assert_eq!(view(&a, Shelf::Untagged).total, 2);
+        update(&mut a, Edit::Label(91, "已改名".into()));
+        let (Reply::Page(found), _) = a
+            .list(Query {
+                term: "同文 已改名".into(),
+                shelf: Shelf::Favorites,
+                ..Default::default()
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(found.total, 1);
+        let id = p.items[0].id;
+        update(&mut a, Edit::Slot(1, id));
+        update(
+            &mut a,
+            Edit::Phrase {
+                id,
+                text: "第一行\r\n第二行".into(),
+                labels: vec![91],
+            },
+        );
+        let (Reply::Item(saved), _) = a.read(Pick::Slot(1)).unwrap() else {
+            panic!()
+        };
+        assert_eq!(saved.body, "同文");
+        assert_ne!(saved.id, id);
+        update(&mut a, Edit::Remove(vec![1], Shelf::History));
+        assert_eq!(view(&a, Shelf::Favorites).total, 3);
+        update(&mut a, Edit::Remove(vec![id, 1], Shelf::Favorites));
+        a.import_once(Some(fixture.as_bytes())).unwrap();
+        assert_eq!(view(&a, Shelf::Favorites).total, 1);
+        assert_eq!(a.pick(Pick::Slot(2)).unwrap(), Some(1));
+        assert_eq!(a.pick(Pick::Id(id)).unwrap(), None);
+    }
+    #[test]
+    fn cross_page_selection_and_rollback_on_invalid_item() {
+        let mut a = Archive::new(Connection::open_in_memory().unwrap()).unwrap();
+        a.import_once(Some(br#"{"tags":["old"],"rows":[]}"#))
+            .unwrap();
+        for n in 1..=60 {
+            update(
+                &mut a,
+                Edit::Phrase {
+                    id: 0,
+                    text: n.to_string(),
+                    labels: vec![1],
+                },
+            );
+        }
+        let q = Query {
+            shelf: Shelf::Label(1),
+            kind: Some(Kind::Text),
+            offset: 48,
+            ..Default::default()
+        };
+        let (Reply::Selected(ids), _) = a.selection(q, Some((2, 56))).unwrap() else {
+            panic!()
+        };
+        assert_eq!(ids, (2..=56).rev().collect::<Vec<i64>>());
+        assert!(a
+            .apply(
+                Command::Update(Edit::Remove(vec![2, -1], Shelf::Favorites)),
+                vec![]
+            )
+            .is_err());
+        assert_eq!(view(&a, Shelf::Label(1)).total, 60);
+        update(&mut a, Edit::Remove(ids, Shelf::Favorites));
+        assert_eq!(view(&a, Shelf::Label(1)).total, 5);
+        update(&mut a, Edit::DropLabel(1));
+        assert_eq!(view(&a, Shelf::Untagged).total, 5);
+    }
+}

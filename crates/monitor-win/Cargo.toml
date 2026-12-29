@@ -1,0 +1,19 @@
+[package]
+name = "space-monitor-win"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+path = "mod.rs"
+
+[dependencies]
+space-platform.workspace = true
+space-protocol.workspace = true
+space-monitor-core.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Ioctl", "Win32_System_ProcessStatus", "Win32_System_Power"] }
+sha2.workspace = true
+
+[dev-dependencies]
+space-core.workspace = true

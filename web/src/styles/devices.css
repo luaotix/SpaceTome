@@ -1,0 +1,55 @@
+/* Source controls inherit the active theme. Keep them in normal flow so they
+   do not change the sticky header, navigation offset or theme canvas. */
+.device-strip,.device-panel {
+  color:var(--ink); font-size:14px; font-variant-numeric:tabular-nums;
+  max-width:100%; box-sizing:border-box;
+}
+.device-strip:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px;
+  margin:10px 0 0; padding:8px 1px; border-bottom:1px solid var(--line);
+}
+.device-strip label,.device-panel label { font-weight:650; }
+.device-status { margin-left:auto; display:flex; flex-wrap:wrap; gap:5px 14px; color:var(--secondary); font-size:12px; }
+#device-notice { color:var(--accent-ink); font-size:13px; }
+:is(.device-strip,.device-panel) :is(select,button:not(.jilu-date-trigger)) {
+  border:1px solid var(--line); border-radius:9px; background:var(--surface); color:var(--ink);
+  padding:6px 10px; font:inherit; cursor:pointer; min-height:32px;
+}
+:is(.device-strip,.device-panel) select { max-width:min(240px, 55vw); }
+:is(.device-strip,.device-panel) :is(button,select):is(:hover,:focus-visible,[aria-expanded=true],[aria-pressed=true]) {
+  border-color:var(--accent); color:var(--accent-ink);
+}
+.device-panel { margin:12px 0 20px; border:1px solid var(--line); border-radius:16px; background:var(--surface); padding:20px; }
+.device-panel p { color:var(--secondary); font-size:13px; line-height:1.65; margin:12px 0 0; }
+.device-heading { display:flex; align-items:center; gap:12px; }
+.device-heading h2 { font-size:20px; margin:0; }
+#device-version { color:var(--muted); font-size:12px; }
+#device-close { margin-left:auto; }
+.device-columns { display:grid; grid-template-columns:minmax(260px, 0.88fr) minmax(0,1.5fr); gap:22px; margin-top:18px; }
+.device-columns section { min-width:0; }
+.device-columns section > label { padding-right:8px; }
+.device-columns .jilu-date-field { display:inline-flex; max-width:100%; }
+#device-periods, #device-contributions { margin:10px 0; overflow:auto; max-height:min(420px,55vh); padding-right:4px; }
+#device-periods button { text-align:left; width:100%; margin-bottom:6px; display:grid; gap:4px; line-height:1.55; font-size:13px; }
+#device-periods strong { font-size:14px; }
+#device-periods button[aria-pressed="true"] { background:var(--surface-raised); }
+#device-contributions table { border-collapse:collapse; line-height:1.5; font-size:13px; width:100%; }
+#device-contributions :is(td,th) { padding:7px 10px; color:var(--ink); white-space:nowrap; border-bottom:1px solid var(--line); text-align:right; }
+#device-contributions :is(td,th):first-child { text-align:left; }
+#device-contributions tbody th { background:var(--surface-raised); color:var(--secondary); font-weight:600; }
+#device-contributions td:last-child { color:var(--accent-ink); font-weight:650; }
+#device-contributions td.device-held { white-space:normal; font-weight:500; line-height:1.6; overflow-wrap:anywhere; }
+:root[data-exhibit-view='art'] :is(.device-strip,.device-panel), .device-print { display:none; }
+button[data-recorded=true]:not([aria-pressed=true]) { text-decoration:underline; text-underline-offset:3px; text-decoration-color:var(--accent); }
+@media (max-width:970px) {
+  .device-strip .device-status { width:100%; margin-left:0; }
+  .device-columns { grid-template-columns:1fr; }
+  #device-periods { max-height:160px; }
+  .device-panel { padding:14px; }
+}
+@media print {
+  :root .device-strip:not([hidden]) { display:block; margin:2mm 0; }
+  .device-strip > :not(.device-status), .device-panel { display:none!important; }
+  .device-print { display:block; width:100%; font-weight:bold; }
+  .device-status { color:inherit; }
+}

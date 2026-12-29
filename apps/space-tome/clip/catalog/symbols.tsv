@@ -1,0 +1,2128 @@
+0	逗号	fullwidth comma 逗号	，
+0	句号	ideographic full stop 句号	。
+0	感叹号	fullwidth exclamation mark 感叹号 叹号	！
+0	问号	fullwidth question mark 问号	？
+0	顿号	ideographic comma 顿号	、
+0	分号	fullwidth semicolon 分号	；
+0	冒号	fullwidth colon 冒号	：
+0	双引号	left double quotation mark 双引号	“
+0	双引号	right double quotation mark 双引号	”
+0	单引号	left single quotation mark 单引号	‘
+0	单引号	right single quotation mark 单引号	’
+0	直角引号	left corner bracket 直角引号 单引号	「
+0	直角引号	right corner bracket 直角引号 单引号	」
+0	双直角引号	left white corner bracket 双直角引号 双引号	『
+0	双直角引号	right white corner bracket 双直角引号 双引号	』
+0	书名号	left double angle bracket 书名号	《
+0	书名号	right double angle bracket 书名号	》
+0	单书名号	left angle bracket 单书名号 尖括号	〈
+0	单书名号	right angle bracket 单书名号 尖括号	〉
+0	方头括号	left black lenticular bracket 方头括号 方括号	【
+0	方头括号	right black lenticular bracket 方头括号 方括号	】
+0	圆括号	fullwidth left parenthesis 圆括号 小括号	（
+0	圆括号	fullwidth right parenthesis 圆括号 小括号	）
+0	中括号	left tortoise shell bracket 中括号 方括号	〔
+0	中括号	right tortoise shell bracket 中括号 方括号	〕
+0	中括号	left white lenticular bracket 中括号 方括号	〖
+0	中括号	right white lenticular bracket 中括号 方括号	〗
+0	破折号	em dash 破折号 长横线	—
+0	省略号	horizontal ellipsis 省略号	…
+0	间隔号	middle dot 间隔号 中点	·
+0	项目符号	bullet 项目符号 圆点	•
+0	波浪号	fullwidth tilde 波浪号	～
+0	波浪线	wavy low line 波浪线	﹏
+0	短横线	en dash 短横线 连接号	–
+0	two dot leader	two dot leader	‥
+0	hyphenation point	hyphenation point	‧
+0	参考标记	reference mark 参考标记	※
+0	章节号	section sign 章节号	§
+0	段落号	pilcrow sign 段落号	¶
+0	感叹号	exclamation mark 感叹号 叹号	!
+0	双引号	quotation mark 双引号	"
+0	number sign	number sign	#
+0	美元	dollar sign 美元 美金	$
+0	百分号	percent sign 百分号	%
+0	ampersand	ampersand	&
+0	单引号	apostrophe 单引号	'
+0	圆括号	left parenthesis 圆括号 小括号	(
+0	圆括号	right parenthesis 圆括号 小括号	)
+0	asterisk	asterisk	*
+0	plus sign	plus sign	+
+0	逗号	comma 逗号	,
+0	短横线	hyphen-minus 短横线 连接号	-
+0	句号	full stop 句号	.
+0	solidus	solidus	/
+0	冒号	colon 冒号	:
+0	分号	semicolon 分号	;
+0	less-than sign	less-than sign	<
+0	equals sign	equals sign	=
+0	greater-than sign	greater-than sign	>
+0	问号	question mark 问号	?
+0	commercial at	commercial at	@
+0	中括号	left square bracket 中括号 方括号	[
+0	reverse solidus	reverse solidus	\
+0	中括号	right square bracket 中括号 方括号	]
+0	circumflex accent	circumflex accent	^
+0	low line	low line	_
+0	grave accent	grave accent	`
+0	花括号	left curly bracket 花括号 大括号	{
+0	vertical line	vertical line	|
+0	花括号	right curly bracket 花括号 大括号	}
+0	波浪号	tilde 波浪号	~
+0	ditto mark	ditto mark	〃
+0	japanese industrial standard symbol	japanese industrial standard symbol	〄
+0	ideographic iteration mark	ideographic iteration mark	々
+0	ideographic closing mark	ideographic closing mark	〆
+0	ideographic number zero	ideographic number zero	〇
+0	postal mark	postal mark	〒
+0	geta mark	geta mark	〓
+0	left white tortoise shell bracket	left white tortoise shell bracket	〘
+0	right white tortoise shell bracket	right white tortoise shell bracket	〙
+0	left white square bracket	left white square bracket	〚
+0	right white square bracket	right white square bracket	〛
+0	wave dash	wave dash	〜
+0	reversed double prime quotation mark	reversed double prime quotation mark	〝
+0	double prime quotation mark	double prime quotation mark	〞
+0	low double prime quotation mark	low double prime quotation mark	〟
+0	postal mark face	postal mark face	〠
+0	hangzhou numeral one	hangzhou numeral one	〡
+0	hangzhou numeral two	hangzhou numeral two	〢
+0	hangzhou numeral three	hangzhou numeral three	〣
+0	hangzhou numeral four	hangzhou numeral four	〤
+0	hangzhou numeral five	hangzhou numeral five	〥
+0	hangzhou numeral six	hangzhou numeral six	〦
+0	hangzhou numeral seven	hangzhou numeral seven	〧
+0	hangzhou numeral eight	hangzhou numeral eight	〨
+0	hangzhou numeral nine	hangzhou numeral nine	〩
+0	wavy dash	wavy dash	〰
+0	vertical kana repeat mark	vertical kana repeat mark	〱
+0	vertical kana repeat with voiced sound mark	vertical kana repeat with voiced sound mark	〲
+0	vertical kana repeat mark upper half	vertical kana repeat mark upper half	〳
+0	vertical kana repeat with voiced sound mark upper half	vertical kana repeat with voiced sound mark upper half	〴
+0	vertical kana repeat mark lower half	vertical kana repeat mark lower half	〵
+0	circled postal mark	circled postal mark 带圈 圆圈 序号	〶
+0	ideographic telegraph line feed separator symbol	ideographic telegraph line feed separator symbol	〷
+0	hangzhou numeral ten	hangzhou numeral ten	〸
+0	hangzhou numeral twenty	hangzhou numeral twenty	〹
+0	hangzhou numeral thirty	hangzhou numeral thirty	〺
+0	vertical ideographic iteration mark	vertical ideographic iteration mark	〻
+0	masu mark	masu mark	〼
+0	part alternation mark	part alternation mark	〽
+0	ideographic variation indicator	ideographic variation indicator	〾
+0	ideographic half fill space	ideographic half fill space	〿
+0	fullwidth quotation mark	fullwidth quotation mark	＂
+0	fullwidth number sign	fullwidth number sign	＃
+0	fullwidth dollar sign	fullwidth dollar sign	＄
+0	fullwidth percent sign	fullwidth percent sign	％
+0	fullwidth ampersand	fullwidth ampersand	＆
+0	fullwidth apostrophe	fullwidth apostrophe	＇
+0	fullwidth asterisk	fullwidth asterisk	＊
+0	fullwidth plus sign	fullwidth plus sign	＋
+0	fullwidth hyphen-minus	fullwidth hyphen-minus	－
+0	fullwidth full stop	fullwidth full stop	．
+0	fullwidth solidus	fullwidth solidus	／
+0	fullwidth less-than sign	fullwidth less-than sign	＜
+0	fullwidth equals sign	fullwidth equals sign	＝
+0	fullwidth greater-than sign	fullwidth greater-than sign	＞
+0	fullwidth commercial at	fullwidth commercial at	＠
+0	fullwidth left square bracket	fullwidth left square bracket	［
+0	fullwidth reverse solidus	fullwidth reverse solidus	＼
+0	fullwidth right square bracket	fullwidth right square bracket	］
+0	fullwidth circumflex accent	fullwidth circumflex accent	＾
+0	fullwidth low line	fullwidth low line	＿
+0	fullwidth grave accent	fullwidth grave accent	｀
+0	fullwidth left curly bracket	fullwidth left curly bracket	｛
+0	fullwidth vertical line	fullwidth vertical line	｜
+0	fullwidth right curly bracket	fullwidth right curly bracket	｝
+1	左箭头	leftwards arrow 左箭头 向左 箭头	←
+1	上箭头	upwards arrow 上箭头 向上 箭头	↑
+1	右箭头	rightwards arrow 右箭头 向右 箭头	→
+1	下箭头	downwards arrow 下箭头 向下 箭头	↓
+1	左右箭头	left right arrow 左右箭头 双向 箭头	↔
+1	上下箭头	up down arrow 上下箭头 双向 箭头	↕
+1	north west arrow	north west arrow 箭头	↖
+1	north east arrow	north east arrow 箭头	↗
+1	south east arrow	south east arrow 箭头	↘
+1	south west arrow	south west arrow 箭头	↙
+1	leftwards arrow with hook	leftwards arrow with hook 箭头	↩
+1	rightwards arrow with hook	rightwards arrow with hook 箭头	↪
+1	回车	downwards arrow with corner leftwards 回车 换行 箭头	↵
+1	左箭头	leftwards double arrow 左箭头 向左 箭头	⇐
+1	上箭头	upwards double arrow 上箭头 向上 箭头	⇑
+1	右箭头	rightwards double arrow 右箭头 向右 箭头	⇒
+1	下箭头	downwards double arrow 下箭头 向下 箭头	⇓
+1	左右箭头	left right double arrow 左右箭头 双向 箭头	⇔
+1	上下箭头	up down double arrow 上下箭头 双向 箭头	⇕
+1	右箭头	heavy round-tipped rightwards arrow 右箭头 向右 箭头	➜
+1	右箭头	black rightwards arrowhead 右箭头 向右 箭头	➤
+1	leftwards arrow with stroke	leftwards arrow with stroke 箭头	↚
+1	rightwards arrow with stroke	rightwards arrow with stroke 箭头	↛
+1	leftwards wave arrow	leftwards wave arrow 箭头	↜
+1	rightwards wave arrow	rightwards wave arrow 箭头	↝
+1	leftwards two headed arrow	leftwards two headed arrow 箭头	↞
+1	upwards two headed arrow	upwards two headed arrow 箭头	↟
+1	rightwards two headed arrow	rightwards two headed arrow 箭头	↠
+1	downwards two headed arrow	downwards two headed arrow 箭头	↡
+1	leftwards arrow with tail	leftwards arrow with tail 箭头	↢
+1	rightwards arrow with tail	rightwards arrow with tail 箭头	↣
+1	leftwards arrow from bar	leftwards arrow from bar 箭头	↤
+1	upwards arrow from bar	upwards arrow from bar 箭头	↥
+1	rightwards arrow from bar	rightwards arrow from bar 箭头	↦
+1	downwards arrow from bar	downwards arrow from bar 箭头	↧
+1	up down arrow with base	up down arrow with base 箭头	↨
+1	leftwards arrow with loop	leftwards arrow with loop 箭头	↫
+1	rightwards arrow with loop	rightwards arrow with loop 箭头	↬
+1	left right wave arrow	left right wave arrow 箭头	↭
+1	left right arrow with stroke	left right arrow with stroke 箭头	↮
+1	downwards zigzag arrow	downwards zigzag arrow 箭头	↯
+1	upwards arrow with tip leftwards	upwards arrow with tip leftwards 箭头	↰
+1	upwards arrow with tip rightwards	upwards arrow with tip rightwards 箭头	↱
+1	downwards arrow with tip leftwards	downwards arrow with tip leftwards 箭头	↲
+1	downwards arrow with tip rightwards	downwards arrow with tip rightwards 箭头	↳
+1	rightwards arrow with corner downwards	rightwards arrow with corner downwards 箭头	↴
+1	anticlockwise top semicircle arrow	anticlockwise top semicircle arrow 箭头	↶
+1	clockwise top semicircle arrow	clockwise top semicircle arrow 箭头	↷
+1	north west arrow to long bar	north west arrow to long bar 箭头	↸
+1	leftwards arrow to bar over rightwards arrow to bar	leftwards arrow to bar over rightwards arrow to bar 箭头	↹
+1	anticlockwise open circle arrow	anticlockwise open circle arrow 箭头	↺
+1	clockwise open circle arrow	clockwise open circle arrow 箭头	↻
+1	leftwards harpoon with barb upwards	leftwards harpoon with barb upwards	↼
+1	leftwards harpoon with barb downwards	leftwards harpoon with barb downwards	↽
+1	upwards harpoon with barb rightwards	upwards harpoon with barb rightwards	↾
+1	upwards harpoon with barb leftwards	upwards harpoon with barb leftwards	↿
+1	rightwards harpoon with barb upwards	rightwards harpoon with barb upwards	⇀
+1	rightwards harpoon with barb downwards	rightwards harpoon with barb downwards	⇁
+1	downwards harpoon with barb rightwards	downwards harpoon with barb rightwards	⇂
+1	downwards harpoon with barb leftwards	downwards harpoon with barb leftwards	⇃
+1	rightwards arrow over leftwards arrow	rightwards arrow over leftwards arrow 箭头	⇄
+1	upwards arrow leftwards of downwards arrow	upwards arrow leftwards of downwards arrow 箭头	⇅
+1	leftwards arrow over rightwards arrow	leftwards arrow over rightwards arrow 箭头	⇆
+1	leftwards paired arrows	leftwards paired arrows 箭头	⇇
+1	upwards paired arrows	upwards paired arrows 箭头	⇈
+1	rightwards paired arrows	rightwards paired arrows 箭头	⇉
+1	downwards paired arrows	downwards paired arrows 箭头	⇊
+1	leftwards harpoon over rightwards harpoon	leftwards harpoon over rightwards harpoon	⇋
+1	rightwards harpoon over leftwards harpoon	rightwards harpoon over leftwards harpoon	⇌
+1	leftwards double arrow with stroke	leftwards double arrow with stroke 箭头	⇍
+1	left right double arrow with stroke	left right double arrow with stroke 箭头	⇎
+1	rightwards double arrow with stroke	rightwards double arrow with stroke 箭头	⇏
+1	north west double arrow	north west double arrow 箭头	⇖
+1	north east double arrow	north east double arrow 箭头	⇗
+1	south east double arrow	south east double arrow 箭头	⇘
+1	south west double arrow	south west double arrow 箭头	⇙
+1	leftwards triple arrow	leftwards triple arrow 箭头	⇚
+1	rightwards triple arrow	rightwards triple arrow 箭头	⇛
+1	leftwards squiggle arrow	leftwards squiggle arrow 箭头	⇜
+1	rightwards squiggle arrow	rightwards squiggle arrow 箭头	⇝
+1	upwards arrow with double stroke	upwards arrow with double stroke 箭头	⇞
+1	downwards arrow with double stroke	downwards arrow with double stroke 箭头	⇟
+1	leftwards dashed arrow	leftwards dashed arrow 箭头	⇠
+1	upwards dashed arrow	upwards dashed arrow 箭头	⇡
+1	rightwards dashed arrow	rightwards dashed arrow 箭头	⇢
+1	downwards dashed arrow	downwards dashed arrow 箭头	⇣
+1	leftwards arrow to bar	leftwards arrow to bar 箭头	⇤
+1	rightwards arrow to bar	rightwards arrow to bar 箭头	⇥
+1	leftwards white arrow	leftwards white arrow 箭头	⇦
+1	rightwards white arrow	rightwards white arrow 箭头	⇨
+1	downwards white arrow	downwards white arrow 箭头	⇩
+1	upwards white arrow from bar	upwards white arrow from bar 箭头	⇪
+1	upwards white arrow on pedestal	upwards white arrow on pedestal 箭头	⇫
+1	upwards white arrow on pedestal with horizontal bar	upwards white arrow on pedestal with horizontal bar 箭头	⇬
+1	upwards white arrow on pedestal with vertical bar	upwards white arrow on pedestal with vertical bar 箭头	⇭
+1	upwards white double arrow	upwards white double arrow 箭头	⇮
+1	upwards white double arrow on pedestal	upwards white double arrow on pedestal 箭头	⇯
+1	rightwards white arrow from wall	rightwards white arrow from wall 箭头	⇰
+1	north west arrow to corner	north west arrow to corner 箭头	⇱
+1	south east arrow to corner	south east arrow to corner 箭头	⇲
+1	up down white arrow	up down white arrow 箭头	⇳
+1	right arrow with small circle	right arrow with small circle 箭头	⇴
+1	downwards arrow leftwards of upwards arrow	downwards arrow leftwards of upwards arrow 箭头	⇵
+1	three rightwards arrows	three rightwards arrows 箭头	⇶
+1	leftwards arrow with vertical stroke	leftwards arrow with vertical stroke 箭头	⇷
+1	rightwards arrow with vertical stroke	rightwards arrow with vertical stroke 箭头	⇸
+1	left right arrow with vertical stroke	left right arrow with vertical stroke 箭头	⇹
+1	leftwards arrow with double vertical stroke	leftwards arrow with double vertical stroke 箭头	⇺
+1	rightwards arrow with double vertical stroke	rightwards arrow with double vertical stroke 箭头	⇻
+1	left right arrow with double vertical stroke	left right arrow with double vertical stroke 箭头	⇼
+1	leftwards open-headed arrow	leftwards open-headed arrow 箭头	⇽
+1	rightwards open-headed arrow	rightwards open-headed arrow 箭头	⇾
+1	left right open-headed arrow	left right open-headed arrow 箭头	⇿
+1	upwards quadruple arrow	upwards quadruple arrow 箭头	⟰
+1	downwards quadruple arrow	downwards quadruple arrow 箭头	⟱
+1	anticlockwise gapped circle arrow	anticlockwise gapped circle arrow 箭头	⟲
+1	clockwise gapped circle arrow	clockwise gapped circle arrow 箭头	⟳
+1	right arrow with circled plus	right arrow with circled plus 带圈 圆圈 序号	⟴
+1	long leftwards arrow	long leftwards arrow 箭头	⟵
+1	long rightwards arrow	long rightwards arrow 箭头	⟶
+1	long left right arrow	long left right arrow 箭头	⟷
+1	long leftwards double arrow	long leftwards double arrow 箭头	⟸
+1	long rightwards double arrow	long rightwards double arrow 箭头	⟹
+1	long left right double arrow	long left right double arrow 箭头	⟺
+1	long leftwards arrow from bar	long leftwards arrow from bar 箭头	⟻
+1	long rightwards arrow from bar	long rightwards arrow from bar 箭头	⟼
+1	long leftwards double arrow from bar	long leftwards double arrow from bar 箭头	⟽
+1	long rightwards double arrow from bar	long rightwards double arrow from bar 箭头	⟾
+1	long rightwards squiggle arrow	long rightwards squiggle arrow 箭头	⟿
+1	rightwards two-headed arrow with vertical stroke	rightwards two-headed arrow with vertical stroke 箭头	⤀
+1	rightwards two-headed arrow with double vertical stroke	rightwards two-headed arrow with double vertical stroke 箭头	⤁
+1	leftwards double arrow with vertical stroke	leftwards double arrow with vertical stroke 箭头	⤂
+1	rightwards double arrow with vertical stroke	rightwards double arrow with vertical stroke 箭头	⤃
+1	left right double arrow with vertical stroke	left right double arrow with vertical stroke 箭头	⤄
+1	rightwards two-headed arrow from bar	rightwards two-headed arrow from bar 箭头	⤅
+1	leftwards double arrow from bar	leftwards double arrow from bar 箭头	⤆
+1	rightwards double arrow from bar	rightwards double arrow from bar 箭头	⤇
+1	downwards arrow with horizontal stroke	downwards arrow with horizontal stroke 箭头	⤈
+1	upwards arrow with horizontal stroke	upwards arrow with horizontal stroke 箭头	⤉
+1	upwards triple arrow	upwards triple arrow 箭头	⤊
+1	downwards triple arrow	downwards triple arrow 箭头	⤋
+1	leftwards double dash arrow	leftwards double dash arrow 箭头	⤌
+1	rightwards double dash arrow	rightwards double dash arrow 箭头	⤍
+1	leftwards triple dash arrow	leftwards triple dash arrow 箭头	⤎
+1	rightwards triple dash arrow	rightwards triple dash arrow 箭头	⤏
+1	rightwards two-headed triple dash arrow	rightwards two-headed triple dash arrow 箭头	⤐
+1	rightwards arrow with dotted stem	rightwards arrow with dotted stem 箭头	⤑
+1	upwards arrow to bar	upwards arrow to bar 箭头	⤒
+1	downwards arrow to bar	downwards arrow to bar 箭头	⤓
+1	rightwards arrow with tail with vertical stroke	rightwards arrow with tail with vertical stroke 箭头	⤔
+1	rightwards arrow with tail with double vertical stroke	rightwards arrow with tail with double vertical stroke 箭头	⤕
+1	rightwards two-headed arrow with tail	rightwards two-headed arrow with tail 箭头	⤖
+1	rightwards two-headed arrow with tail with vertical stroke	rightwards two-headed arrow with tail with vertical stroke 箭头	⤗
+1	rightwards two-headed arrow with tail with double vertical stroke	rightwards two-headed arrow with tail with double vertical stroke 箭头	⤘
+1	leftwards arrow-tail	leftwards arrow-tail 箭头	⤙
+1	rightwards arrow-tail	rightwards arrow-tail 箭头	⤚
+1	leftwards double arrow-tail	leftwards double arrow-tail 箭头	⤛
+1	rightwards double arrow-tail	rightwards double arrow-tail 箭头	⤜
+1	leftwards arrow to black diamond	leftwards arrow to black diamond 箭头	⤝
+1	rightwards arrow to black diamond	rightwards arrow to black diamond 箭头	⤞
+1	leftwards arrow from bar to black diamond	leftwards arrow from bar to black diamond 箭头	⤟
+1	rightwards arrow from bar to black diamond	rightwards arrow from bar to black diamond 箭头	⤠
+1	north west and south east arrow	north west and south east arrow 箭头	⤡
+1	north east and south west arrow	north east and south west arrow 箭头	⤢
+1	north west arrow with hook	north west arrow with hook 箭头	⤣
+1	north east arrow with hook	north east arrow with hook 箭头	⤤
+1	south east arrow with hook	south east arrow with hook 箭头	⤥
+1	south west arrow with hook	south west arrow with hook 箭头	⤦
+1	north west arrow and north east arrow	north west arrow and north east arrow 箭头	⤧
+1	north east arrow and south east arrow	north east arrow and south east arrow 箭头	⤨
+1	south east arrow and south west arrow	south east arrow and south west arrow 箭头	⤩
+1	south west arrow and north west arrow	south west arrow and north west arrow 箭头	⤪
+1	rising diagonal crossing falling diagonal	rising diagonal crossing falling diagonal	⤫
+1	falling diagonal crossing rising diagonal	falling diagonal crossing rising diagonal	⤬
+1	south east arrow crossing north east arrow	south east arrow crossing north east arrow 箭头	⤭
+1	north east arrow crossing south east arrow	north east arrow crossing south east arrow 箭头	⤮
+1	falling diagonal crossing north east arrow	falling diagonal crossing north east arrow 箭头	⤯
+1	rising diagonal crossing south east arrow	rising diagonal crossing south east arrow 箭头	⤰
+1	north east arrow crossing north west arrow	north east arrow crossing north west arrow 箭头	⤱
+1	north west arrow crossing north east arrow	north west arrow crossing north east arrow 箭头	⤲
+1	wave arrow pointing directly right	wave arrow pointing directly right 箭头	⤳
+1	arrow pointing rightwards then curving upwards	arrow pointing rightwards then curving upwards 箭头	⤴
+1	arrow pointing rightwards then curving downwards	arrow pointing rightwards then curving downwards 箭头	⤵
+1	arrow pointing downwards then curving leftwards	arrow pointing downwards then curving leftwards 箭头	⤶
+1	arrow pointing downwards then curving rightwards	arrow pointing downwards then curving rightwards 箭头	⤷
+1	right-side arc clockwise arrow	right-side arc clockwise arrow 箭头	⤸
+1	left-side arc anticlockwise arrow	left-side arc anticlockwise arrow 箭头	⤹
+1	top arc anticlockwise arrow	top arc anticlockwise arrow 箭头	⤺
+1	bottom arc anticlockwise arrow	bottom arc anticlockwise arrow 箭头	⤻
+1	top arc clockwise arrow with minus	top arc clockwise arrow with minus 箭头	⤼
+1	top arc anticlockwise arrow with plus	top arc anticlockwise arrow with plus 箭头	⤽
+1	lower right semicircular clockwise arrow	lower right semicircular clockwise arrow 箭头	⤾
+1	lower left semicircular anticlockwise arrow	lower left semicircular anticlockwise arrow 箭头	⤿
+1	anticlockwise closed circle arrow	anticlockwise closed circle arrow 箭头	⥀
+1	clockwise closed circle arrow	clockwise closed circle arrow 箭头	⥁
+1	rightwards arrow above short leftwards arrow	rightwards arrow above short leftwards arrow 箭头	⥂
+1	leftwards arrow above short rightwards arrow	leftwards arrow above short rightwards arrow 箭头	⥃
+1	short rightwards arrow above leftwards arrow	short rightwards arrow above leftwards arrow 箭头	⥄
+1	rightwards arrow with plus below	rightwards arrow with plus below 箭头	⥅
+1	leftwards arrow with plus below	leftwards arrow with plus below 箭头	⥆
+1	rightwards arrow through x	rightwards arrow through x 箭头	⥇
+1	left right arrow through small circle	left right arrow through small circle 箭头	⥈
+1	upwards two-headed arrow from small circle	upwards two-headed arrow from small circle 箭头	⥉
+1	left barb up right barb down harpoon	left barb up right barb down harpoon	⥊
+1	left barb down right barb up harpoon	left barb down right barb up harpoon	⥋
+1	up barb right down barb left harpoon	up barb right down barb left harpoon	⥌
+1	up barb left down barb right harpoon	up barb left down barb right harpoon	⥍
+1	left barb up right barb up harpoon	left barb up right barb up harpoon	⥎
+1	up barb right down barb right harpoon	up barb right down barb right harpoon	⥏
+1	left barb down right barb down harpoon	left barb down right barb down harpoon	⥐
+1	up barb left down barb left harpoon	up barb left down barb left harpoon	⥑
+1	leftwards harpoon with barb up to bar	leftwards harpoon with barb up to bar	⥒
+1	rightwards harpoon with barb up to bar	rightwards harpoon with barb up to bar	⥓
+1	upwards harpoon with barb right to bar	upwards harpoon with barb right to bar	⥔
+1	downwards harpoon with barb right to bar	downwards harpoon with barb right to bar	⥕
+1	leftwards harpoon with barb down to bar	leftwards harpoon with barb down to bar	⥖
+1	rightwards harpoon with barb down to bar	rightwards harpoon with barb down to bar	⥗
+1	upwards harpoon with barb left to bar	upwards harpoon with barb left to bar	⥘
+1	downwards harpoon with barb left to bar	downwards harpoon with barb left to bar	⥙
+1	leftwards harpoon with barb up from bar	leftwards harpoon with barb up from bar	⥚
+1	rightwards harpoon with barb up from bar	rightwards harpoon with barb up from bar	⥛
+1	upwards harpoon with barb right from bar	upwards harpoon with barb right from bar	⥜
+1	downwards harpoon with barb right from bar	downwards harpoon with barb right from bar	⥝
+1	leftwards harpoon with barb down from bar	leftwards harpoon with barb down from bar	⥞
+1	rightwards harpoon with barb down from bar	rightwards harpoon with barb down from bar	⥟
+1	upwards harpoon with barb left from bar	upwards harpoon with barb left from bar	⥠
+1	downwards harpoon with barb left from bar	downwards harpoon with barb left from bar	⥡
+1	leftwards harpoon with barb up above leftwards harpoon with barb down	leftwards harpoon with barb up above leftwards harpoon with barb down	⥢
+1	upwards harpoon with barb left beside upwards harpoon with barb right	upwards harpoon with barb left beside upwards harpoon with barb right	⥣
+1	rightwards harpoon with barb up above rightwards harpoon with barb down	rightwards harpoon with barb up above rightwards harpoon with barb down	⥤
+1	downwards harpoon with barb left beside downwards harpoon with barb right	downwards harpoon with barb left beside downwards harpoon with barb right	⥥
+1	leftwards harpoon with barb up above rightwards harpoon with barb up	leftwards harpoon with barb up above rightwards harpoon with barb up	⥦
+1	leftwards harpoon with barb down above rightwards harpoon with barb down	leftwards harpoon with barb down above rightwards harpoon with barb down	⥧
+1	rightwards harpoon with barb up above leftwards harpoon with barb up	rightwards harpoon with barb up above leftwards harpoon with barb up	⥨
+1	rightwards harpoon with barb down above leftwards harpoon with barb down	rightwards harpoon with barb down above leftwards harpoon with barb down	⥩
+1	leftwards harpoon with barb up above long dash	leftwards harpoon with barb up above long dash	⥪
+1	leftwards harpoon with barb down below long dash	leftwards harpoon with barb down below long dash	⥫
+1	rightwards harpoon with barb up above long dash	rightwards harpoon with barb up above long dash	⥬
+1	rightwards harpoon with barb down below long dash	rightwards harpoon with barb down below long dash	⥭
+1	upwards harpoon with barb left beside downwards harpoon with barb right	upwards harpoon with barb left beside downwards harpoon with barb right	⥮
+1	downwards harpoon with barb left beside upwards harpoon with barb right	downwards harpoon with barb left beside upwards harpoon with barb right	⥯
+1	right double arrow with rounded head	right double arrow with rounded head 箭头	⥰
+1	equals sign above rightwards arrow	equals sign above rightwards arrow 箭头	⥱
+1	tilde operator above rightwards arrow	tilde operator above rightwards arrow 箭头	⥲
+1	leftwards arrow above tilde operator	leftwards arrow above tilde operator 箭头	⥳
+1	rightwards arrow above tilde operator	rightwards arrow above tilde operator 箭头	⥴
+1	rightwards arrow above almost equal to	rightwards arrow above almost equal to 箭头	⥵
+1	less-than above leftwards arrow	less-than above leftwards arrow 箭头	⥶
+1	leftwards arrow through less-than	leftwards arrow through less-than 箭头	⥷
+1	greater-than above rightwards arrow	greater-than above rightwards arrow 箭头	⥸
+1	subset above rightwards arrow	subset above rightwards arrow 箭头	⥹
+1	leftwards arrow through subset	leftwards arrow through subset 箭头	⥺
+1	superset above leftwards arrow	superset above leftwards arrow 箭头	⥻
+1	left fish tail	left fish tail	⥼
+1	right fish tail	right fish tail	⥽
+1	up fish tail	up fish tail	⥾
+1	down fish tail	down fish tail	⥿
+2	正负号	plus-minus sign 正负号 加减	±
+2	乘号	multiplication sign 乘号 乘法 叉	×
+2	除号	division sign 除号 除法	÷
+2	不等于	not equal to 不等于	≠
+2	约等于	almost equal to 约等于 近似	≈
+2	小于等于	less-than or equal to 小于等于 不大于	≤
+2	大于等于	greater-than or equal to 大于等于 不小于	≥
+2	恒等于	identical to 恒等于	≡
+2	无穷大	infinity 无穷大 无限	∞
+2	求和	n-ary summation 求和 西格玛	∑
+2	连乘	n-ary product 连乘	∏
+2	平方根	square root 平方根 根号 对勾	√
+2	立方根	cube root 立方根	∛
+2	积分	integral 积分	∫
+2	增量	increment 增量 德尔塔	∆
+2	nabla	nabla	∇
+2	偏导数	partial differential 偏导数	∂
+2	属于	element of 属于	∈
+2	不属于	not an element of 不属于	∉
+2	空集	empty set 空集	∅
+2	交集	intersection 交集	∩
+2	并集	union 并集	∪
+2	for all	for all	∀
+2	there exists	there exists	∃
+2	logical and	logical and	∧
+2	logical or	logical or	∨
+2	circled plus	circled plus 带圈 圆圈 序号	⊕
+2	up tack	up tack	⊥
+2	角度	angle 角度	∠
+2	parallel to	parallel to	∥
+2	度	degree sign 度 角度	°
+2	分	prime 分 角分	′
+2	秒	double prime 秒 角秒	″
+2	千分号	per mille sign 千分号	‰
+2	万分号	per ten thousand sign 万分号	‱
+2	圆周率	greek small letter pi 圆周率 派 希腊字母	π
+2	平方	superscript two 平方 上标	²
+2	立方	superscript three 立方 上标	³
+2	superscript one	superscript one	¹
+2	superscript zero	superscript zero	⁰
+2	superscript four	superscript four	⁴
+2	superscript five	superscript five	⁵
+2	superscript six	superscript six	⁶
+2	superscript seven	superscript seven	⁷
+2	superscript eight	superscript eight	⁸
+2	superscript nine	superscript nine	⁹
+2	vulgar fraction one quarter	vulgar fraction one quarter	¼
+2	二分之一	vulgar fraction one half 二分之一 分数	½
+2	vulgar fraction three quarters	vulgar fraction three quarters	¾
+2	vulgar fraction one third	vulgar fraction one third	⅓
+2	vulgar fraction two thirds	vulgar fraction two thirds	⅔
+2	complement	complement	∁
+2	there does not exist	there does not exist	∄
+2	small element of	small element of	∊
+2	contains as member	contains as member	∋
+2	does not contain as member	does not contain as member	∌
+2	small contains as member	small contains as member	∍
+2	end of proof	end of proof	∎
+2	n-ary coproduct	n-ary coproduct	∐
+2	minus sign	minus sign	−
+2	minus-or-plus sign	minus-or-plus sign	∓
+2	dot plus	dot plus	∔
+2	division slash	division slash	∕
+2	set minus	set minus	∖
+2	asterisk operator	asterisk operator	∗
+2	ring operator	ring operator	∘
+2	bullet operator	bullet operator	∙
+2	fourth root	fourth root	∜
+2	proportional to	proportional to	∝
+2	right angle	right angle	∟
+2	measured angle	measured angle	∡
+2	spherical angle	spherical angle	∢
+2	divides	divides	∣
+2	does not divide	does not divide	∤
+2	not parallel to	not parallel to	∦
+2	double integral	double integral	∬
+2	triple integral	triple integral	∭
+2	contour integral	contour integral	∮
+2	surface integral	surface integral	∯
+2	volume integral	volume integral	∰
+2	clockwise integral	clockwise integral	∱
+2	clockwise contour integral	clockwise contour integral	∲
+2	anticlockwise contour integral	anticlockwise contour integral	∳
+2	therefore	therefore	∴
+2	because	because	∵
+2	ratio	ratio	∶
+2	proportion	proportion	∷
+2	dot minus	dot minus	∸
+2	excess	excess	∹
+2	geometric proportion	geometric proportion	∺
+2	homothetic	homothetic	∻
+2	tilde operator	tilde operator	∼
+2	reversed tilde	reversed tilde	∽
+2	inverted lazy s	inverted lazy s	∾
+2	sine wave	sine wave	∿
+2	wreath product	wreath product	≀
+2	not tilde	not tilde	≁
+2	minus tilde	minus tilde	≂
+2	asymptotically equal to	asymptotically equal to	≃
+2	not asymptotically equal to	not asymptotically equal to	≄
+2	approximately equal to	approximately equal to	≅
+2	approximately but not actually equal to	approximately but not actually equal to	≆
+2	neither approximately nor actually equal to	neither approximately nor actually equal to	≇
+2	not almost equal to	not almost equal to	≉
+2	almost equal or equal to	almost equal or equal to	≊
+2	triple tilde	triple tilde	≋
+2	all equal to	all equal to	≌
+2	equivalent to	equivalent to	≍
+2	geometrically equivalent to	geometrically equivalent to	≎
+2	difference between	difference between	≏
+2	approaches the limit	approaches the limit	≐
+2	geometrically equal to	geometrically equal to	≑
+2	approximately equal to or the image of	approximately equal to or the image of	≒
+2	image of or approximately equal to	image of or approximately equal to	≓
+2	colon equals	colon equals	≔
+2	equals colon	equals colon	≕
+2	ring in equal to	ring in equal to	≖
+2	ring equal to	ring equal to	≗
+2	corresponds to	corresponds to	≘
+2	estimates	estimates	≙
+2	equiangular to	equiangular to	≚
+2	star equals	star equals	≛
+2	delta equal to	delta equal to	≜
+2	equal to by definition	equal to by definition	≝
+2	measured by	measured by	≞
+2	questioned equal to	questioned equal to	≟
+2	not identical to	not identical to	≢
+2	strictly equivalent to	strictly equivalent to	≣
+2	less-than over equal to	less-than over equal to	≦
+2	greater-than over equal to	greater-than over equal to	≧
+2	less-than but not equal to	less-than but not equal to	≨
+2	greater-than but not equal to	greater-than but not equal to	≩
+2	much less-than	much less-than	≪
+2	much greater-than	much greater-than	≫
+2	between	between	≬
+2	not equivalent to	not equivalent to	≭
+2	not less-than	not less-than	≮
+2	not greater-than	not greater-than	≯
+2	neither less-than nor equal to	neither less-than nor equal to	≰
+2	neither greater-than nor equal to	neither greater-than nor equal to	≱
+2	less-than or equivalent to	less-than or equivalent to	≲
+2	greater-than or equivalent to	greater-than or equivalent to	≳
+2	neither less-than nor equivalent to	neither less-than nor equivalent to	≴
+2	neither greater-than nor equivalent to	neither greater-than nor equivalent to	≵
+2	less-than or greater-than	less-than or greater-than	≶
+2	greater-than or less-than	greater-than or less-than	≷
+2	neither less-than nor greater-than	neither less-than nor greater-than	≸
+2	neither greater-than nor less-than	neither greater-than nor less-than	≹
+2	precedes	precedes	≺
+2	succeeds	succeeds	≻
+2	precedes or equal to	precedes or equal to	≼
+2	succeeds or equal to	succeeds or equal to	≽
+2	precedes or equivalent to	precedes or equivalent to	≾
+2	succeeds or equivalent to	succeeds or equivalent to	≿
+2	does not precede	does not precede	⊀
+2	does not succeed	does not succeed	⊁
+2	subset of	subset of	⊂
+2	superset of	superset of	⊃
+2	not a subset of	not a subset of	⊄
+2	not a superset of	not a superset of	⊅
+2	subset of or equal to	subset of or equal to	⊆
+2	superset of or equal to	superset of or equal to	⊇
+2	neither a subset of nor equal to	neither a subset of nor equal to	⊈
+2	neither a superset of nor equal to	neither a superset of nor equal to	⊉
+2	subset of with not equal to	subset of with not equal to	⊊
+2	superset of with not equal to	superset of with not equal to	⊋
+2	multiset	multiset	⊌
+2	multiset multiplication	multiset multiplication	⊍
+2	multiset union	multiset union	⊎
+2	square image of	square image of	⊏
+2	square original of	square original of	⊐
+2	square image of or equal to	square image of or equal to	⊑
+2	square original of or equal to	square original of or equal to	⊒
+2	square cap	square cap	⊓
+2	square cup	square cup	⊔
+2	circled minus	circled minus 带圈 圆圈 序号	⊖
+2	circled times	circled times 带圈 圆圈 序号	⊗
+2	circled division slash	circled division slash 带圈 圆圈 序号	⊘
+2	circled dot operator	circled dot operator 带圈 圆圈 序号	⊙
+2	circled ring operator	circled ring operator 带圈 圆圈 序号	⊚
+2	circled asterisk operator	circled asterisk operator 带圈 圆圈 序号	⊛
+2	circled equals	circled equals 带圈 圆圈 序号	⊜
+2	circled dash	circled dash 带圈 圆圈 序号	⊝
+2	squared plus	squared plus	⊞
+2	squared minus	squared minus	⊟
+2	squared times	squared times	⊠
+2	squared dot operator	squared dot operator	⊡
+2	right tack	right tack	⊢
+2	left tack	left tack	⊣
+2	down tack	down tack	⊤
+2	assertion	assertion	⊦
+2	models	models	⊧
+2	true	true	⊨
+2	forces	forces	⊩
+2	triple vertical bar right turnstile	triple vertical bar right turnstile	⊪
+2	double vertical bar double right turnstile	double vertical bar double right turnstile	⊫
+2	does not prove	does not prove	⊬
+2	not true	not true	⊭
+2	does not force	does not force	⊮
+2	negated double vertical bar double right turnstile	negated double vertical bar double right turnstile	⊯
+2	precedes under relation	precedes under relation	⊰
+2	succeeds under relation	succeeds under relation	⊱
+2	normal subgroup of	normal subgroup of	⊲
+2	contains as normal subgroup	contains as normal subgroup	⊳
+2	normal subgroup of or equal to	normal subgroup of or equal to	⊴
+2	contains as normal subgroup or equal to	contains as normal subgroup or equal to	⊵
+2	original of	original of	⊶
+2	image of	image of	⊷
+2	multimap	multimap	⊸
+2	hermitian conjugate matrix	hermitian conjugate matrix	⊹
+2	intercalate	intercalate	⊺
+2	xor	xor	⊻
+2	nand	nand	⊼
+2	nor	nor	⊽
+2	right angle with arc	right angle with arc	⊾
+2	right triangle	right triangle	⊿
+2	n-ary logical and	n-ary logical and	⋀
+2	n-ary logical or	n-ary logical or	⋁
+2	n-ary intersection	n-ary intersection	⋂
+2	n-ary union	n-ary union	⋃
+2	diamond operator	diamond operator	⋄
+2	dot operator	dot operator	⋅
+2	star operator	star operator	⋆
+2	division times	division times	⋇
+2	bowtie	bowtie	⋈
+2	left normal factor semidirect product	left normal factor semidirect product	⋉
+2	right normal factor semidirect product	right normal factor semidirect product	⋊
+2	left semidirect product	left semidirect product	⋋
+2	right semidirect product	right semidirect product	⋌
+2	reversed tilde equals	reversed tilde equals	⋍
+2	curly logical or	curly logical or	⋎
+2	curly logical and	curly logical and	⋏
+2	double subset	double subset	⋐
+2	double superset	double superset	⋑
+2	double intersection	double intersection	⋒
+2	double union	double union	⋓
+2	pitchfork	pitchfork	⋔
+2	equal and parallel to	equal and parallel to	⋕
+2	less-than with dot	less-than with dot	⋖
+2	greater-than with dot	greater-than with dot	⋗
+2	very much less-than	very much less-than	⋘
+2	very much greater-than	very much greater-than	⋙
+2	less-than equal to or greater-than	less-than equal to or greater-than	⋚
+2	greater-than equal to or less-than	greater-than equal to or less-than	⋛
+2	equal to or less-than	equal to or less-than	⋜
+2	equal to or greater-than	equal to or greater-than	⋝
+2	equal to or precedes	equal to or precedes	⋞
+2	equal to or succeeds	equal to or succeeds	⋟
+2	does not precede or equal	does not precede or equal	⋠
+2	does not succeed or equal	does not succeed or equal	⋡
+2	not square image of or equal to	not square image of or equal to	⋢
+2	not square original of or equal to	not square original of or equal to	⋣
+2	square image of or not equal to	square image of or not equal to	⋤
+2	square original of or not equal to	square original of or not equal to	⋥
+2	less-than but not equivalent to	less-than but not equivalent to	⋦
+2	greater-than but not equivalent to	greater-than but not equivalent to	⋧
+2	precedes but not equivalent to	precedes but not equivalent to	⋨
+2	succeeds but not equivalent to	succeeds but not equivalent to	⋩
+2	not normal subgroup of	not normal subgroup of	⋪
+2	does not contain as normal subgroup	does not contain as normal subgroup	⋫
+2	not normal subgroup of or equal to	not normal subgroup of or equal to	⋬
+2	does not contain as normal subgroup or equal	does not contain as normal subgroup or equal	⋭
+2	vertical ellipsis	vertical ellipsis	⋮
+2	midline horizontal ellipsis	midline horizontal ellipsis	⋯
+2	up right diagonal ellipsis	up right diagonal ellipsis	⋰
+2	down right diagonal ellipsis	down right diagonal ellipsis	⋱
+2	element of with long horizontal stroke	element of with long horizontal stroke	⋲
+2	element of with vertical bar at end of horizontal stroke	element of with vertical bar at end of horizontal stroke	⋳
+2	small element of with vertical bar at end of horizontal stroke	small element of with vertical bar at end of horizontal stroke	⋴
+2	element of with dot above	element of with dot above	⋵
+2	element of with overbar	element of with overbar	⋶
+2	small element of with overbar	small element of with overbar	⋷
+2	element of with underbar	element of with underbar	⋸
+2	element of with two horizontal strokes	element of with two horizontal strokes	⋹
+2	contains with long horizontal stroke	contains with long horizontal stroke	⋺
+2	contains with vertical bar at end of horizontal stroke	contains with vertical bar at end of horizontal stroke	⋻
+2	small contains with vertical bar at end of horizontal stroke	small contains with vertical bar at end of horizontal stroke	⋼
+2	contains with overbar	contains with overbar	⋽
+2	small contains with overbar	small contains with overbar	⋾
+2	z notation bag membership	z notation bag membership	⋿
+2	three dimensional angle	three dimensional angle	⟀
+2	white triangle containing small white triangle	white triangle containing small white triangle	⟁
+2	perpendicular	perpendicular	⟂
+2	open subset	open subset	⟃
+2	open superset	open superset	⟄
+2	left s-shaped bag delimiter	left s-shaped bag delimiter	⟅
+2	right s-shaped bag delimiter	right s-shaped bag delimiter	⟆
+2	or with dot inside	or with dot inside	⟇
+2	reverse solidus preceding subset	reverse solidus preceding subset	⟈
+2	superset preceding solidus	superset preceding solidus	⟉
+2	vertical bar with horizontal stroke	vertical bar with horizontal stroke	⟊
+2	mathematical rising diagonal	mathematical rising diagonal	⟋
+2	long division	long division	⟌
+2	mathematical falling diagonal	mathematical falling diagonal	⟍
+2	squared logical and	squared logical and	⟎
+2	squared logical or	squared logical or	⟏
+2	white diamond with centred dot	white diamond with centred dot	⟐
+2	and with dot	and with dot	⟑
+2	element of opening upwards	element of opening upwards	⟒
+2	lower right corner with dot	lower right corner with dot	⟓
+2	upper left corner with dot	upper left corner with dot	⟔
+2	left outer join	left outer join	⟕
+2	right outer join	right outer join	⟖
+2	full outer join	full outer join	⟗
+2	large up tack	large up tack	⟘
+2	large down tack	large down tack	⟙
+2	left and right double turnstile	left and right double turnstile	⟚
+2	left and right tack	left and right tack	⟛
+2	left multimap	left multimap	⟜
+2	long right tack	long right tack	⟝
+2	long left tack	long left tack	⟞
+2	up tack with circle above	up tack with circle above	⟟
+2	lozenge divided by horizontal rule	lozenge divided by horizontal rule	⟠
+2	white concave-sided diamond	white concave-sided diamond	⟡
+2	white concave-sided diamond with leftwards tick	white concave-sided diamond with leftwards tick	⟢
+2	white concave-sided diamond with rightwards tick	white concave-sided diamond with rightwards tick	⟣
+2	white square with leftwards tick	white square with leftwards tick	⟤
+2	white square with rightwards tick	white square with rightwards tick	⟥
+2	mathematical left white square bracket	mathematical left white square bracket	⟦
+2	mathematical right white square bracket	mathematical right white square bracket	⟧
+2	mathematical left angle bracket	mathematical left angle bracket	⟨
+2	mathematical right angle bracket	mathematical right angle bracket	⟩
+2	mathematical left double angle bracket	mathematical left double angle bracket	⟪
+2	mathematical right double angle bracket	mathematical right double angle bracket	⟫
+2	mathematical left white tortoise shell bracket	mathematical left white tortoise shell bracket	⟬
+2	mathematical right white tortoise shell bracket	mathematical right white tortoise shell bracket	⟭
+2	mathematical left flattened parenthesis	mathematical left flattened parenthesis	⟮
+2	mathematical right flattened parenthesis	mathematical right flattened parenthesis	⟯
+2	triple vertical bar delimiter	triple vertical bar delimiter	⦀
+2	z notation spot	z notation spot	⦁
+2	z notation type colon	z notation type colon	⦂
+2	left white curly bracket	left white curly bracket	⦃
+2	right white curly bracket	right white curly bracket	⦄
+2	left white parenthesis	left white parenthesis	⦅
+2	right white parenthesis	right white parenthesis	⦆
+2	z notation left image bracket	z notation left image bracket	⦇
+2	z notation right image bracket	z notation right image bracket	⦈
+2	z notation left binding bracket	z notation left binding bracket	⦉
+2	z notation right binding bracket	z notation right binding bracket	⦊
+2	left square bracket with underbar	left square bracket with underbar	⦋
+2	right square bracket with underbar	right square bracket with underbar	⦌
+2	left square bracket with tick in top corner	left square bracket with tick in top corner	⦍
+2	right square bracket with tick in bottom corner	right square bracket with tick in bottom corner	⦎
+2	left square bracket with tick in bottom corner	left square bracket with tick in bottom corner	⦏
+2	right square bracket with tick in top corner	right square bracket with tick in top corner	⦐
+2	left angle bracket with dot	left angle bracket with dot	⦑
+2	right angle bracket with dot	right angle bracket with dot	⦒
+2	left arc less-than bracket	left arc less-than bracket	⦓
+2	right arc greater-than bracket	right arc greater-than bracket	⦔
+2	double left arc greater-than bracket	double left arc greater-than bracket	⦕
+2	double right arc less-than bracket	double right arc less-than bracket	⦖
+2	left black tortoise shell bracket	left black tortoise shell bracket	⦗
+2	right black tortoise shell bracket	right black tortoise shell bracket	⦘
+2	dotted fence	dotted fence	⦙
+2	vertical zigzag line	vertical zigzag line	⦚
+2	measured angle opening left	measured angle opening left	⦛
+2	right angle variant with square	right angle variant with square	⦜
+2	measured right angle with dot	measured right angle with dot	⦝
+2	angle with s inside	angle with s inside	⦞
+2	acute angle	acute angle	⦟
+2	spherical angle opening left	spherical angle opening left	⦠
+2	spherical angle opening up	spherical angle opening up	⦡
+2	turned angle	turned angle	⦢
+2	reversed angle	reversed angle	⦣
+2	angle with underbar	angle with underbar	⦤
+2	reversed angle with underbar	reversed angle with underbar	⦥
+2	oblique angle opening up	oblique angle opening up	⦦
+2	oblique angle opening down	oblique angle opening down	⦧
+2	measured angle with open arm ending in arrow pointing up and right	measured angle with open arm ending in arrow pointing up and right 箭头	⦨
+2	measured angle with open arm ending in arrow pointing up and left	measured angle with open arm ending in arrow pointing up and left 箭头	⦩
+2	measured angle with open arm ending in arrow pointing down and right	measured angle with open arm ending in arrow pointing down and right 箭头	⦪
+2	measured angle with open arm ending in arrow pointing down and left	measured angle with open arm ending in arrow pointing down and left 箭头	⦫
+2	measured angle with open arm ending in arrow pointing right and up	measured angle with open arm ending in arrow pointing right and up 箭头	⦬
+2	measured angle with open arm ending in arrow pointing left and up	measured angle with open arm ending in arrow pointing left and up 箭头	⦭
+2	measured angle with open arm ending in arrow pointing right and down	measured angle with open arm ending in arrow pointing right and down 箭头	⦮
+2	measured angle with open arm ending in arrow pointing left and down	measured angle with open arm ending in arrow pointing left and down 箭头	⦯
+2	reversed empty set	reversed empty set	⦰
+2	empty set with overbar	empty set with overbar	⦱
+2	empty set with small circle above	empty set with small circle above	⦲
+2	empty set with right arrow above	empty set with right arrow above 箭头	⦳
+2	empty set with left arrow above	empty set with left arrow above 箭头	⦴
+2	circle with horizontal bar	circle with horizontal bar	⦵
+2	circled vertical bar	circled vertical bar 带圈 圆圈 序号	⦶
+2	circled parallel	circled parallel 带圈 圆圈 序号	⦷
+2	circled reverse solidus	circled reverse solidus 带圈 圆圈 序号	⦸
+2	circled perpendicular	circled perpendicular 带圈 圆圈 序号	⦹
+2	circle divided by horizontal bar and top half divided by vertical bar	circle divided by horizontal bar and top half divided by vertical bar	⦺
+2	circle with superimposed x	circle with superimposed x	⦻
+2	circled anticlockwise-rotated division sign	circled anticlockwise-rotated division sign 带圈 圆圈 序号	⦼
+2	up arrow through circle	up arrow through circle 箭头	⦽
+2	circled white bullet	circled white bullet 带圈 圆圈 序号	⦾
+2	circled bullet	circled bullet 带圈 圆圈 序号	⦿
+2	circled less-than	circled less-than 带圈 圆圈 序号	⧀
+2	circled greater-than	circled greater-than 带圈 圆圈 序号	⧁
+2	circle with small circle to the right	circle with small circle to the right	⧂
+2	circle with two horizontal strokes to the right	circle with two horizontal strokes to the right	⧃
+2	squared rising diagonal slash	squared rising diagonal slash	⧄
+2	squared falling diagonal slash	squared falling diagonal slash	⧅
+2	squared asterisk	squared asterisk	⧆
+2	squared small circle	squared small circle	⧇
+2	squared square	squared square	⧈
+2	two joined squares	two joined squares	⧉
+2	triangle with dot above	triangle with dot above	⧊
+2	triangle with underbar	triangle with underbar	⧋
+2	s in triangle	s in triangle	⧌
+2	triangle with serifs at bottom	triangle with serifs at bottom	⧍
+2	right triangle above left triangle	right triangle above left triangle	⧎
+2	left triangle beside vertical bar	left triangle beside vertical bar	⧏
+2	vertical bar beside right triangle	vertical bar beside right triangle	⧐
+2	bowtie with left half black	bowtie with left half black	⧑
+2	bowtie with right half black	bowtie with right half black	⧒
+2	black bowtie	black bowtie	⧓
+2	times with left half black	times with left half black	⧔
+2	times with right half black	times with right half black	⧕
+2	white hourglass	white hourglass	⧖
+2	black hourglass	black hourglass	⧗
+2	left wiggly fence	left wiggly fence	⧘
+2	right wiggly fence	right wiggly fence	⧙
+2	left double wiggly fence	left double wiggly fence	⧚
+2	right double wiggly fence	right double wiggly fence	⧛
+2	incomplete infinity	incomplete infinity	⧜
+2	tie over infinity	tie over infinity	⧝
+2	infinity negated with vertical bar	infinity negated with vertical bar	⧞
+2	double-ended multimap	double-ended multimap	⧟
+2	square with contoured outline	square with contoured outline	⧠
+2	increases as	increases as	⧡
+2	shuffle product	shuffle product	⧢
+2	equals sign and slanted parallel	equals sign and slanted parallel	⧣
+2	equals sign and slanted parallel with tilde above	equals sign and slanted parallel with tilde above	⧤
+2	identical to and slanted parallel	identical to and slanted parallel	⧥
+2	gleich stark	gleich stark	⧦
+2	thermodynamic	thermodynamic	⧧
+2	down-pointing triangle with left half black	down-pointing triangle with left half black	⧨
+2	down-pointing triangle with right half black	down-pointing triangle with right half black	⧩
+2	black diamond with down arrow	black diamond with down arrow 箭头	⧪
+2	black lozenge	black lozenge	⧫
+2	white circle with down arrow	white circle with down arrow 箭头	⧬
+2	black circle with down arrow	black circle with down arrow 箭头	⧭
+2	error-barred white square	error-barred white square	⧮
+2	error-barred black square	error-barred black square	⧯
+2	error-barred white diamond	error-barred white diamond	⧰
+2	error-barred black diamond	error-barred black diamond	⧱
+2	error-barred white circle	error-barred white circle	⧲
+2	error-barred black circle	error-barred black circle	⧳
+2	rule-delayed	rule-delayed	⧴
+2	reverse solidus operator	reverse solidus operator	⧵
+2	solidus with overbar	solidus with overbar	⧶
+2	reverse solidus with horizontal stroke	reverse solidus with horizontal stroke	⧷
+2	big solidus	big solidus	⧸
+2	big reverse solidus	big reverse solidus	⧹
+2	double plus	double plus	⧺
+2	triple plus	triple plus	⧻
+2	left-pointing curved angle bracket	left-pointing curved angle bracket	⧼
+2	right-pointing curved angle bracket	right-pointing curved angle bracket	⧽
+2	tiny	tiny	⧾
+2	miny	miny	⧿
+3	人民币	fullwidth yen sign 人民币 日元 元	￥
+3	人民币	yen sign 人民币 日元 元	¥
+3	欧元	euro sign 欧元	€
+3	英镑	pound sign 英镑	£
+3	美分	cent sign 美分	¢
+3	韩元	won sign 韩元	₩
+3	卢比	indian rupee sign 卢比	₹
+3	卢布	ruble sign 卢布	₽
+3	比特币	bitcoin sign 比特币	₿
+3	thai currency symbol baht	thai currency symbol baht	฿
+3	dong sign	dong sign	₫
+3	peso sign	peso sign	₱
+3	turkish lira sign	turkish lira sign	₺
+3	euro-currency sign	euro-currency sign	₠
+3	colon sign	colon sign	₡
+3	cruzeiro sign	cruzeiro sign	₢
+3	french franc sign	french franc sign	₣
+3	lira sign	lira sign	₤
+3	mill sign	mill sign	₥
+3	naira sign	naira sign	₦
+3	peseta sign	peseta sign	₧
+3	rupee sign	rupee sign	₨
+3	new sheqel sign	new sheqel sign	₪
+3	kip sign	kip sign	₭
+3	tugrik sign	tugrik sign	₮
+3	drachma sign	drachma sign	₯
+3	german penny sign	german penny sign	₰
+3	guarani sign	guarani sign	₲
+3	austral sign	austral sign	₳
+3	hryvnia sign	hryvnia sign	₴
+3	cedi sign	cedi sign	₵
+3	livre tournois sign	livre tournois sign	₶
+3	spesmilo sign	spesmilo sign	₷
+3	tenge sign	tenge sign	₸
+3	nordic mark sign	nordic mark sign	₻
+3	manat sign	manat sign	₼
+3	lari sign	lari sign	₾
+3	som sign	som sign	⃀
+3	saudi riyal sign	saudi riyal sign	⃁
+4	实心圆	black circle 实心圆 圆点	●
+4	空心圆	white circle 空心圆 圆圈	○
+4	同心圆	bullseye 同心圆	◎
+4	fisheye	fisheye	◉
+4	dotted circle	dotted circle	◌
+4	circle with left half black	circle with left half black	◐
+4	circle with right half black	circle with right half black	◑
+4	circle with lower half black	circle with lower half black	◒
+4	circle with upper half black	circle with upper half black	◓
+4	菱形	black diamond 菱形	◆
+4	菱形	white diamond 菱形	◇
+4	方块	black square 方块 方形 正方形	■
+4	方块	white square 方块 方形 正方形	□
+4	三角形	black up-pointing triangle 三角形	▲
+4	三角形	white up-pointing triangle 三角形	△
+4	三角形	black down-pointing triangle 三角形	▼
+4	三角形	white down-pointing triangle 三角形	▽
+4	三角形	black right-pointing triangle 三角形	▶
+4	三角形	white right-pointing triangle 三角形	▷
+4	三角形	black left-pointing triangle 三角形	◀
+4	三角形	white left-pointing triangle 三角形	◁
+4	white square with rounded corners	white square with rounded corners	▢
+4	white square containing black small square	white square containing black small square	▣
+4	square with horizontal fill	square with horizontal fill	▤
+4	square with vertical fill	square with vertical fill	▥
+4	square with orthogonal crosshatch fill	square with orthogonal crosshatch fill	▦
+4	square with upper left to lower right fill	square with upper left to lower right fill	▧
+4	square with upper right to lower left fill	square with upper right to lower left fill	▨
+4	square with diagonal crosshatch fill	square with diagonal crosshatch fill	▩
+4	black small square	black small square	▪
+4	white small square	white small square	▫
+4	black rectangle	black rectangle	▬
+4	white rectangle	white rectangle	▭
+4	black vertical rectangle	black vertical rectangle	▮
+4	white vertical rectangle	white vertical rectangle	▯
+4	black parallelogram	black parallelogram	▰
+4	white parallelogram	white parallelogram	▱
+4	black up-pointing small triangle	black up-pointing small triangle	▴
+4	white up-pointing small triangle	white up-pointing small triangle	▵
+4	black right-pointing small triangle	black right-pointing small triangle	▸
+4	white right-pointing small triangle	white right-pointing small triangle	▹
+4	black right-pointing pointer	black right-pointing pointer	►
+4	white right-pointing pointer	white right-pointing pointer	▻
+4	black down-pointing small triangle	black down-pointing small triangle	▾
+4	white down-pointing small triangle	white down-pointing small triangle	▿
+4	black left-pointing small triangle	black left-pointing small triangle	◂
+4	white left-pointing small triangle	white left-pointing small triangle	◃
+4	black left-pointing pointer	black left-pointing pointer	◄
+4	white left-pointing pointer	white left-pointing pointer	◅
+4	white diamond containing black small diamond	white diamond containing black small diamond	◈
+4	lozenge	lozenge	◊
+4	circle with vertical fill	circle with vertical fill	◍
+4	circle with upper right quadrant black	circle with upper right quadrant black	◔
+4	circle with all but upper left quadrant black	circle with all but upper left quadrant black	◕
+4	left half black circle	left half black circle	◖
+4	right half black circle	right half black circle	◗
+4	inverse bullet	inverse bullet	◘
+4	inverse white circle	inverse white circle	◙
+4	upper half inverse white circle	upper half inverse white circle	◚
+4	lower half inverse white circle	lower half inverse white circle	◛
+4	upper left quadrant circular arc	upper left quadrant circular arc	◜
+4	upper right quadrant circular arc	upper right quadrant circular arc	◝
+4	lower right quadrant circular arc	lower right quadrant circular arc	◞
+4	lower left quadrant circular arc	lower left quadrant circular arc	◟
+4	upper half circle	upper half circle	◠
+4	lower half circle	lower half circle	◡
+4	black lower right triangle	black lower right triangle	◢
+4	black lower left triangle	black lower left triangle	◣
+4	black upper left triangle	black upper left triangle	◤
+4	black upper right triangle	black upper right triangle	◥
+4	white bullet	white bullet	◦
+4	square with left half black	square with left half black	◧
+4	square with right half black	square with right half black	◨
+4	square with upper left diagonal half black	square with upper left diagonal half black	◩
+4	square with lower right diagonal half black	square with lower right diagonal half black	◪
+4	white square with vertical bisecting line	white square with vertical bisecting line	◫
+4	white up-pointing triangle with dot	white up-pointing triangle with dot	◬
+4	up-pointing triangle with left half black	up-pointing triangle with left half black	◭
+4	up-pointing triangle with right half black	up-pointing triangle with right half black	◮
+4	large circle	large circle	◯
+4	white square with upper left quadrant	white square with upper left quadrant	◰
+4	white square with lower left quadrant	white square with lower left quadrant	◱
+4	white square with lower right quadrant	white square with lower right quadrant	◲
+4	white square with upper right quadrant	white square with upper right quadrant	◳
+4	white circle with upper left quadrant	white circle with upper left quadrant	◴
+4	white circle with lower left quadrant	white circle with lower left quadrant	◵
+4	white circle with lower right quadrant	white circle with lower right quadrant	◶
+4	white circle with upper right quadrant	white circle with upper right quadrant	◷
+4	upper left triangle	upper left triangle	◸
+4	upper right triangle	upper right triangle	◹
+4	lower left triangle	lower left triangle	◺
+4	white medium square	white medium square	◻
+4	black medium square	black medium square	◼
+4	white medium small square	white medium small square	◽
+4	black medium small square	black medium small square	◾
+4	lower right triangle	lower right triangle	◿
+5	box drawings light horizontal	box drawings light horizontal	─
+5	box drawings light vertical	box drawings light vertical	│
+5	box drawings light down and right	box drawings light down and right	┌
+5	box drawings light down and left	box drawings light down and left	┐
+5	box drawings light up and right	box drawings light up and right	└
+5	box drawings light up and left	box drawings light up and left	┘
+5	box drawings light vertical and right	box drawings light vertical and right	├
+5	box drawings light vertical and left	box drawings light vertical and left	┤
+5	box drawings light down and horizontal	box drawings light down and horizontal	┬
+5	box drawings light up and horizontal	box drawings light up and horizontal	┴
+5	box drawings light vertical and horizontal	box drawings light vertical and horizontal	┼
+5	box drawings heavy horizontal	box drawings heavy horizontal	━
+5	box drawings heavy vertical	box drawings heavy vertical	┃
+5	box drawings heavy down and right	box drawings heavy down and right	┏
+5	box drawings heavy down and left	box drawings heavy down and left	┓
+5	box drawings heavy up and right	box drawings heavy up and right	┗
+5	box drawings heavy up and left	box drawings heavy up and left	┛
+5	box drawings heavy vertical and right	box drawings heavy vertical and right	┣
+5	box drawings heavy vertical and left	box drawings heavy vertical and left	┫
+5	box drawings heavy down and horizontal	box drawings heavy down and horizontal	┳
+5	box drawings heavy up and horizontal	box drawings heavy up and horizontal	┻
+5	box drawings heavy vertical and horizontal	box drawings heavy vertical and horizontal	╋
+5	box drawings light arc down and right	box drawings light arc down and right	╭
+5	box drawings light arc down and left	box drawings light arc down and left	╮
+5	box drawings light arc up and right	box drawings light arc up and right	╰
+5	box drawings light arc up and left	box drawings light arc up and left	╯
+5	box drawings light triple dash horizontal	box drawings light triple dash horizontal	┄
+5	box drawings heavy triple dash horizontal	box drawings heavy triple dash horizontal	┅
+5	box drawings light triple dash vertical	box drawings light triple dash vertical	┆
+5	box drawings heavy triple dash vertical	box drawings heavy triple dash vertical	┇
+5	box drawings light quadruple dash horizontal	box drawings light quadruple dash horizontal	┈
+5	box drawings heavy quadruple dash horizontal	box drawings heavy quadruple dash horizontal	┉
+5	box drawings light quadruple dash vertical	box drawings light quadruple dash vertical	┊
+5	box drawings heavy quadruple dash vertical	box drawings heavy quadruple dash vertical	┋
+5	box drawings down light and right heavy	box drawings down light and right heavy	┍
+5	box drawings down heavy and right light	box drawings down heavy and right light	┎
+5	box drawings down light and left heavy	box drawings down light and left heavy	┑
+5	box drawings down heavy and left light	box drawings down heavy and left light	┒
+5	box drawings up light and right heavy	box drawings up light and right heavy	┕
+5	box drawings up heavy and right light	box drawings up heavy and right light	┖
+5	box drawings up light and left heavy	box drawings up light and left heavy	┙
+5	box drawings up heavy and left light	box drawings up heavy and left light	┚
+5	box drawings vertical light and right heavy	box drawings vertical light and right heavy	┝
+5	box drawings up heavy and right down light	box drawings up heavy and right down light	┞
+5	box drawings down heavy and right up light	box drawings down heavy and right up light	┟
+5	box drawings vertical heavy and right light	box drawings vertical heavy and right light	┠
+5	box drawings down light and right up heavy	box drawings down light and right up heavy	┡
+5	box drawings up light and right down heavy	box drawings up light and right down heavy	┢
+5	box drawings vertical light and left heavy	box drawings vertical light and left heavy	┥
+5	box drawings up heavy and left down light	box drawings up heavy and left down light	┦
+5	box drawings down heavy and left up light	box drawings down heavy and left up light	┧
+5	box drawings vertical heavy and left light	box drawings vertical heavy and left light	┨
+5	box drawings down light and left up heavy	box drawings down light and left up heavy	┩
+5	box drawings up light and left down heavy	box drawings up light and left down heavy	┪
+5	box drawings left heavy and right down light	box drawings left heavy and right down light	┭
+5	box drawings right heavy and left down light	box drawings right heavy and left down light	┮
+5	box drawings down light and horizontal heavy	box drawings down light and horizontal heavy	┯
+5	box drawings down heavy and horizontal light	box drawings down heavy and horizontal light	┰
+5	box drawings right light and left down heavy	box drawings right light and left down heavy	┱
+5	box drawings left light and right down heavy	box drawings left light and right down heavy	┲
+5	box drawings left heavy and right up light	box drawings left heavy and right up light	┵
+5	box drawings right heavy and left up light	box drawings right heavy and left up light	┶
+5	box drawings up light and horizontal heavy	box drawings up light and horizontal heavy	┷
+5	box drawings up heavy and horizontal light	box drawings up heavy and horizontal light	┸
+5	box drawings right light and left up heavy	box drawings right light and left up heavy	┹
+5	box drawings left light and right up heavy	box drawings left light and right up heavy	┺
+5	box drawings left heavy and right vertical light	box drawings left heavy and right vertical light	┽
+5	box drawings right heavy and left vertical light	box drawings right heavy and left vertical light	┾
+5	box drawings vertical light and horizontal heavy	box drawings vertical light and horizontal heavy	┿
+5	box drawings up heavy and down horizontal light	box drawings up heavy and down horizontal light	╀
+5	box drawings down heavy and up horizontal light	box drawings down heavy and up horizontal light	╁
+5	box drawings vertical heavy and horizontal light	box drawings vertical heavy and horizontal light	╂
+5	box drawings left up heavy and right down light	box drawings left up heavy and right down light	╃
+5	box drawings right up heavy and left down light	box drawings right up heavy and left down light	╄
+5	box drawings left down heavy and right up light	box drawings left down heavy and right up light	╅
+5	box drawings right down heavy and left up light	box drawings right down heavy and left up light	╆
+5	box drawings down light and up horizontal heavy	box drawings down light and up horizontal heavy	╇
+5	box drawings up light and down horizontal heavy	box drawings up light and down horizontal heavy	╈
+5	box drawings right light and left vertical heavy	box drawings right light and left vertical heavy	╉
+5	box drawings left light and right vertical heavy	box drawings left light and right vertical heavy	╊
+5	box drawings light double dash horizontal	box drawings light double dash horizontal	╌
+5	box drawings heavy double dash horizontal	box drawings heavy double dash horizontal	╍
+5	box drawings light double dash vertical	box drawings light double dash vertical	╎
+5	box drawings heavy double dash vertical	box drawings heavy double dash vertical	╏
+5	box drawings double horizontal	box drawings double horizontal	═
+5	box drawings double vertical	box drawings double vertical	║
+5	box drawings down single and right double	box drawings down single and right double	╒
+5	box drawings down double and right single	box drawings down double and right single	╓
+5	box drawings double down and right	box drawings double down and right	╔
+5	box drawings down single and left double	box drawings down single and left double	╕
+5	box drawings down double and left single	box drawings down double and left single	╖
+5	box drawings double down and left	box drawings double down and left	╗
+5	box drawings up single and right double	box drawings up single and right double	╘
+5	box drawings up double and right single	box drawings up double and right single	╙
+5	box drawings double up and right	box drawings double up and right	╚
+5	box drawings up single and left double	box drawings up single and left double	╛
+5	box drawings up double and left single	box drawings up double and left single	╜
+5	box drawings double up and left	box drawings double up and left	╝
+5	box drawings vertical single and right double	box drawings vertical single and right double	╞
+5	box drawings vertical double and right single	box drawings vertical double and right single	╟
+5	box drawings double vertical and right	box drawings double vertical and right	╠
+5	box drawings vertical single and left double	box drawings vertical single and left double	╡
+5	box drawings vertical double and left single	box drawings vertical double and left single	╢
+5	box drawings double vertical and left	box drawings double vertical and left	╣
+5	box drawings down single and horizontal double	box drawings down single and horizontal double	╤
+5	box drawings down double and horizontal single	box drawings down double and horizontal single	╥
+5	box drawings double down and horizontal	box drawings double down and horizontal	╦
+5	box drawings up single and horizontal double	box drawings up single and horizontal double	╧
+5	box drawings up double and horizontal single	box drawings up double and horizontal single	╨
+5	box drawings double up and horizontal	box drawings double up and horizontal	╩
+5	box drawings vertical single and horizontal double	box drawings vertical single and horizontal double	╪
+5	box drawings vertical double and horizontal single	box drawings vertical double and horizontal single	╫
+5	box drawings double vertical and horizontal	box drawings double vertical and horizontal	╬
+5	box drawings light diagonal upper right to lower left	box drawings light diagonal upper right to lower left	╱
+5	box drawings light diagonal upper left to lower right	box drawings light diagonal upper left to lower right	╲
+5	box drawings light diagonal cross	box drawings light diagonal cross	╳
+5	box drawings light left	box drawings light left	╴
+5	box drawings light up	box drawings light up	╵
+5	box drawings light right	box drawings light right	╶
+5	box drawings light down	box drawings light down	╷
+5	box drawings heavy left	box drawings heavy left	╸
+5	box drawings heavy up	box drawings heavy up	╹
+5	box drawings heavy right	box drawings heavy right	╺
+5	box drawings heavy down	box drawings heavy down	╻
+5	box drawings light left and heavy right	box drawings light left and heavy right	╼
+5	box drawings light up and heavy down	box drawings light up and heavy down	╽
+5	box drawings heavy left and light right	box drawings heavy left and light right	╾
+5	box drawings heavy up and light down	box drawings heavy up and light down	╿
+6	实心五角星	black star 实心五角星 星星	★
+6	空心五角星	white star 空心五角星 星星	☆
+6	四角星	black four pointed star 四角星 星星	✦
+6	四角星	white four pointed star 四角星 星星	✧
+6	stress outlined white star	stress outlined white star	✩
+6	circled white star	circled white star 带圈 圆圈 序号	✪
+6	爱心	black heart suit 爱心 心形 红心	♥
+6	爱心	white heart suit 爱心 心形 红心	♡
+6	爱心	heavy black heart 爱心 心形 红心	❤
+6	爱心	rotated heavy black heart bullet 爱心 心形 红心	❥
+6	black spade suit	black spade suit	♠
+6	black club suit	black club suit	♣
+6	black diamond suit	black diamond suit	♦
+6	对勾	check mark 对勾 正确 打勾 勾号	✓
+6	对勾	heavy check mark 对勾 正确 打勾 勾号	✔
+6	叉号	ballot x 叉号 错误 打叉	✗
+6	叉号	heavy ballot x 叉号 错误 打叉	✘
+6	已勾选	ballot box with check 已勾选 复选框 对勾	☑
+6	复选框	ballot box 复选框 方框	☐
+6	复选框	ballot box with x 复选框 方框	☒
+6	音符	eighth note 音符 音乐	♪
+6	音符	beamed eighth notes 音符 音乐	♫
+6	太阳	black sun with rays 太阳 晴天	☀
+6	云	cloud 云 多云	☁
+6	雨伞	umbrella 雨伞 下雨	☂
+6	雪人	snowman 雪人 下雪	☃
+6	月亮	last quarter moon 月亮	☾
+6	月亮	first quarter moon 月亮	☽
+6	闪电	high voltage sign 闪电	⚡
+6	电话	black telephone 电话	☎
+6	信封	envelope 信封 邮件	✉
+6	剪刀	black scissors 剪刀	✂
+6	飞机	airplane 飞机	✈
+6	女性	female sign 女性 女	♀
+6	男性	male sign 男性 男	♂
+6	comet	comet	☄
+6	lightning	lightning	☇
+6	thunderstorm	thunderstorm	☈
+6	sun	sun	☉
+6	ascending node	ascending node	☊
+6	descending node	descending node	☋
+6	conjunction	conjunction	☌
+6	opposition	opposition	☍
+6	white telephone	white telephone	☏
+6	saltire	saltire	☓
+6	umbrella with rain drops	umbrella with rain drops	☔
+6	hot beverage	hot beverage	☕
+6	white shogi piece	white shogi piece	☖
+6	black shogi piece	black shogi piece	☗
+6	shamrock	shamrock	☘
+6	reversed rotated floral heart bullet	reversed rotated floral heart bullet	☙
+6	black left pointing index	black left pointing index	☚
+6	black right pointing index	black right pointing index	☛
+6	white left pointing index	white left pointing index	☜
+6	white up pointing index	white up pointing index	☝
+6	white right pointing index	white right pointing index	☞
+6	white down pointing index	white down pointing index	☟
+6	skull and crossbones	skull and crossbones	☠
+6	caution sign	caution sign	☡
+6	radioactive sign	radioactive sign	☢
+6	biohazard sign	biohazard sign	☣
+6	caduceus	caduceus	☤
+6	ankh	ankh	☥
+6	orthodox cross	orthodox cross	☦
+6	chi rho	chi rho	☧
+6	cross of lorraine	cross of lorraine	☨
+6	cross of jerusalem	cross of jerusalem	☩
+6	star and crescent	star and crescent	☪
+6	farsi symbol	farsi symbol	☫
+6	adi shakti	adi shakti	☬
+6	hammer and sickle	hammer and sickle	☭
+6	peace symbol	peace symbol	☮
+6	yin yang	yin yang	☯
+6	trigram for heaven	trigram for heaven	☰
+6	trigram for lake	trigram for lake	☱
+6	trigram for fire	trigram for fire	☲
+6	trigram for thunder	trigram for thunder	☳
+6	trigram for wind	trigram for wind	☴
+6	trigram for water	trigram for water	☵
+6	trigram for mountain	trigram for mountain	☶
+6	trigram for earth	trigram for earth	☷
+6	wheel of dharma	wheel of dharma	☸
+6	white frowning face	white frowning face	☹
+6	white smiling face	white smiling face	☺
+6	black smiling face	black smiling face	☻
+6	white sun with rays	white sun with rays	☼
+6	mercury	mercury	☿
+6	earth	earth	♁
+6	jupiter	jupiter	♃
+6	saturn	saturn	♄
+6	uranus	uranus	♅
+6	neptune	neptune	♆
+6	pluto	pluto	♇
+6	aries	aries	♈
+6	taurus	taurus	♉
+6	gemini	gemini	♊
+6	cancer	cancer	♋
+6	leo	leo	♌
+6	virgo	virgo	♍
+6	libra	libra	♎
+6	scorpius	scorpius	♏
+6	sagittarius	sagittarius	♐
+6	capricorn	capricorn	♑
+6	aquarius	aquarius	♒
+6	pisces	pisces	♓
+6	white chess king	white chess king	♔
+6	white chess queen	white chess queen	♕
+6	white chess rook	white chess rook	♖
+6	white chess bishop	white chess bishop	♗
+6	white chess knight	white chess knight	♘
+6	white chess pawn	white chess pawn	♙
+6	black chess king	black chess king	♚
+6	black chess queen	black chess queen	♛
+6	black chess rook	black chess rook	♜
+6	black chess bishop	black chess bishop	♝
+6	black chess knight	black chess knight	♞
+6	black chess pawn	black chess pawn	♟
+6	white diamond suit	white diamond suit	♢
+6	white spade suit	white spade suit	♤
+6	white club suit	white club suit	♧
+6	hot springs	hot springs	♨
+6	quarter note	quarter note	♩
+6	beamed sixteenth notes	beamed sixteenth notes	♬
+6	music flat sign	music flat sign	♭
+6	music natural sign	music natural sign	♮
+6	music sharp sign	music sharp sign	♯
+6	west syriac cross	west syriac cross	♰
+6	east syriac cross	east syriac cross	♱
+6	universal recycling symbol	universal recycling symbol	♲
+6	recycling symbol for type-1 plastics	recycling symbol for type-1 plastics	♳
+6	recycling symbol for type-2 plastics	recycling symbol for type-2 plastics	♴
+6	recycling symbol for type-3 plastics	recycling symbol for type-3 plastics	♵
+6	recycling symbol for type-4 plastics	recycling symbol for type-4 plastics	♶
+6	recycling symbol for type-5 plastics	recycling symbol for type-5 plastics	♷
+6	recycling symbol for type-6 plastics	recycling symbol for type-6 plastics	♸
+6	recycling symbol for type-7 plastics	recycling symbol for type-7 plastics	♹
+6	recycling symbol for generic materials	recycling symbol for generic materials	♺
+6	black universal recycling symbol	black universal recycling symbol	♻
+6	recycled paper symbol	recycled paper symbol	♼
+6	partially-recycled paper symbol	partially-recycled paper symbol	♽
+6	permanent paper sign	permanent paper sign	♾
+6	wheelchair symbol	wheelchair symbol	♿
+6	die face-1	die face-1	⚀
+6	die face-2	die face-2	⚁
+6	die face-3	die face-3	⚂
+6	die face-4	die face-4	⚃
+6	die face-5	die face-5	⚄
+6	die face-6	die face-6	⚅
+6	white circle with dot right	white circle with dot right	⚆
+6	white circle with two dots	white circle with two dots	⚇
+6	black circle with white dot right	black circle with white dot right	⚈
+6	black circle with two white dots	black circle with two white dots	⚉
+6	monogram for yang	monogram for yang	⚊
+6	monogram for yin	monogram for yin	⚋
+6	digram for greater yang	digram for greater yang	⚌
+6	digram for lesser yin	digram for lesser yin	⚍
+6	digram for lesser yang	digram for lesser yang	⚎
+6	digram for greater yin	digram for greater yin	⚏
+6	white flag	white flag	⚐
+6	black flag	black flag	⚑
+6	hammer and pick	hammer and pick	⚒
+6	anchor	anchor	⚓
+6	crossed swords	crossed swords	⚔
+6	staff of aesculapius	staff of aesculapius	⚕
+6	scales	scales	⚖
+6	alembic	alembic	⚗
+6	flower	flower	⚘
+6	gear	gear	⚙
+6	staff of hermes	staff of hermes	⚚
+6	atom symbol	atom symbol	⚛
+6	fleur-de-lis	fleur-de-lis	⚜
+6	outlined white star	outlined white star	⚝
+6	three lines converging right	three lines converging right	⚞
+6	three lines converging left	three lines converging left	⚟
+6	warning sign	warning sign	⚠
+6	doubled female sign	doubled female sign	⚢
+6	doubled male sign	doubled male sign	⚣
+6	interlocked female and male sign	interlocked female and male sign	⚤
+6	male and female sign	male and female sign	⚥
+6	male with stroke sign	male with stroke sign	⚦
+6	male with stroke and male and female sign	male with stroke and male and female sign	⚧
+6	vertical male with stroke sign	vertical male with stroke sign	⚨
+6	horizontal male with stroke sign	horizontal male with stroke sign	⚩
+6	medium white circle	medium white circle	⚪
+6	medium black circle	medium black circle	⚫
+6	medium small white circle	medium small white circle	⚬
+6	marriage symbol	marriage symbol	⚭
+6	divorce symbol	divorce symbol	⚮
+6	unmarried partnership symbol	unmarried partnership symbol	⚯
+6	coffin	coffin	⚰
+6	funeral urn	funeral urn	⚱
+6	neuter	neuter	⚲
+6	ceres	ceres	⚳
+6	pallas	pallas	⚴
+6	juno	juno	⚵
+6	vesta	vesta	⚶
+6	chiron	chiron	⚷
+6	black moon lilith	black moon lilith	⚸
+6	sextile	sextile	⚹
+6	semisextile	semisextile	⚺
+6	quincunx	quincunx	⚻
+6	sesquiquadrate	sesquiquadrate	⚼
+6	soccer ball	soccer ball	⚽
+6	baseball	baseball	⚾
+6	squared key	squared key	⚿
+6	white draughts man	white draughts man	⛀
+6	white draughts king	white draughts king	⛁
+6	black draughts man	black draughts man	⛂
+6	black draughts king	black draughts king	⛃
+6	snowman without snow	snowman without snow	⛄
+6	sun behind cloud	sun behind cloud	⛅
+6	rain	rain	⛆
+6	black snowman	black snowman	⛇
+6	thunder cloud and rain	thunder cloud and rain	⛈
+6	turned white shogi piece	turned white shogi piece	⛉
+6	turned black shogi piece	turned black shogi piece	⛊
+6	white diamond in square	white diamond in square	⛋
+6	crossing lanes	crossing lanes	⛌
+6	disabled car	disabled car	⛍
+6	ophiuchus	ophiuchus	⛎
+6	pick	pick	⛏
+6	car sliding	car sliding	⛐
+6	helmet with white cross	helmet with white cross	⛑
+6	circled crossing lanes	circled crossing lanes 带圈 圆圈 序号	⛒
+6	chains	chains	⛓
+6	no entry	no entry	⛔
+6	alternate one-way left way traffic	alternate one-way left way traffic	⛕
+6	black two-way left way traffic	black two-way left way traffic	⛖
+6	white two-way left way traffic	white two-way left way traffic	⛗
+6	black left lane merge	black left lane merge	⛘
+6	white left lane merge	white left lane merge	⛙
+6	drive slow sign	drive slow sign	⛚
+6	heavy white down-pointing triangle	heavy white down-pointing triangle	⛛
+6	left closed entry	left closed entry	⛜
+6	squared saltire	squared saltire	⛝
+6	falling diagonal in white circle in black square	falling diagonal in white circle in black square	⛞
+6	black truck	black truck	⛟
+6	restricted left entry-1	restricted left entry-1	⛠
+6	restricted left entry-2	restricted left entry-2	⛡
+6	astronomical symbol for uranus	astronomical symbol for uranus	⛢
+6	heavy circle with stroke and two dots above	heavy circle with stroke and two dots above	⛣
+6	pentagram	pentagram	⛤
+6	right-handed interlaced pentagram	right-handed interlaced pentagram	⛥
+6	left-handed interlaced pentagram	left-handed interlaced pentagram	⛦
+6	inverted pentagram	inverted pentagram	⛧
+6	black cross on shield	black cross on shield	⛨
+6	shinto shrine	shinto shrine	⛩
+6	church	church	⛪
+6	castle	castle	⛫
+6	historic site	historic site	⛬
+6	gear without hub	gear without hub	⛭
+6	gear with handles	gear with handles	⛮
+6	map symbol for lighthouse	map symbol for lighthouse	⛯
+6	mountain	mountain	⛰
+6	umbrella on ground	umbrella on ground	⛱
+6	fountain	fountain	⛲
+6	flag in hole	flag in hole	⛳
+6	ferry	ferry	⛴
+6	sailboat	sailboat	⛵
+6	square four corners	square four corners	⛶
+6	skier	skier	⛷
+6	ice skate	ice skate	⛸
+6	person with ball	person with ball	⛹
+6	tent	tent	⛺
+6	japanese bank symbol	japanese bank symbol	⛻
+6	headstone graveyard symbol	headstone graveyard symbol	⛼
+6	fuel pump	fuel pump	⛽
+6	cup on black square	cup on black square	⛾
+6	white flag with horizontal middle black stripe	white flag with horizontal middle black stripe	⛿
+6	black safety scissors	black safety scissors	✀
+6	upper blade scissors	upper blade scissors	✁
+6	lower blade scissors	lower blade scissors	✃
+6	white scissors	white scissors	✄
+6	white heavy check mark	white heavy check mark	✅
+6	telephone location sign	telephone location sign	✆
+6	tape drive	tape drive	✇
+6	raised fist	raised fist	✊
+6	raised hand	raised hand	✋
+6	victory hand	victory hand	✌
+6	writing hand	writing hand	✍
+6	lower right pencil	lower right pencil	✎
+6	pencil	pencil	✏
+6	upper right pencil	upper right pencil	✐
+6	white nib	white nib	✑
+6	black nib	black nib	✒
+6	multiplication x	multiplication x	✕
+6	heavy multiplication x	heavy multiplication x	✖
+6	outlined greek cross	outlined greek cross 希腊字母	✙
+6	heavy greek cross	heavy greek cross 希腊字母	✚
+6	open centre cross	open centre cross	✛
+6	heavy open centre cross	heavy open centre cross	✜
+6	latin cross	latin cross	✝
+6	shadowed white latin cross	shadowed white latin cross	✞
+6	outlined latin cross	outlined latin cross	✟
+6	maltese cross	maltese cross	✠
+6	star of david	star of david	✡
+6	four teardrop-spoked asterisk	four teardrop-spoked asterisk	✢
+6	four balloon-spoked asterisk	four balloon-spoked asterisk	✣
+6	heavy four balloon-spoked asterisk	heavy four balloon-spoked asterisk	✤
+6	four club-spoked asterisk	four club-spoked asterisk	✥
+6	sparkles	sparkles	✨
+6	open centre black star	open centre black star	✫
+6	black centre white star	black centre white star	✬
+6	outlined black star	outlined black star	✭
+6	heavy outlined black star	heavy outlined black star	✮
+6	pinwheel star	pinwheel star	✯
+6	shadowed white star	shadowed white star	✰
+6	heavy asterisk	heavy asterisk	✱
+6	open centre asterisk	open centre asterisk	✲
+6	eight spoked asterisk	eight spoked asterisk	✳
+6	eight pointed black star	eight pointed black star	✴
+6	eight pointed pinwheel star	eight pointed pinwheel star	✵
+6	six pointed black star	six pointed black star	✶
+6	eight pointed rectilinear black star	eight pointed rectilinear black star	✷
+6	heavy eight pointed rectilinear black star	heavy eight pointed rectilinear black star	✸
+6	twelve pointed black star	twelve pointed black star	✹
+6	sixteen pointed asterisk	sixteen pointed asterisk	✺
+6	teardrop-spoked asterisk	teardrop-spoked asterisk	✻
+6	open centre teardrop-spoked asterisk	open centre teardrop-spoked asterisk	✼
+6	heavy teardrop-spoked asterisk	heavy teardrop-spoked asterisk	✽
+6	six petalled black and white florette	six petalled black and white florette	✾
+6	black florette	black florette	✿
+6	white florette	white florette	❀
+6	eight petalled outlined black florette	eight petalled outlined black florette	❁
+6	circled open centre eight pointed star	circled open centre eight pointed star 带圈 圆圈 序号	❂
+6	heavy teardrop-spoked pinwheel asterisk	heavy teardrop-spoked pinwheel asterisk	❃
+6	snowflake	snowflake	❄
+6	tight trifoliate snowflake	tight trifoliate snowflake	❅
+6	heavy chevron snowflake	heavy chevron snowflake	❆
+6	sparkle	sparkle	❇
+6	heavy sparkle	heavy sparkle	❈
+6	balloon-spoked asterisk	balloon-spoked asterisk	❉
+6	eight teardrop-spoked propeller asterisk	eight teardrop-spoked propeller asterisk	❊
+6	heavy eight teardrop-spoked propeller asterisk	heavy eight teardrop-spoked propeller asterisk	❋
+6	cross mark	cross mark	❌
+6	shadowed white circle	shadowed white circle	❍
+6	negative squared cross mark	negative squared cross mark	❎
+6	lower right drop-shadowed white square	lower right drop-shadowed white square	❏
+6	upper right drop-shadowed white square	upper right drop-shadowed white square	❐
+6	lower right shadowed white square	lower right shadowed white square	❑
+6	upper right shadowed white square	upper right shadowed white square	❒
+6	black question mark ornament	black question mark ornament	❓
+6	white question mark ornament	white question mark ornament	❔
+6	white exclamation mark ornament	white exclamation mark ornament	❕
+6	black diamond minus white x	black diamond minus white x	❖
+6	heavy exclamation mark symbol	heavy exclamation mark symbol	❗
+6	light vertical bar	light vertical bar	❘
+6	medium vertical bar	medium vertical bar	❙
+6	heavy vertical bar	heavy vertical bar	❚
+6	heavy single turned comma quotation mark ornament	heavy single turned comma quotation mark ornament	❛
+6	heavy single comma quotation mark ornament	heavy single comma quotation mark ornament	❜
+6	heavy double turned comma quotation mark ornament	heavy double turned comma quotation mark ornament	❝
+6	heavy double comma quotation mark ornament	heavy double comma quotation mark ornament	❞
+6	heavy low single comma quotation mark ornament	heavy low single comma quotation mark ornament	❟
+6	heavy low double comma quotation mark ornament	heavy low double comma quotation mark ornament	❠
+6	curved stem paragraph sign ornament	curved stem paragraph sign ornament	❡
+6	heavy exclamation mark ornament	heavy exclamation mark ornament	❢
+6	heavy heart exclamation mark ornament	heavy heart exclamation mark ornament	❣
+6	floral heart	floral heart	❦
+6	rotated floral heart bullet	rotated floral heart bullet	❧
+6	medium left parenthesis ornament	medium left parenthesis ornament	❨
+6	medium right parenthesis ornament	medium right parenthesis ornament	❩
+6	medium flattened left parenthesis ornament	medium flattened left parenthesis ornament	❪
+6	medium flattened right parenthesis ornament	medium flattened right parenthesis ornament	❫
+6	medium left-pointing angle bracket ornament	medium left-pointing angle bracket ornament	❬
+6	medium right-pointing angle bracket ornament	medium right-pointing angle bracket ornament	❭
+6	heavy left-pointing angle quotation mark ornament	heavy left-pointing angle quotation mark ornament	❮
+6	heavy right-pointing angle quotation mark ornament	heavy right-pointing angle quotation mark ornament	❯
+6	heavy left-pointing angle bracket ornament	heavy left-pointing angle bracket ornament	❰
+6	heavy right-pointing angle bracket ornament	heavy right-pointing angle bracket ornament	❱
+6	light left tortoise shell bracket ornament	light left tortoise shell bracket ornament	❲
+6	light right tortoise shell bracket ornament	light right tortoise shell bracket ornament	❳
+6	medium left curly bracket ornament	medium left curly bracket ornament	❴
+6	medium right curly bracket ornament	medium right curly bracket ornament	❵
+6	dingbat circled sans-serif digit one	dingbat circled sans-serif digit one 带圈 圆圈 序号	➀
+6	dingbat circled sans-serif digit two	dingbat circled sans-serif digit two 带圈 圆圈 序号	➁
+6	dingbat circled sans-serif digit three	dingbat circled sans-serif digit three 带圈 圆圈 序号	➂
+6	dingbat circled sans-serif digit four	dingbat circled sans-serif digit four 带圈 圆圈 序号	➃
+6	dingbat circled sans-serif digit five	dingbat circled sans-serif digit five 带圈 圆圈 序号	➄
+6	dingbat circled sans-serif digit six	dingbat circled sans-serif digit six 带圈 圆圈 序号	➅
+6	dingbat circled sans-serif digit seven	dingbat circled sans-serif digit seven 带圈 圆圈 序号	➆
+6	dingbat circled sans-serif digit eight	dingbat circled sans-serif digit eight 带圈 圆圈 序号	➇
+6	dingbat circled sans-serif digit nine	dingbat circled sans-serif digit nine 带圈 圆圈 序号	➈
+6	dingbat circled sans-serif number ten	dingbat circled sans-serif number ten 带圈 圆圈 序号	➉
+6	dingbat negative circled sans-serif digit one	dingbat negative circled sans-serif digit one 带圈 圆圈 序号	➊
+6	dingbat negative circled sans-serif digit two	dingbat negative circled sans-serif digit two 带圈 圆圈 序号	➋
+6	dingbat negative circled sans-serif digit three	dingbat negative circled sans-serif digit three 带圈 圆圈 序号	➌
+6	dingbat negative circled sans-serif digit four	dingbat negative circled sans-serif digit four 带圈 圆圈 序号	➍
+6	dingbat negative circled sans-serif digit five	dingbat negative circled sans-serif digit five 带圈 圆圈 序号	➎
+6	dingbat negative circled sans-serif digit six	dingbat negative circled sans-serif digit six 带圈 圆圈 序号	➏
+6	dingbat negative circled sans-serif digit seven	dingbat negative circled sans-serif digit seven 带圈 圆圈 序号	➐
+6	dingbat negative circled sans-serif digit eight	dingbat negative circled sans-serif digit eight 带圈 圆圈 序号	➑
+6	dingbat negative circled sans-serif digit nine	dingbat negative circled sans-serif digit nine 带圈 圆圈 序号	➒
+6	dingbat negative circled sans-serif number ten	dingbat negative circled sans-serif number ten 带圈 圆圈 序号	➓
+6	heavy wide-headed rightwards arrow	heavy wide-headed rightwards arrow 箭头	➔
+6	heavy plus sign	heavy plus sign	➕
+6	heavy minus sign	heavy minus sign	➖
+6	heavy division sign	heavy division sign	➗
+6	heavy south east arrow	heavy south east arrow 箭头	➘
+6	heavy rightwards arrow	heavy rightwards arrow 箭头	➙
+6	heavy north east arrow	heavy north east arrow 箭头	➚
+6	drafting point rightwards arrow	drafting point rightwards arrow 箭头	➛
+6	triangle-headed rightwards arrow	triangle-headed rightwards arrow 箭头	➝
+6	heavy triangle-headed rightwards arrow	heavy triangle-headed rightwards arrow 箭头	➞
+6	dashed triangle-headed rightwards arrow	dashed triangle-headed rightwards arrow 箭头	➟
+6	heavy dashed triangle-headed rightwards arrow	heavy dashed triangle-headed rightwards arrow 箭头	➠
+6	black rightwards arrow	black rightwards arrow 箭头	➡
+6	three-d top-lighted rightwards arrowhead	three-d top-lighted rightwards arrowhead 箭头	➢
+6	three-d bottom-lighted rightwards arrowhead	three-d bottom-lighted rightwards arrowhead 箭头	➣
+6	heavy black curved downwards and rightwards arrow	heavy black curved downwards and rightwards arrow 箭头	➥
+6	heavy black curved upwards and rightwards arrow	heavy black curved upwards and rightwards arrow 箭头	➦
+6	squat black rightwards arrow	squat black rightwards arrow 箭头	➧
+6	heavy concave-pointed black rightwards arrow	heavy concave-pointed black rightwards arrow 箭头	➨
+6	right-shaded white rightwards arrow	right-shaded white rightwards arrow 箭头	➩
+6	left-shaded white rightwards arrow	left-shaded white rightwards arrow 箭头	➪
+6	back-tilted shadowed white rightwards arrow	back-tilted shadowed white rightwards arrow 箭头	➫
+6	front-tilted shadowed white rightwards arrow	front-tilted shadowed white rightwards arrow 箭头	➬
+6	heavy lower right-shadowed white rightwards arrow	heavy lower right-shadowed white rightwards arrow 箭头	➭
+6	heavy upper right-shadowed white rightwards arrow	heavy upper right-shadowed white rightwards arrow 箭头	➮
+6	notched lower right-shadowed white rightwards arrow	notched lower right-shadowed white rightwards arrow 箭头	➯
+6	curly loop	curly loop	➰
+6	notched upper right-shadowed white rightwards arrow	notched upper right-shadowed white rightwards arrow 箭头	➱
+6	circled heavy white rightwards arrow	circled heavy white rightwards arrow 带圈 圆圈 序号	➲
+6	white-feathered rightwards arrow	white-feathered rightwards arrow 箭头	➳
+6	black-feathered south east arrow	black-feathered south east arrow 箭头	➴
+6	black-feathered rightwards arrow	black-feathered rightwards arrow 箭头	➵
+6	black-feathered north east arrow	black-feathered north east arrow 箭头	➶
+6	heavy black-feathered south east arrow	heavy black-feathered south east arrow 箭头	➷
+6	heavy black-feathered rightwards arrow	heavy black-feathered rightwards arrow 箭头	➸
+6	heavy black-feathered north east arrow	heavy black-feathered north east arrow 箭头	➹
+6	teardrop-barbed rightwards arrow	teardrop-barbed rightwards arrow 箭头	➺
+6	heavy teardrop-shanked rightwards arrow	heavy teardrop-shanked rightwards arrow 箭头	➻
+6	wedge-tailed rightwards arrow	wedge-tailed rightwards arrow 箭头	➼
+6	heavy wedge-tailed rightwards arrow	heavy wedge-tailed rightwards arrow 箭头	➽
+6	open-outlined rightwards arrow	open-outlined rightwards arrow 箭头	➾
+6	double curly loop	double curly loop	➿
+7	命令键	place of interest sign 命令键	⌘
+7	option key	option key	⌥
+7	up arrowhead	up arrowhead 箭头	⌃
+7	upwards white arrow	upwards white arrow 箭头	⇧
+7	退格键	erase to the left 退格键	⌫
+7	erase to the right	erase to the right	⌦
+7	回车	return symbol 回车 换行	⏎
+7	键盘	keyboard 键盘	⌨
+7	直径	diameter sign 直径	⌀
+7	watch	watch	⌚
+7	hourglass	hourglass	⌛
+7	electric arrow	electric arrow 箭头	⌁
+7	house	house	⌂
+7	down arrowhead	down arrowhead 箭头	⌄
+7	projective	projective	⌅
+7	perspective	perspective	⌆
+7	wavy line	wavy line	⌇
+7	left ceiling	left ceiling	⌈
+7	right ceiling	right ceiling	⌉
+7	left floor	left floor	⌊
+7	right floor	right floor	⌋
+7	bottom right crop	bottom right crop	⌌
+7	bottom left crop	bottom left crop	⌍
+7	top right crop	top right crop	⌎
+7	top left crop	top left crop	⌏
+7	reversed not sign	reversed not sign	⌐
+7	square lozenge	square lozenge	⌑
+7	arc	arc	⌒
+7	segment	segment	⌓
+7	sector	sector	⌔
+7	telephone recorder	telephone recorder	⌕
+7	position indicator	position indicator	⌖
+7	viewdata square	viewdata square	⌗
+7	turned not sign	turned not sign	⌙
+7	top left corner	top left corner	⌜
+7	top right corner	top right corner	⌝
+7	bottom left corner	bottom left corner	⌞
+7	bottom right corner	bottom right corner	⌟
+7	top half integral	top half integral	⌠
+7	bottom half integral	bottom half integral	⌡
+7	frown	frown	⌢
+7	smile	smile	⌣
+7	up arrowhead between two horizontal bars	up arrowhead between two horizontal bars 箭头	⌤
+7	x in a rectangle box	x in a rectangle box	⌧
+7	left-pointing angle bracket	left-pointing angle bracket	〈
+7	right-pointing angle bracket	right-pointing angle bracket	〉
+7	benzene ring	benzene ring	⌬
+7	cylindricity	cylindricity	⌭
+7	all around-profile	all around-profile	⌮
+7	symmetry	symmetry	⌯
+7	total runout	total runout	⌰
+7	dimension origin	dimension origin	⌱
+7	conical taper	conical taper	⌲
+7	slope	slope	⌳
+7	counterbore	counterbore	⌴
+7	countersink	countersink	⌵
+7	apl functional symbol i-beam	apl functional symbol i-beam	⌶
+7	apl functional symbol squish quad	apl functional symbol squish quad	⌷
+7	apl functional symbol quad equal	apl functional symbol quad equal	⌸
+7	apl functional symbol quad divide	apl functional symbol quad divide	⌹
+7	apl functional symbol quad diamond	apl functional symbol quad diamond	⌺
+7	apl functional symbol quad jot	apl functional symbol quad jot	⌻
+7	apl functional symbol quad circle	apl functional symbol quad circle	⌼
+7	apl functional symbol circle stile	apl functional symbol circle stile	⌽
+7	apl functional symbol circle jot	apl functional symbol circle jot	⌾
+7	apl functional symbol slash bar	apl functional symbol slash bar	⌿
+7	apl functional symbol backslash bar	apl functional symbol backslash bar	⍀
+7	apl functional symbol quad slash	apl functional symbol quad slash	⍁
+7	apl functional symbol quad backslash	apl functional symbol quad backslash	⍂
+7	apl functional symbol quad less-than	apl functional symbol quad less-than	⍃
+7	apl functional symbol quad greater-than	apl functional symbol quad greater-than	⍄
+7	apl functional symbol leftwards vane	apl functional symbol leftwards vane	⍅
+7	apl functional symbol rightwards vane	apl functional symbol rightwards vane	⍆
+7	apl functional symbol quad leftwards arrow	apl functional symbol quad leftwards arrow 箭头	⍇
+7	apl functional symbol quad rightwards arrow	apl functional symbol quad rightwards arrow 箭头	⍈
+7	apl functional symbol circle backslash	apl functional symbol circle backslash	⍉
+7	apl functional symbol down tack underbar	apl functional symbol down tack underbar	⍊
+7	apl functional symbol delta stile	apl functional symbol delta stile	⍋
+7	apl functional symbol quad down caret	apl functional symbol quad down caret	⍌
+7	apl functional symbol quad delta	apl functional symbol quad delta	⍍
+7	apl functional symbol down tack jot	apl functional symbol down tack jot	⍎
+7	apl functional symbol upwards vane	apl functional symbol upwards vane	⍏
+7	apl functional symbol quad upwards arrow	apl functional symbol quad upwards arrow 箭头	⍐
+7	apl functional symbol up tack overbar	apl functional symbol up tack overbar	⍑
+7	apl functional symbol del stile	apl functional symbol del stile	⍒
+7	apl functional symbol quad up caret	apl functional symbol quad up caret	⍓
+7	apl functional symbol quad del	apl functional symbol quad del	⍔
+7	apl functional symbol up tack jot	apl functional symbol up tack jot	⍕
+7	apl functional symbol downwards vane	apl functional symbol downwards vane	⍖
+7	apl functional symbol quad downwards arrow	apl functional symbol quad downwards arrow 箭头	⍗
+7	apl functional symbol quote underbar	apl functional symbol quote underbar	⍘
+7	apl functional symbol delta underbar	apl functional symbol delta underbar	⍙
+7	apl functional symbol diamond underbar	apl functional symbol diamond underbar	⍚
+7	apl functional symbol jot underbar	apl functional symbol jot underbar	⍛
+7	apl functional symbol circle underbar	apl functional symbol circle underbar	⍜
+7	apl functional symbol up shoe jot	apl functional symbol up shoe jot	⍝
+7	apl functional symbol quote quad	apl functional symbol quote quad	⍞
+7	apl functional symbol circle star	apl functional symbol circle star	⍟
+7	apl functional symbol quad colon	apl functional symbol quad colon	⍠
+7	apl functional symbol up tack diaeresis	apl functional symbol up tack diaeresis	⍡
+7	apl functional symbol del diaeresis	apl functional symbol del diaeresis	⍢
+7	apl functional symbol star diaeresis	apl functional symbol star diaeresis	⍣
+7	apl functional symbol jot diaeresis	apl functional symbol jot diaeresis	⍤
+7	apl functional symbol circle diaeresis	apl functional symbol circle diaeresis	⍥
+7	apl functional symbol down shoe stile	apl functional symbol down shoe stile	⍦
+7	apl functional symbol left shoe stile	apl functional symbol left shoe stile	⍧
+7	apl functional symbol tilde diaeresis	apl functional symbol tilde diaeresis	⍨
+7	apl functional symbol greater-than diaeresis	apl functional symbol greater-than diaeresis	⍩
+7	apl functional symbol comma bar	apl functional symbol comma bar	⍪
+7	apl functional symbol del tilde	apl functional symbol del tilde	⍫
+7	apl functional symbol zilde	apl functional symbol zilde	⍬
+7	apl functional symbol stile tilde	apl functional symbol stile tilde	⍭
+7	apl functional symbol semicolon underbar	apl functional symbol semicolon underbar	⍮
+7	apl functional symbol quad not equal	apl functional symbol quad not equal	⍯
+7	apl functional symbol quad question	apl functional symbol quad question	⍰
+7	apl functional symbol down caret tilde	apl functional symbol down caret tilde	⍱
+7	apl functional symbol up caret tilde	apl functional symbol up caret tilde	⍲
+7	apl functional symbol iota	apl functional symbol iota	⍳
+7	apl functional symbol rho	apl functional symbol rho	⍴
+7	apl functional symbol omega	apl functional symbol omega	⍵
+7	apl functional symbol alpha underbar	apl functional symbol alpha underbar	⍶
+7	apl functional symbol epsilon underbar	apl functional symbol epsilon underbar	⍷
+7	apl functional symbol iota underbar	apl functional symbol iota underbar	⍸
+7	apl functional symbol omega underbar	apl functional symbol omega underbar	⍹
+7	apl functional symbol alpha	apl functional symbol alpha	⍺
+7	not check mark	not check mark	⍻
+7	right angle with downwards zigzag arrow	right angle with downwards zigzag arrow 箭头	⍼
+7	shouldered open box	shouldered open box	⍽
+7	bell symbol	bell symbol	⍾
+7	vertical line with middle dot	vertical line with middle dot	⍿
+7	insertion symbol	insertion symbol	⎀
+7	continuous underline symbol	continuous underline symbol	⎁
+7	discontinuous underline symbol	discontinuous underline symbol	⎂
+7	emphasis symbol	emphasis symbol	⎃
+7	composition symbol	composition symbol	⎄
+7	white square with centre vertical line	white square with centre vertical line	⎅
+7	enter symbol	enter symbol	⎆
+7	alternative key symbol	alternative key symbol	⎇
+7	helm symbol	helm symbol	⎈
+7	circled horizontal bar with notch	circled horizontal bar with notch 带圈 圆圈 序号	⎉
+7	circled triangle down	circled triangle down 带圈 圆圈 序号	⎊
+7	broken circle with northwest arrow	broken circle with northwest arrow 箭头	⎋
+7	undo symbol	undo symbol	⎌
+7	monostable symbol	monostable symbol	⎍
+7	hysteresis symbol	hysteresis symbol	⎎
+7	open-circuit-output h-type symbol	open-circuit-output h-type symbol	⎏
+7	open-circuit-output l-type symbol	open-circuit-output l-type symbol	⎐
+7	passive-pull-down-output symbol	passive-pull-down-output symbol	⎑
+7	passive-pull-up-output symbol	passive-pull-up-output symbol	⎒
+7	direct current symbol form two	direct current symbol form two	⎓
+7	software-function symbol	software-function symbol	⎔
+7	apl functional symbol quad	apl functional symbol quad	⎕
+7	decimal separator key symbol	decimal separator key symbol	⎖
+7	previous page	previous page	⎗
+7	next page	next page	⎘
+7	print screen symbol	print screen symbol	⎙
+7	clear screen symbol	clear screen symbol	⎚
+7	left parenthesis upper hook	left parenthesis upper hook	⎛
+7	left parenthesis extension	left parenthesis extension	⎜
+7	left parenthesis lower hook	left parenthesis lower hook	⎝
+7	right parenthesis upper hook	right parenthesis upper hook	⎞
+7	right parenthesis extension	right parenthesis extension	⎟
+7	right parenthesis lower hook	right parenthesis lower hook	⎠
+7	left square bracket upper corner	left square bracket upper corner	⎡
+7	left square bracket extension	left square bracket extension	⎢
+7	left square bracket lower corner	left square bracket lower corner	⎣
+7	right square bracket upper corner	right square bracket upper corner	⎤
+7	right square bracket extension	right square bracket extension	⎥
+7	right square bracket lower corner	right square bracket lower corner	⎦
+7	left curly bracket upper hook	left curly bracket upper hook	⎧
+7	left curly bracket middle piece	left curly bracket middle piece	⎨
+7	left curly bracket lower hook	left curly bracket lower hook	⎩
+7	curly bracket extension	curly bracket extension	⎪
+7	right curly bracket upper hook	right curly bracket upper hook	⎫
+7	right curly bracket middle piece	right curly bracket middle piece	⎬
+7	right curly bracket lower hook	right curly bracket lower hook	⎭
+7	integral extension	integral extension	⎮
+7	horizontal line extension	horizontal line extension	⎯
+7	upper left or lower right curly bracket section	upper left or lower right curly bracket section	⎰
+7	upper right or lower left curly bracket section	upper right or lower left curly bracket section	⎱
+7	summation top	summation top	⎲
+7	summation bottom	summation bottom	⎳
+7	top square bracket	top square bracket	⎴
+7	bottom square bracket	bottom square bracket	⎵
+7	bottom square bracket over top square bracket	bottom square bracket over top square bracket	⎶
+7	radical symbol bottom	radical symbol bottom	⎷
+7	left vertical box line	left vertical box line	⎸
+7	right vertical box line	right vertical box line	⎹
+7	horizontal scan line-1	horizontal scan line-1	⎺
+7	horizontal scan line-3	horizontal scan line-3	⎻
+7	horizontal scan line-7	horizontal scan line-7	⎼
+7	horizontal scan line-9	horizontal scan line-9	⎽
+7	dentistry symbol light vertical and top right	dentistry symbol light vertical and top right	⎾
+7	dentistry symbol light vertical and bottom right	dentistry symbol light vertical and bottom right	⎿
+7	dentistry symbol light vertical with circle	dentistry symbol light vertical with circle	⏀
+7	dentistry symbol light down and horizontal with circle	dentistry symbol light down and horizontal with circle	⏁
+7	dentistry symbol light up and horizontal with circle	dentistry symbol light up and horizontal with circle	⏂
+7	dentistry symbol light vertical with triangle	dentistry symbol light vertical with triangle	⏃
+7	dentistry symbol light down and horizontal with triangle	dentistry symbol light down and horizontal with triangle	⏄
+7	dentistry symbol light up and horizontal with triangle	dentistry symbol light up and horizontal with triangle	⏅
+7	dentistry symbol light vertical and wave	dentistry symbol light vertical and wave	⏆
+7	dentistry symbol light down and horizontal with wave	dentistry symbol light down and horizontal with wave	⏇
+7	dentistry symbol light up and horizontal with wave	dentistry symbol light up and horizontal with wave	⏈
+7	dentistry symbol light down and horizontal	dentistry symbol light down and horizontal	⏉
+7	dentistry symbol light up and horizontal	dentistry symbol light up and horizontal	⏊
+7	dentistry symbol light vertical and top left	dentistry symbol light vertical and top left	⏋
+7	dentistry symbol light vertical and bottom left	dentistry symbol light vertical and bottom left	⏌
+7	square foot	square foot	⏍
+7	eject symbol	eject symbol	⏏
+7	vertical line extension	vertical line extension	⏐
+7	metrical breve	metrical breve	⏑
+7	metrical long over short	metrical long over short	⏒
+7	metrical short over long	metrical short over long	⏓
+7	metrical long over two shorts	metrical long over two shorts	⏔
+7	metrical two shorts over long	metrical two shorts over long	⏕
+7	metrical two shorts joined	metrical two shorts joined	⏖
+7	metrical triseme	metrical triseme	⏗
+7	metrical tetraseme	metrical tetraseme	⏘
+7	metrical pentaseme	metrical pentaseme	⏙
+7	earth ground	earth ground	⏚
+7	fuse	fuse	⏛
+7	top parenthesis	top parenthesis	⏜
+7	bottom parenthesis	bottom parenthesis	⏝
+7	top curly bracket	top curly bracket	⏞
+7	bottom curly bracket	bottom curly bracket	⏟
+7	top tortoise shell bracket	top tortoise shell bracket	⏠
+7	bottom tortoise shell bracket	bottom tortoise shell bracket	⏡
+7	white trapezium	white trapezium	⏢
+7	benzene ring with circle	benzene ring with circle	⏣
+7	straightness	straightness	⏤
+7	flatness	flatness	⏥
+7	ac current	ac current	⏦
+7	electrical intersection	electrical intersection	⏧
+7	decimal exponent symbol	decimal exponent symbol	⏨
+7	black right-pointing double triangle	black right-pointing double triangle	⏩
+7	black left-pointing double triangle	black left-pointing double triangle	⏪
+7	black up-pointing double triangle	black up-pointing double triangle	⏫
+7	black down-pointing double triangle	black down-pointing double triangle	⏬
+7	black right-pointing double triangle with vertical bar	black right-pointing double triangle with vertical bar	⏭
+7	black left-pointing double triangle with vertical bar	black left-pointing double triangle with vertical bar	⏮
+7	black right-pointing triangle with double vertical bar	black right-pointing triangle with double vertical bar	⏯
+7	alarm clock	alarm clock	⏰
+7	stopwatch	stopwatch	⏱
+7	timer clock	timer clock	⏲
+7	hourglass with flowing sand	hourglass with flowing sand	⏳
+7	black medium left-pointing triangle	black medium left-pointing triangle	⏴
+7	black medium right-pointing triangle	black medium right-pointing triangle	⏵
+7	black medium up-pointing triangle	black medium up-pointing triangle	⏶
+7	black medium down-pointing triangle	black medium down-pointing triangle	⏷
+7	double vertical bar	double vertical bar	⏸
+7	black square for stop	black square for stop	⏹
+7	black circle for record	black circle for record	⏺
+7	power symbol	power symbol	⏻
+7	power on-off symbol	power on-off symbol	⏼
+7	power on symbol	power on symbol	⏽
+7	power sleep symbol	power sleep symbol	⏾
+7	observer eye symbol	observer eye symbol	⏿
+8	版权	copyright sign 版权	©
+8	注册商标	registered sign 注册商标	®
+8	商标	trade mark sign 商标	™
+8	摄氏度	degree celsius 摄氏度 温度	℃
+8	华氏度	degree fahrenheit 华氏度 温度	℉
+8	编号	numero sign 编号	№
+8	telephone sign	telephone sign	℡
+8	care of	care of	℅
+8	欧姆	ohm sign 欧姆 电阻 希腊字母	Ω
+8	阿尔法	greek small letter alpha 阿尔法 希腊字母 希腊字母	α
+8	贝塔	greek small letter beta 贝塔 希腊字母 希腊字母	β
+8	伽马	greek small letter gamma 伽马 希腊字母 希腊字母	γ
+8	greek small letter delta	greek small letter delta 希腊字母	δ
+8	greek small letter epsilon	greek small letter epsilon 希腊字母	ε
+8	greek small letter zeta	greek small letter zeta 希腊字母	ζ
+8	greek small letter eta	greek small letter eta 希腊字母	η
+8	西塔	greek small letter theta 西塔 希腊字母 希腊字母	θ
+8	greek small letter iota	greek small letter iota 希腊字母	ι
+8	greek small letter kappa	greek small letter kappa 希腊字母	κ
+8	greek small letter lamda	greek small letter lamda 希腊字母	λ
+8	微	greek small letter mu 微 米 希腊字母 希腊字母	μ
+8	greek small letter nu	greek small letter nu 希腊字母	ν
+8	greek small letter xi	greek small letter xi 希腊字母	ξ
+8	greek small letter omicron	greek small letter omicron 希腊字母	ο
+8	greek small letter rho	greek small letter rho 希腊字母	ρ
+8	greek small letter sigma	greek small letter sigma 希腊字母	σ
+8	greek small letter tau	greek small letter tau 希腊字母	τ
+8	greek small letter upsilon	greek small letter upsilon 希腊字母	υ
+8	greek small letter phi	greek small letter phi 希腊字母	φ
+8	greek small letter chi	greek small letter chi 希腊字母	χ
+8	greek small letter psi	greek small letter psi 希腊字母	ψ
+8	greek small letter omega	greek small letter omega 希腊字母	ω
+8	greek capital letter alpha	greek capital letter alpha 希腊字母	Α
+8	greek capital letter beta	greek capital letter beta 希腊字母	Β
+8	greek capital letter gamma	greek capital letter gamma 希腊字母	Γ
+8	增量	greek capital letter delta 增量 德尔塔 希腊字母	Δ
+8	greek capital letter epsilon	greek capital letter epsilon 希腊字母	Ε
+8	greek capital letter zeta	greek capital letter zeta 希腊字母	Ζ
+8	greek capital letter eta	greek capital letter eta 希腊字母	Η
+8	greek capital letter theta	greek capital letter theta 希腊字母	Θ
+8	greek capital letter iota	greek capital letter iota 希腊字母	Ι
+8	greek capital letter kappa	greek capital letter kappa 希腊字母	Κ
+8	greek capital letter lamda	greek capital letter lamda 希腊字母	Λ
+8	greek capital letter mu	greek capital letter mu 希腊字母	Μ
+8	greek capital letter nu	greek capital letter nu 希腊字母	Ν
+8	greek capital letter xi	greek capital letter xi 希腊字母	Ξ
+8	greek capital letter omicron	greek capital letter omicron 希腊字母	Ο
+8	greek capital letter pi	greek capital letter pi 希腊字母	Π
+8	greek capital letter rho	greek capital letter rho 希腊字母	Ρ
+8	greek capital letter sigma	greek capital letter sigma 希腊字母	Σ
+8	greek capital letter tau	greek capital letter tau 希腊字母	Τ
+8	greek capital letter upsilon	greek capital letter upsilon 希腊字母	Υ
+8	greek capital letter phi	greek capital letter phi 希腊字母	Φ
+8	greek capital letter chi	greek capital letter chi 希腊字母	Χ
+8	greek capital letter psi	greek capital letter psi 希腊字母	Ψ
+8	欧姆	greek capital letter omega 欧姆 电阻 希腊字母 希腊字母	Ω
+8	account of	account of	℀
+8	addressed to the subject	addressed to the subject	℁
+8	double-struck capital c	double-struck capital c	ℂ
+8	centre line symbol	centre line symbol	℄
+8	cada una	cada una	℆
+8	euler constant	euler constant	ℇ
+8	scruple	scruple	℈
+8	script small g	script small g	ℊ
+8	script capital h	script capital h	ℋ
+8	black-letter capital h	black-letter capital h	ℌ
+8	double-struck capital h	double-struck capital h	ℍ
+8	planck constant	planck constant	ℎ
+8	planck constant over two pi	planck constant over two pi	ℏ
+8	script capital i	script capital i	ℐ
+8	black-letter capital i	black-letter capital i	ℑ
+8	script capital l	script capital l	ℒ
+8	script small l	script small l	ℓ
+8	l b bar symbol	l b bar symbol	℔
+8	double-struck capital n	double-struck capital n	ℕ
+8	sound recording copyright	sound recording copyright	℗
+8	script capital p	script capital p	℘
+8	double-struck capital p	double-struck capital p	ℙ
+8	double-struck capital q	double-struck capital q	ℚ
+8	script capital r	script capital r	ℛ
+8	black-letter capital r	black-letter capital r	ℜ
+8	double-struck capital r	double-struck capital r	ℝ
+8	prescription take	prescription take	℞
+8	response	response	℟
+8	service mark	service mark	℠
+8	versicle	versicle	℣
+8	double-struck capital z	double-struck capital z	ℤ
+8	ounce sign	ounce sign	℥
+8	inverted ohm sign	inverted ohm sign	℧
+8	black-letter capital z	black-letter capital z	ℨ
+8	turned greek small letter iota	turned greek small letter iota 希腊字母	℩
+8	kelvin sign	kelvin sign	K
+8	angstrom sign	angstrom sign	Å
+8	script capital b	script capital b	ℬ
+8	black-letter capital c	black-letter capital c	ℭ
+8	estimated symbol	estimated symbol	℮
+8	script small e	script small e	ℯ
+8	script capital e	script capital e	ℰ
+8	script capital f	script capital f	ℱ
+8	turned capital f	turned capital f	Ⅎ
+8	script capital m	script capital m	ℳ
+8	script small o	script small o	ℴ
+8	alef symbol	alef symbol	ℵ
+8	bet symbol	bet symbol	ℶ
+8	gimel symbol	gimel symbol	ℷ
+8	dalet symbol	dalet symbol	ℸ
+8	information source	information source	ℹ
+8	rotated capital q	rotated capital q	℺
+8	facsimile sign	facsimile sign	℻
+8	double-struck small pi	double-struck small pi	ℼ
+8	double-struck small gamma	double-struck small gamma	ℽ
+8	double-struck capital gamma	double-struck capital gamma	ℾ
+8	double-struck capital pi	double-struck capital pi	ℿ
+8	double-struck n-ary summation	double-struck n-ary summation	⅀
+8	turned sans-serif capital g	turned sans-serif capital g	⅁
+8	turned sans-serif capital l	turned sans-serif capital l	⅂
+8	reversed sans-serif capital l	reversed sans-serif capital l	⅃
+8	turned sans-serif capital y	turned sans-serif capital y	⅄
+8	double-struck italic capital d	double-struck italic capital d	ⅅ
+8	double-struck italic small d	double-struck italic small d	ⅆ
+8	double-struck italic small e	double-struck italic small e	ⅇ
+8	double-struck italic small i	double-struck italic small i	ⅈ
+8	double-struck italic small j	double-struck italic small j	ⅉ
+8	property line	property line	⅊
+8	turned ampersand	turned ampersand	⅋
+8	per sign	per sign	⅌
+8	aktieselskab	aktieselskab	⅍
+8	turned small f	turned small f	ⅎ
+8	symbol for samaritan source	symbol for samaritan source	⅏
+9	circled digit one	circled digit one 带圈 圆圈 序号	①
+9	circled digit two	circled digit two 带圈 圆圈 序号	②
+9	circled digit three	circled digit three 带圈 圆圈 序号	③
+9	circled digit four	circled digit four 带圈 圆圈 序号	④
+9	circled digit five	circled digit five 带圈 圆圈 序号	⑤
+9	circled digit six	circled digit six 带圈 圆圈 序号	⑥
+9	circled digit seven	circled digit seven 带圈 圆圈 序号	⑦
+9	circled digit eight	circled digit eight 带圈 圆圈 序号	⑧
+9	circled digit nine	circled digit nine 带圈 圆圈 序号	⑨
+9	circled number ten	circled number ten 带圈 圆圈 序号	⑩
+9	circled number eleven	circled number eleven 带圈 圆圈 序号	⑪
+9	circled number twelve	circled number twelve 带圈 圆圈 序号	⑫
+9	circled number thirteen	circled number thirteen 带圈 圆圈 序号	⑬
+9	circled number fourteen	circled number fourteen 带圈 圆圈 序号	⑭
+9	circled number fifteen	circled number fifteen 带圈 圆圈 序号	⑮
+9	circled number sixteen	circled number sixteen 带圈 圆圈 序号	⑯
+9	circled number seventeen	circled number seventeen 带圈 圆圈 序号	⑰
+9	circled number eighteen	circled number eighteen 带圈 圆圈 序号	⑱
+9	circled number nineteen	circled number nineteen 带圈 圆圈 序号	⑲
+9	circled number twenty	circled number twenty 带圈 圆圈 序号	⑳
+9	circled digit zero	circled digit zero 带圈 圆圈 序号	⓪
+9	dingbat negative circled digit one	dingbat negative circled digit one 带圈 圆圈 序号	❶
+9	dingbat negative circled digit two	dingbat negative circled digit two 带圈 圆圈 序号	❷
+9	dingbat negative circled digit three	dingbat negative circled digit three 带圈 圆圈 序号	❸
+9	dingbat negative circled digit four	dingbat negative circled digit four 带圈 圆圈 序号	❹
+9	dingbat negative circled digit five	dingbat negative circled digit five 带圈 圆圈 序号	❺
+9	dingbat negative circled digit six	dingbat negative circled digit six 带圈 圆圈 序号	❻
+9	dingbat negative circled digit seven	dingbat negative circled digit seven 带圈 圆圈 序号	❼
+9	dingbat negative circled digit eight	dingbat negative circled digit eight 带圈 圆圈 序号	❽
+9	dingbat negative circled digit nine	dingbat negative circled digit nine 带圈 圆圈 序号	❾
+9	dingbat negative circled number ten	dingbat negative circled number ten 带圈 圆圈 序号	❿
+9	roman numeral one	roman numeral one 罗马数字	Ⅰ
+9	roman numeral two	roman numeral two 罗马数字	Ⅱ
+9	roman numeral three	roman numeral three 罗马数字	Ⅲ
+9	roman numeral four	roman numeral four 罗马数字	Ⅳ
+9	roman numeral five	roman numeral five 罗马数字	Ⅴ
+9	roman numeral six	roman numeral six 罗马数字	Ⅵ
+9	roman numeral seven	roman numeral seven 罗马数字	Ⅶ
+9	roman numeral eight	roman numeral eight 罗马数字	Ⅷ
+9	roman numeral nine	roman numeral nine 罗马数字	Ⅸ
+9	roman numeral ten	roman numeral ten 罗马数字	Ⅹ
+9	roman numeral eleven	roman numeral eleven 罗马数字	Ⅺ
+9	roman numeral twelve	roman numeral twelve 罗马数字	Ⅻ
+9	small roman numeral one	small roman numeral one 罗马数字	ⅰ
+9	small roman numeral two	small roman numeral two 罗马数字	ⅱ
+9	small roman numeral three	small roman numeral three 罗马数字	ⅲ
+9	small roman numeral four	small roman numeral four 罗马数字	ⅳ
+9	small roman numeral five	small roman numeral five 罗马数字	ⅴ
+9	small roman numeral six	small roman numeral six 罗马数字	ⅵ
+9	small roman numeral seven	small roman numeral seven 罗马数字	ⅶ
+9	small roman numeral eight	small roman numeral eight 罗马数字	ⅷ
+9	small roman numeral nine	small roman numeral nine 罗马数字	ⅸ
+9	small roman numeral ten	small roman numeral ten 罗马数字	ⅹ
+9	small roman numeral eleven	small roman numeral eleven 罗马数字	ⅺ
+9	small roman numeral twelve	small roman numeral twelve 罗马数字	ⅻ
+9	parenthesized digit one	parenthesized digit one	⑴
+9	parenthesized digit two	parenthesized digit two	⑵
+9	parenthesized digit three	parenthesized digit three	⑶
+9	parenthesized digit four	parenthesized digit four	⑷
+9	parenthesized digit five	parenthesized digit five	⑸
+9	parenthesized digit six	parenthesized digit six	⑹
+9	parenthesized digit seven	parenthesized digit seven	⑺
+9	parenthesized digit eight	parenthesized digit eight	⑻
+9	parenthesized digit nine	parenthesized digit nine	⑼
+9	parenthesized number ten	parenthesized number ten	⑽
+9	parenthesized number eleven	parenthesized number eleven	⑾
+9	parenthesized number twelve	parenthesized number twelve	⑿
+9	parenthesized number thirteen	parenthesized number thirteen	⒀
+9	parenthesized number fourteen	parenthesized number fourteen	⒁
+9	parenthesized number fifteen	parenthesized number fifteen	⒂
+9	parenthesized number sixteen	parenthesized number sixteen	⒃
+9	parenthesized number seventeen	parenthesized number seventeen	⒄
+9	parenthesized number eighteen	parenthesized number eighteen	⒅
+9	parenthesized number nineteen	parenthesized number nineteen	⒆
+9	parenthesized number twenty	parenthesized number twenty	⒇
+9	digit one full stop	digit one full stop	⒈
+9	digit two full stop	digit two full stop	⒉
+9	digit three full stop	digit three full stop	⒊
+9	digit four full stop	digit four full stop	⒋
+9	digit five full stop	digit five full stop	⒌
+9	digit six full stop	digit six full stop	⒍
+9	digit seven full stop	digit seven full stop	⒎
+9	digit eight full stop	digit eight full stop	⒏
+9	digit nine full stop	digit nine full stop	⒐
+9	number ten full stop	number ten full stop	⒑
+9	number eleven full stop	number eleven full stop	⒒
+9	number twelve full stop	number twelve full stop	⒓
+9	number thirteen full stop	number thirteen full stop	⒔
+9	number fourteen full stop	number fourteen full stop	⒕
+9	number fifteen full stop	number fifteen full stop	⒖
+9	number sixteen full stop	number sixteen full stop	⒗
+9	number seventeen full stop	number seventeen full stop	⒘
+9	number eighteen full stop	number eighteen full stop	⒙
+9	number nineteen full stop	number nineteen full stop	⒚
+9	number twenty full stop	number twenty full stop	⒛
+9	parenthesized latin small letter a	parenthesized latin small letter a	⒜
+9	parenthesized latin small letter b	parenthesized latin small letter b	⒝
+9	parenthesized latin small letter c	parenthesized latin small letter c	⒞
+9	parenthesized latin small letter d	parenthesized latin small letter d	⒟
+9	parenthesized latin small letter e	parenthesized latin small letter e	⒠
+9	parenthesized latin small letter f	parenthesized latin small letter f	⒡
+9	parenthesized latin small letter g	parenthesized latin small letter g	⒢
+9	parenthesized latin small letter h	parenthesized latin small letter h	⒣
+9	parenthesized latin small letter i	parenthesized latin small letter i	⒤
+9	parenthesized latin small letter j	parenthesized latin small letter j	⒥
+9	parenthesized latin small letter k	parenthesized latin small letter k	⒦
+9	parenthesized latin small letter l	parenthesized latin small letter l	⒧
+9	parenthesized latin small letter m	parenthesized latin small letter m	⒨
+9	parenthesized latin small letter n	parenthesized latin small letter n	⒩
+9	parenthesized latin small letter o	parenthesized latin small letter o	⒪
+9	parenthesized latin small letter p	parenthesized latin small letter p	⒫
+9	parenthesized latin small letter q	parenthesized latin small letter q	⒬
+9	parenthesized latin small letter r	parenthesized latin small letter r	⒭
+9	parenthesized latin small letter s	parenthesized latin small letter s	⒮
+9	parenthesized latin small letter t	parenthesized latin small letter t	⒯
+9	parenthesized latin small letter u	parenthesized latin small letter u	⒰
+9	parenthesized latin small letter v	parenthesized latin small letter v	⒱
+9	parenthesized latin small letter w	parenthesized latin small letter w	⒲
+9	parenthesized latin small letter x	parenthesized latin small letter x	⒳
+9	parenthesized latin small letter y	parenthesized latin small letter y	⒴
+9	parenthesized latin small letter z	parenthesized latin small letter z	⒵
+9	circled latin capital letter a	circled latin capital letter a 带圈 圆圈 序号	Ⓐ
+9	circled latin capital letter b	circled latin capital letter b 带圈 圆圈 序号	Ⓑ
+9	circled latin capital letter c	circled latin capital letter c 带圈 圆圈 序号	Ⓒ
+9	circled latin capital letter d	circled latin capital letter d 带圈 圆圈 序号	Ⓓ
+9	circled latin capital letter e	circled latin capital letter e 带圈 圆圈 序号	Ⓔ
+9	circled latin capital letter f	circled latin capital letter f 带圈 圆圈 序号	Ⓕ
+9	circled latin capital letter g	circled latin capital letter g 带圈 圆圈 序号	Ⓖ
+9	circled latin capital letter h	circled latin capital letter h 带圈 圆圈 序号	Ⓗ
+9	circled latin capital letter i	circled latin capital letter i 带圈 圆圈 序号	Ⓘ
+9	circled latin capital letter j	circled latin capital letter j 带圈 圆圈 序号	Ⓙ
+9	circled latin capital letter k	circled latin capital letter k 带圈 圆圈 序号	Ⓚ
+9	circled latin capital letter l	circled latin capital letter l 带圈 圆圈 序号	Ⓛ
+9	circled latin capital letter m	circled latin capital letter m 带圈 圆圈 序号	Ⓜ
+9	circled latin capital letter n	circled latin capital letter n 带圈 圆圈 序号	Ⓝ
+9	circled latin capital letter o	circled latin capital letter o 带圈 圆圈 序号	Ⓞ
+9	circled latin capital letter p	circled latin capital letter p 带圈 圆圈 序号	Ⓟ
+9	circled latin capital letter q	circled latin capital letter q 带圈 圆圈 序号	Ⓠ
+9	circled latin capital letter r	circled latin capital letter r 带圈 圆圈 序号	Ⓡ
+9	circled latin capital letter s	circled latin capital letter s 带圈 圆圈 序号	Ⓢ
+9	circled latin capital letter t	circled latin capital letter t 带圈 圆圈 序号	Ⓣ
+9	circled latin capital letter u	circled latin capital letter u 带圈 圆圈 序号	Ⓤ
+9	circled latin capital letter v	circled latin capital letter v 带圈 圆圈 序号	Ⓥ
+9	circled latin capital letter w	circled latin capital letter w 带圈 圆圈 序号	Ⓦ
+9	circled latin capital letter x	circled latin capital letter x 带圈 圆圈 序号	Ⓧ
+9	circled latin capital letter y	circled latin capital letter y 带圈 圆圈 序号	Ⓨ
+9	circled latin capital letter z	circled latin capital letter z 带圈 圆圈 序号	Ⓩ
+9	circled latin small letter a	circled latin small letter a 带圈 圆圈 序号	ⓐ
+9	circled latin small letter b	circled latin small letter b 带圈 圆圈 序号	ⓑ
+9	circled latin small letter c	circled latin small letter c 带圈 圆圈 序号	ⓒ
+9	circled latin small letter d	circled latin small letter d 带圈 圆圈 序号	ⓓ
+9	circled latin small letter e	circled latin small letter e 带圈 圆圈 序号	ⓔ
+9	circled latin small letter f	circled latin small letter f 带圈 圆圈 序号	ⓕ
+9	circled latin small letter g	circled latin small letter g 带圈 圆圈 序号	ⓖ
+9	circled latin small letter h	circled latin small letter h 带圈 圆圈 序号	ⓗ
+9	circled latin small letter i	circled latin small letter i 带圈 圆圈 序号	ⓘ
+9	circled latin small letter j	circled latin small letter j 带圈 圆圈 序号	ⓙ
+9	circled latin small letter k	circled latin small letter k 带圈 圆圈 序号	ⓚ
+9	circled latin small letter l	circled latin small letter l 带圈 圆圈 序号	ⓛ
+9	circled latin small letter m	circled latin small letter m 带圈 圆圈 序号	ⓜ
+9	circled latin small letter n	circled latin small letter n 带圈 圆圈 序号	ⓝ
+9	circled latin small letter o	circled latin small letter o 带圈 圆圈 序号	ⓞ
+9	circled latin small letter p	circled latin small letter p 带圈 圆圈 序号	ⓟ
+9	circled latin small letter q	circled latin small letter q 带圈 圆圈 序号	ⓠ
+9	circled latin small letter r	circled latin small letter r 带圈 圆圈 序号	ⓡ
+9	circled latin small letter s	circled latin small letter s 带圈 圆圈 序号	ⓢ
+9	circled latin small letter t	circled latin small letter t 带圈 圆圈 序号	ⓣ
+9	circled latin small letter u	circled latin small letter u 带圈 圆圈 序号	ⓤ
+9	circled latin small letter v	circled latin small letter v 带圈 圆圈 序号	ⓥ
+9	circled latin small letter w	circled latin small letter w 带圈 圆圈 序号	ⓦ
+9	circled latin small letter x	circled latin small letter x 带圈 圆圈 序号	ⓧ
+9	circled latin small letter y	circled latin small letter y 带圈 圆圈 序号	ⓨ
+9	circled latin small letter z	circled latin small letter z 带圈 圆圈 序号	ⓩ
+9	negative circled number eleven	negative circled number eleven 带圈 圆圈 序号	⓫
+9	negative circled number twelve	negative circled number twelve 带圈 圆圈 序号	⓬
+9	negative circled number thirteen	negative circled number thirteen 带圈 圆圈 序号	⓭
+9	negative circled number fourteen	negative circled number fourteen 带圈 圆圈 序号	⓮
+9	negative circled number fifteen	negative circled number fifteen 带圈 圆圈 序号	⓯
+9	negative circled number sixteen	negative circled number sixteen 带圈 圆圈 序号	⓰
+9	negative circled number seventeen	negative circled number seventeen 带圈 圆圈 序号	⓱
+9	negative circled number eighteen	negative circled number eighteen 带圈 圆圈 序号	⓲
+9	negative circled number nineteen	negative circled number nineteen 带圈 圆圈 序号	⓳
+9	negative circled number twenty	negative circled number twenty 带圈 圆圈 序号	⓴
+9	double circled digit one	double circled digit one 带圈 圆圈 序号	⓵
+9	double circled digit two	double circled digit two 带圈 圆圈 序号	⓶
+9	double circled digit three	double circled digit three 带圈 圆圈 序号	⓷
+9	double circled digit four	double circled digit four 带圈 圆圈 序号	⓸
+9	double circled digit five	double circled digit five 带圈 圆圈 序号	⓹
+9	double circled digit six	double circled digit six 带圈 圆圈 序号	⓺
+9	double circled digit seven	double circled digit seven 带圈 圆圈 序号	⓻
+9	double circled digit eight	double circled digit eight 带圈 圆圈 序号	⓼
+9	double circled digit nine	double circled digit nine 带圈 圆圈 序号	⓽
+9	double circled number ten	double circled number ten 带圈 圆圈 序号	⓾
+9	negative circled digit zero	negative circled digit zero 带圈 圆圈 序号	⓿

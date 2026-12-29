@@ -1,0 +1,6 @@
+/* Compatibility entry. The live page loads base.css and individual theme stylesheets directly. */
+@import './styles/base.css';
+@import './themes/light/theme.css';
+@import './themes/forest/theme.css';
+@import './themes/steampunk/theme.css';
+@import './themes/tide/theme.css';

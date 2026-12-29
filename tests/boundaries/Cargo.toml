@@ -1,0 +1,18 @@
+[package]
+name = "space-boundaries"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+# Standalone, test-only. Keep versions in sync with the root lockfile.
+[workspace]
+
+[dependencies]
+syn = { version = "=2.0.119", features = ["full", "visit"] }
+quote = "=1.0.47"
+proc-macro2 = "=1.0.107"
+
+[[test]]
+name = "boundaries"
+path = "check.rs"

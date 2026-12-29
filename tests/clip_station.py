@@ -1,0 +1,958 @@
+"""Exercise Windows clipboard I/O exclusively in a fresh noninteractive station.
+
+No system input, copied user settings, network access or ordinary desktop handles.
+The two deployed-mode binaries communicate over the authenticated local pipe.
+"""
+from contextlib import closing
+import os
+import json
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import struct
+import sys
+import time
+import uuid
+import zlib
+
+from pairs_station import _launch, _api, _check, begin, ARTIFACTS, editions, worker
+from daily_station import prepare
+from SpaceData.packed import Section, migrate
+from desktop import edit_font, Child, c, w, u, find, visible, text, get_pid, get_rect, get_child, send, post
+
+
+def wait(test, label, seconds=8):
+    limit = time.monotonic() + seconds
+    while time.monotonic() < limit:
+        ok = test()
+        if ok:
+            return ok
+        time.sleep(.04)
+    raise AssertionError(label)
+
+
+def png(width, height, scanlines):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    return (b"\x89PNG\r\n\x1a\n" +
+            chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b""))
+
+
+def snapshot(hwnd, work, seq, name, module="Clip"):
+    # Only SpaceTome may paint its own child controls on the invisible station.
+    time.sleep(.12)
+    assert send(hwnd, 0x8000+620, seq, 0)
+    assert module in ("Clip","Host")
+    bmp = (work / "frames" / f"{seq:02}-{module}.bmp").read_bytes()
+    offset, = struct.unpack_from("<I",bmp,10)
+    width,height = struct.unpack_from("<ii",bmp,18)
+    size = abs(height) * width
+    raw = bmp[offset:offset+size*4]
+    assert len(raw)==size*4
+    rgb = bytearray(size*3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = raw[2::4], raw[1::4], raw[0::4]
+    assert len(set(rgb))>20
+    lines = [b'\0' + rgb[i:i+width*3] for i in range(0, len(rgb), width*3)]
+    if height>0:
+        lines.reverse()
+    dest = ARTIFACTS / 'screens'
+    dest.mkdir(exist_ok=True)
+    (dest/name).write_bytes(png(width,abs(height),b''.join(lines)))
+    # Reuse the bounded capture slot after preserving this frame as a PNG.
+    (work / "frames" / f"{seq:02}-{module}.bmp").unlink()
+
+
+class Source:
+    def __init__(self):
+        k = c.WinDLL("kernel32", use_last_error=True)
+        h = w.HANDLE
+        self.create = _api(u, 'CreateWindowExW', h, w.DWORD, w.LPCWSTR, w.LPCWSTR,
+                           w.DWORD, c.c_int, c.c_int, c.c_int, c.c_int, h, h, h, h)
+        self.h = _check(self.create(0, "STATIC", "Fixture", 0, 0, 0, 200, 120, 0, 0, 0, 0))
+        self.open = _api(u, 'OpenClipboard', w.BOOL, h)
+        self.close = _api(u, 'CloseClipboard', w.BOOL)
+        self.empty = _api(u, 'EmptyClipboard', w.BOOL)
+        self.get = _api(u, 'GetClipboardData', h, w.UINT)
+        self.set = _api(u, 'SetClipboardData', h, w.UINT, h)
+        self.register = _api(u, 'RegisterClipboardFormatW', w.UINT, w.LPCWSTR)
+        self.seq = _api(u, 'GetClipboardSequenceNumber', w.DWORD)
+        self.owner = _api(u, 'GetClipboardOwner', h)
+        self.alloc = _api(k, 'GlobalAlloc', h, w.UINT, c.c_size_t)
+        self.lock = _api(k, 'GlobalLock', h, h)
+        self.size = _api(k, 'GlobalSize', c.c_size_t, h)
+        self.unlock = _api(k, 'GlobalUnlock', w.BOOL, h)
+
+    def fmt(self, name):
+        return name if isinstance(name, int) else _check(self.register(name))
+
+    def publish(self, formats):
+        wait(lambda: self.open(self.h), "open private clipboard")
+        try:
+            _check(self.empty())
+            for key, data in formats.items():
+                block = _check(self.alloc(66, len(data)))
+                c.memmove(_check(self.lock(block)), data, len(data))
+                self.unlock(block)
+                _check(self.set(self.fmt(key), block))
+        finally:
+            _check(self.close())
+        return self.seq()
+
+    def read(self, fmt):
+        wait(lambda: self.open(self.h), 'read clipboard')
+        try:
+            h = _check(self.get(self.fmt(fmt)))
+            b = c.string_at(_check(self.lock(h)), self.size(h))
+            self.unlock(h)
+            return b
+        finally:
+            _check(self.close())
+
+
+def clip_runner(binary):
+    # worker(clip=True) always uses cargo test --release. With -Symbols only
+    # the installed programs move to stripped/, never the Rust test harness.
+    runner = Path(binary).resolve(strict=True)
+    if (editions.TARGET / 'release' not in runner.parents or not runner.is_file()
+            or not re.fullmatch(r'SpaceTome-[0-9a-f]+\.exe', runner.name)):
+        raise RuntimeError('Unexpected test binary')
+    editions.require_native(runner)
+    return runner
+
+
+def exercise():
+    work = begin('clip')
+    assert (work / 'prepared').read_text() == 'daily-private'
+    runner = clip_runner(sys.argv[2])
+    test = "clip::native::tests::private_clipboard"
+    check = subprocess.run([runner,'--ignored','--nocapture','--exact',test,'--test-threads=1'],
+                           cwd=work,timeout=20,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    print(check.stdout.decode('utf8','replace'), flush=True)
+    check.check_returncode()
+    assert b'1 passed' in check.stdout
+    _api(u, "SetThreadDpiAwarenessContext", w.HANDLE, w.HANDLE)(-4)
+    profile = work / "Profile"
+    db = profile / "Data/SpaceData/SpaceData.Clipboard.db"
+    config = Section(profile,"SpaceClip.json")
+    panel_style = profile / "Config/SpaceKeys/panel.json"
+    panel_style.parent.mkdir(parents=True,exist_ok=True)
+    # Change the shared font and launcher zoom. The clip body and list must
+    # use the shared face but their own sizes, including inside action menus.
+    panel_style.write_text(json.dumps(dict(font="Segoe UI",digits="Arial",zoom=142,zoom_base=130)),encoding="utf8")
+    # The picker is independent of monitoring. All content, including the
+    # saved SpaceNotes file, belongs to this fresh window station.
+    library = profile / 'Data/SpaceNotes/Snippets.json'
+    recent = Section(profile,'SpaceClipRecent.json')
+    rows = [
+        {"text": "雾散了，湖边的灯塔渐渐露出轮廓。\r\n船刚靠岸。", "tags": ["写作", "片段"], "star": True},
+        {"text": "小满过后，山野变成了深深浅浅的绿。", "tags": ["写作"], "star": False},
+        {"text": "稍后联系，祝一切顺利。", "tags": ["常用回复"], "star": False},
+        {"text": "雨夜的车站", "tags": [], "star": False},
+    ]
+    saved = json.dumps(dict(rows=rows,tags=["写作","常用回复","片段"],tag_ids=[91,27,63],
+                            paper=None,text_px=27),ensure_ascii=False).encode("utf8")
+    library.parent.mkdir(parents=True,exist_ok=True)
+    library.write_bytes(saved)
+    migrate(profile,[work/'Modules/SpaceData/SpaceData.exe','--daily'])
+    print('PASS offline profile conversion, value-by-value check and repeat refusal')
+    board = Source()
+    utf16 = lambda s: (s+'\0').encode('utf-16-le')
+    seed = board.publish({13: utf16('before opt in')})
+    (work/'frames').mkdir()
+    os.environ["SPACE_TEST_THEME_FRAMES"]="1"
+    os.environ['SPACE_TEST_MONITOR'] = 'synthetic'
+    main = Child(work / "SpaceTome.exe")
+    host = None
+
+    def window(name):
+        h = find(name, None)
+        if h:
+            pid = w.DWORD()
+            get_pid(h, c.byref(pid))
+            assert pid.value == main.pid
+        return h
+
+    def query(sql):
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:
+            return conn.execute(sql).fetchall()
+
+    def count():
+        return query("select count(*) from items where recent>0")[0][0]
+
+    def latest():
+        return query("select kind,title,width,height from items order by recent desc limit 1")[0]
+
+    try:
+        host = wait(lambda: window("SpaceTome.Host"), "host")
+        wait(lambda: (profile/"Runtime/activity.json").exists(), 'SpaceData')
+        assert not config.exists()
+        tag_index=Section(profile,'SpaceClipTags.json')
+        wait(tag_index.exists,"first-run label index available before the clipboard opens")
+        assert library.read_bytes()==saved and not config.exists()
+        print("PASS one-time collection import before first open without recording")
+        # Enter via a real search result. Reopening below covers the host menu command.
+        panel = wait(lambda: window("SpaceTome.Launcher"), 'launcher')
+        query_field = wait(lambda: get_child(panel, 700), 'launcher query')
+        _check(post(panel, 0x312, 1, 0x200004))
+        wait(lambda: visible(query_field), 'show launcher')
+        term = c.create_unicode_buffer("剪藏")
+        _check(send(query_field, 0x0c, 0, c.addressof(term)))
+        wait(lambda:text(query_field) == term.value, 'search for clip')
+        time.sleep(.25)
+        _check(post(query_field, 0x100, 13, 0))
+        _check(post(query_field, 0x101, 13, 0xc0000001))
+        view = wait(lambda: window("SpaceTome.Clip"), "clip")
+        wait(lambda: visible(view), 'window')
+        assert not visible(panel)
+        print("PASS main panel search and launch")
+        wait(db.exists, 'clipboard database')
+        time.sleep(.4)
+        assert count() == 0 and board.seq() == seed
+        r = w.RECT()
+        _check(get_rect(view, c.byref(r)))
+        dpi = _api(u, 'GetDpiForWindow', w.UINT, w.HWND)(view)
+        s = max(.55, min(dpi/96, r.right/878, r.bottom/574))
+        width, height = round(r.right/s), round(r.bottom/s)
+        a = 176 if width < 1010 else 198
+        print('Private window', r.right, r.bottom, s, width, height)
+        def click(x, y, *, queued=False):
+            point = round(x*s) + (round(y*s)<<16)
+            if queued:
+                # Deliver both events in queue order, outside nested HWND callbacks.
+                _check(post(view, 0x201, 1, point))
+                _check(post(view, 0x202, 0, point))
+                return
+            send(view, 0x201, 1, point)
+            send(view, 0x202, 0, point)
+            time.sleep(.12)
+
+        def field(control, value):
+            buf = c.create_unicode_buffer(value)
+            _check(send(get_child(view,control), 12, 0, c.addressof(buf)))
+
+        def snap(name):
+            snapshot(view, work, 1, name)
+
+        body = get_child(view, BODY_ID)
+        left = a+158
+
+        # Private HWND probe. Nothing is published on a normal desktop.
+        modes = ("closed", "loading", "load error", "busy or stale", "empty",
+                 "category", "search", "recent", "variants")
+
+        def picker():
+            tab, mode = divmod(send(view, 0x8000+621, 0, 0), 10)
+            return ("none", "emoji", "symbols")[tab], modes[mode]
+
+        def ready(tab, mode):
+            observed = []
+            def matches():
+                state = picker()
+                if not observed or state != observed[-1]:
+                    observed.append(state)
+                if state == (tab, "load error"):
+                    raise AssertionError(("picker load failed", observed))
+                return visible(view) and state == (tab, mode)
+            try:
+                wait(matches, "picker ready")
+            except AssertionError as exc:
+                raise AssertionError(("expected picker", tab, mode, "observed", observed)) from exc
+
+        def tool(i, *, recent_tab=False):
+            if i == 2:
+                click(71,139)
+                return
+            click(71, (234,276)[i], queued=True)
+            # Select recent immediately, including before the background reply.
+            if recent_tab:
+                click(a+64,102,queued=True)
+            ready(("emoji", "symbols")[i], "recent" if recent_tab else "category")
+
+        def search(value):
+            field(501,value)
+            time.sleep(.24)
+
+        def glyph_search(tab, term):
+            field(501, term)
+            ready(tab, "search")
+
+        def copy_tool(value):
+            old = board.seq()
+            click(width-175,height-76,queued=True)
+            try:
+                wait(lambda: board.seq()!=old, 'copy from tools')
+            except AssertionError as exc:
+                raise AssertionError(('copy not observed',picker(),bool(visible(view)),
+                                      'sequence',old,board.seq())) from exc
+            got = board.read(13).decode("utf-16-le").split("\0")[0]
+            assert got == value, (got,value)
+
+        def key(vk,ctrl=False,target=None,shift=False):
+            attach=_api(u,"AttachThreadInput",w.BOOL,w.DWORD,w.DWORD,w.BOOL)
+            thread=get_pid(view,None)
+            tid=c.WinDLL("kernel32").GetCurrentThreadId()
+            if ctrl:
+                _check(attach(tid,thread,True))
+            try:
+                if ctrl:
+                    keys=(c.c_ubyte*256)()
+                    keys[17]=keys[162]=128
+                    if shift: keys[16]=keys[160]=128
+                    _check(u.SetKeyboardState(keys))
+                _check(post(target or view,0x100,vk,0))
+                _check(post(target or view,0x101,vk,0xc0000001))
+                time.sleep(.14)
+            finally:
+                if ctrl:
+                    _check(u.SetKeyboardState((c.c_ubyte*256)()))
+                    _check(attach(tid,thread,False))
+
+        def size(h,px):
+            actual = edit_font(h)[:2]
+            assert actual == ("Segoe UI",int(px*s+.5)), (actual,px,s)
+        def right(x,y):
+            send(view,0x205,0,round(x*s)+(round(y*s)<<16))
+            time.sleep(.15)
+        def plain():
+            assert not visible(get_child(view,503)) and not visible(get_child(view,501))
+            popup=_api(u,"GetLastActivePopup",w.HWND,w.HWND)
+            assert (popup(view) or view)==view
+        def prefs():
+            return json.loads(config.read_text('utf8'))
+        size(get_child(view,501),16)
+        size(body,19)
+        snap('clip-popup.png')
+        tool(0)
+        snap('clip-emoji.png')
+        tool(1)
+        snap('clip-symbols.png')
+        assert board.seq()==seed and not recent.exists() and not config.exists()
+        glyph_search("symbols", "书名号")
+        copy_tool("《")
+        wait(recent.exists,"recent file")
+        glyph_search("symbols", "u+2192")
+        copy_tool("→")
+        tool(0)
+        glyph_search("emoji", "👍")
+        # Right-click expands variants without issuing any input.
+        send(view,0x205,0,round((left+22)*s)+(round(156*s)<<16))
+        ready('emoji','variants')
+        snap('clip-tones.png')
+        key(0x27)
+        copy_tool("👍🏻")
+        key(0x1b)
+        glyph_search("emoji", "👩🏽‍💻")
+        copy_tool("👩🏽‍💻")
+        glyph_search("emoji", "笑哭")
+        copy_tool("😂")
+        tool(1, recent_tab=True)
+        copy_tool("→")
+        tool(0, recent_tab=True)
+        copy_tool("😂")
+        print("PASS ready recent arrow and emoji, exact Unicode clipboard values")
+        state = json.loads(recent.read_bytes())
+        assert state == {"emoji":["😂","👩🏽‍💻","👍🏻"],"symbols":["→","《"]}, state
+        tool(2)
+        wait(lambda: text(body)==rows[0]['text'].replace('\r\n','\n'),'saved phrase preview')
+        snap('clip-phrases.png')
+        copy_tool(rows[0]['text'])
+        click(71,390)
+        wait(lambda: text(body)==rows[3]['text'],'untagged phrase')
+        click(71,353)
+        wait(lambda: text(body)==rows[0]['text'].replace('\r\n','\n'),'starred phrase')
+        click(71,424)
+        search('小满 写作')
+        wait(lambda:text(body)==rows[1]['text'],'label and phrase selection')
+        copy_tool(rows[1]['text'])
+        assert library.read_bytes()==saved and json.loads(recent.read_bytes())==state
+        assert not config.exists() and count()==0
+        print('PASS opt-out picker, Chinese and U+ search, Unicode variants, recent separation, imported phrases')
+        click(68,110)
+        seed = board.seq()
+        click(width-92,37)
+        plain()
+        click(a+140,121)
+        plain()
+        click(width-94,124)
+        click(73,36)
+        wait(config.exists, 'enable')
+        assert json.loads(config.read_text('utf8'))['recording']
+        assert board.seq() == seed and count() == 0
+        print("PASS explicit opt in; no previous data imported")
+        url = 'https://example.org/chapters/12?view=story'
+        html = b'Version:1.0\r\n<html><b>test</b></html>\0'
+        rich = utf16("第三章 · 港口来信")
+        rtf = b'{\\rtf1\\ansi story}\0'
+        board.publish({13: rich, 'Rich Text Format': rtf, 'HTML Format':html})
+        wait(lambda: count()==1,'rich copy')
+        assert latest()[0]==1
+        board.publish({13: utf16(url), 'HTML Format':html, 'UniformResourceLocatorW':utf16(url)})
+        wait(lambda: count()==2, 'address')
+        assert latest()[:2]==(2,url)
+        body = get_child(view,BODY_ID)
+        wait(lambda: text(body)==url,'link preview')
+        tab_step=max(42,min(54,(max(306,min(460,(width-a)*40//100))-94)//5))
+        click(a+10+3.5*tab_step,104)
+        wait(lambda: text(body)==url,'filtered link')
+        search("chapters")
+        assert text(body)==url
+        window_style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
+        assert not window_style(body,-16)&0x200000, "short link needs no vertical scroll bar"
+        click(a+102,37)
+        focused_search=get_child(view,501)
+        wait(lambda:visible(focused_search),'search edit')
+        key(0xbc,ctrl=True,target=focused_search)
+        plain()
+        snap('clip-general.png')
+        for _ in range(4): click(width-111,277)
+        for _ in range(3): click(width-111,337)
+        assert prefs()['ui_size']==20 and prefs()['reading_size']==22
+        size(get_child(view,501),20)
+        size(body,22)
+        click(74,190)
+        card=min(257,(height-172)//2)
+        click(width-117,106+card-30)
+        app_field=get_child(view,503)
+        wait(lambda:visible(app_field),'in-place app editor')
+        size(app_field,20)
+        initial=prefs()
+        field(503,'isolated.exe')
+        snap('clip-scope.png')
+        key(27,target=app_field)
+        assert prefs()==initial and not visible(app_field)
+        click(width-119,106+card-29)
+        wait(lambda:visible(app_field),"edit number apps again")
+        field(503,'sample.exe, demo')
+        key(13,target=app_field)
+        wait(lambda:not visible(app_field),'inline app list saved')
+        assert prefs()['number_apps']=='sample.exe, demo'
+        click(width-97,106+26)
+        assert prefs()['only']
+        click(width-240,106+26)
+        assert not prefs()['only']
+        click(74,36)
+        wait(lambda:visible(body) and text(body)==url,'return to filtered link')
+        assert text(get_child(view,501))=='chapters'
+        send(body,0xb1,4,14)
+        selected=send(body,0xb0,0,0)
+        right(a+158,174)
+        snap('clip-large.png')
+        key(27)
+        assert visible(view) and visible(body) and text(body)==url
+        assert text(get_child(view,501))=='chapters' and send(body,0xb0,0,0)==selected
+        click(width-45,109)
+        snap('clip-more.png')
+        click(width-92,37)
+        assert visible(body) and text(body)==url, "outside click must only close the action list"
+        search('')
+        click(width-92,37)
+        click(width-61,277)
+        click(width-61,337)
+        assert prefs()['ui_size']==16 and prefs()['reading_size']==19
+        key(27)
+        size(body,19)
+        assert visible(body) and text(body)==url
+        print('PASS global typeface, independent list/body sizes, inline app editor, restore and return to filtered item')
+        search("no-such-link-clipboard")
+        wait(lambda:not visible(body),'empty link filter')
+        split=a+min(460,max(306,(width-a)*40//100))
+        click((split+width)//2,height//2+92)
+        wait(lambda:visible(body) and text(body)==url and not text(get_child(view,501)), 'reset empty filters')
+        print('PASS menu preserves native text and selection, one-click dismissal, reset empty filters')
+        click(a+41,104)
+        time.sleep(.3)
+        for i, label in enumerate(["手边的札记", "春来江水绿如蓝", "归帆 · 湖畔", "山色有无中", "清晨的石板街上，只有面包店的灯亮着。"]):
+            board.publish({13:utf16(label)})
+            wait(lambda:count()==3+i,'text')
+        image = png(480,300,b''.join(b'\0'+bytes((163-y//3,215-y//4,203-y//5))*480 for y in range(300)))
+        board.publish({"HTML Format":html, "PNG":image, 13:utf16("test image")})
+        wait(lambda: count()==8, 'multi format browser image')
+        assert latest()[::2]==(3,480) and latest()[-1]==300
+        click(width-114,110)
+        wait(lambda:query("select count(*) from items where starred=1 and recent>0")[0][0]==1,'favorite')
+        click(a-34,317)
+        field(503,"写作素材")
+        key(13,target=get_child(view,503))
+        wait(lambda:query('select name from tags')==[('写作素材',)],'group')
+        snap('clip.png')
+        previous=board.seq()
+        right(a+176,174)
+        snap("clip-context.png")
+        key(0x24)
+        for _ in range(5): key(0x28)
+        key(0x27)
+        snap("clip-positions.png")
+        key(0x25)
+        key(0x23)
+        key(0x1b)
+        assert count()==8 and board.seq()==previous and visible(view)
+        key(0x5d)
+        key(0x24)
+        key(0x28)
+        key(13)
+        wait(lambda:board.seq()!=previous,'copy from in-window keyboard menu')
+        assert board.read("PNG").startswith(b'\x89PNG')
+        print('PASS image actions, keyboard selection, cancel, same-window copy')
+        print('PASS history, plain/rich/link/image types, favorite, group and native preview')
+        path = work / "本地图片.png"
+        path.write_bytes(png(12,7,(b'\0'+b'\x22\x88\x99'*12)*7))
+        drop = (struct.pack('<5I',20,0,0,0,1) + utf16(str(path)) +
+                utf16(str(work/'prepared')) + b'\0\0')
+        seq = board.publish({15:drop, 'Preferred DropEffect':struct.pack('<I',1), 13:utf16('this text is a fallback')})
+        wait(lambda:count()==10 and latest()[0]==3,'file list plus independent image')
+        assert latest()==(3,path.name,12,7)
+        assert seq==board.seq() and board.owner()==board.h and board.read(15).startswith(drop)
+        path.unlink()
+        board.publish({15:drop, 'Preferred DropEffect':struct.pack('<I',2)})
+        time.sleep(.45)
+        assert count()==10 and board.read(15).startswith(drop)
+        # Enter the real Shell picker and cancel it. Never confirm a folder
+        # on a real machine. File creation is tested separately on synthetic
+        # paths by clip::transfer::tests.
+        previous=board.seq()
+        popup=_api(u,'GetLastActivePopup',w.HWND,w.HWND)
+        def folder_picker():
+            h=popup(view)
+            if not h or h==view or not visible(h):
+                return None
+            pid=w.DWORD()
+            get_pid(h,c.byref(pid))
+            assert pid.value==main.pid
+            return h
+        b=a+min(460,max(306,(width-a)*40//100))
+        point=round((b+106)*s)+(round((height-83)*s)<<16)
+        _check(post(view,0x201,1,point))
+        _check(post(view,0x202,0,point))
+        dialog=wait(folder_picker,'image export directory picker')
+        _check(post(dialog,0x10,0,0))
+        wait(lambda:not visible(dialog),'dismiss picker')
+        time.sleep(.3)
+        assert visible(view) and board.seq()==previous
+        print('PASS image export opens native folder picker, cancel preserves file clipboard and popup')
+        # Explicitly copy the archived image after removal of the source file.
+        old = board.seq()
+        click(width-188,height-84)
+        wait(lambda:board.seq()!=old,'copy archived image')
+        assert board.read('PNG').startswith(b'\x89PNG') and board.read(8)[:4]==struct.pack('<I',40)
+        time.sleep(.48)
+        assert count()==10
+        # Native list stays searchable, even if one original has since gone.
+        click(a+10+4.5*tab_step,104)
+        path_text=str(path)+'\r\n'+str(work/'prepared')
+        wait(lambda:visible(body) and text(body).replace('\r\n','\n')==path_text.replace('\r\n','\n'),'file paths')
+        snap('clip-files.png')
+        assert query("select count(*),sum(length(bytes)) from formats where name='@file-paths-v1'")==[(1,len(utf16(path_text)))]
+        old=board.seq()
+        click(width-188,height-84)
+        wait(lambda:board.seq()!=old,'replay original file list')
+        assert board.read(15).startswith(drop) and board.read(13).startswith(utf16(path_text))
+        click(a+110,172)
+        key(0x2e)
+        key(13)
+        wait(lambda:count()==9,'delete just path list')
+        assert (work/'prepared').is_file() and not path.exists()
+        click(a+31,104)
+        print('PASS mixed files unchanged, same owner and sequence, independent image replay, no self-record')
+        field(501, '港口来信')
+        wait(lambda:text(body)=='第三章 · 港口来信','FTS Chinese search')
+        old = board.seq()
+        click(width-186,height-86)
+        wait(lambda:board.seq()!=old,'copy rich')
+        assert board.read(13).startswith(rich)
+        assert board.read('HTML Format').startswith(html)
+        assert board.read('Rich Text Format').startswith(rtf)
+        tool(1)
+        glyph_search("symbols", "小于等于")
+        copy_tool("≤")
+        time.sleep(.35)
+        assert count()==9
+        click(68,110)
+        wait(lambda:text(body)=='第三章 · 港口来信','restore history after symbol search')
+        assert text(get_child(view,501))=='港口来信'
+        field(501,'')
+        time.sleep(.35)
+        board.publish({13:utf16("private"), 'CanIncludeInClipboardHistory':b'\0'*4})
+        time.sleep(.55)
+        assert count()==9
+        # A sorted range and a non-adjacent set survive list repaints.
+        search('山色')
+        wait(lambda:text(body)=='山色有无中','search history after restoring full query')
+        search('')
+        time.sleep(.3)
+        def mark(row,modifier=0):
+            p=round((a+120)*s)+(round((170+row*78)*s)<<16)
+            send(view,0x201,1|modifier,p)
+            send(view,0x202,modifier,p)
+            time.sleep(.13)
+        mark(2)
+        mark(4,8)
+        snap("clip-batch.png")
+        right(a+121,170+2*78)
+        snap("clip-multiple.png")
+        key(27)
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old,'Ctrl+C merges a non-contiguous selection')
+        assert board.read(13).startswith(utf16("清晨的石板街上，只有面包店的灯亮着。\r\n归帆 · 湖畔"))
+        mark(2)
+        mark(4,4)
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old,'Shift range')
+        assert board.read(13).startswith(utf16("清晨的石板街上，只有面包店的灯亮着。\r\n山色有无中\r\n归帆 · 湖畔"))
+        key(0x2e)
+        snap('clip-confirm.png')
+        assert not visible(get_child(view,501))
+        key(0x1b)
+        assert count()==9
+        key(0x2e)
+        # The clipboard can change during the in-pane delete confirmation.
+        board.publish({13:utf16("确认期间的新复制")})
+        wait(lambda:count()==10,'capture during confirmation')
+        time.sleep(.2)
+        key(13)
+        wait(lambda:count()==7,'only selected rows removed')
+        assert latest()[1]=='确认期间的新复制'
+        assert query('select count(*) from items where recent>0 and title in ("山色有无中","归帆 · 湖畔")')==[(0,)]
+        search('确认期间')
+        wait(lambda:text(body)=='确认期间的新复制','only filtered result')
+        mark(0)
+        key(65,ctrl=True)
+        key(0x2e)
+        key(13)
+        wait(lambda:count()==6,'only selected filter cleared')
+        search('')
+        assert query("select count(*) from favorite_meta")==[(5,)]
+        print('PASS Ctrl selection, Shift range, ordered single clipboard update, cancel and atomic delete')
+        style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
+        assert style(view,-20)&0x80 and not style(view,-20)&0x40000
+        key(68,ctrl=True)
+        wait(lambda:style(view,-20)&0x40000,'shared pin shortcut')
+        snap("clip-pinned.png")
+        assert not style(view,-20)&8
+        # Move focus only to another program in this noninteractive station.
+        show=_api(u,'ShowWindow',w.BOOL,w.HWND,c.c_int)
+        activate=_api(u,'SetForegroundWindow',w.BOOL,w.HWND)
+        show(board.h,5)
+        activate(board.h)
+        send(view,6,0,board.h)
+        time.sleep(.2)
+        assert visible(view)
+        activate(view)
+        key(68,ctrl=True)
+        assert style(view,-20)&0x80
+        activate(board.h)
+        send(view,6,0,board.h)
+        wait(lambda:not visible(view),'auto-dismiss on blur')
+        show(board.h,0)
+        _check(post(host,0x8001,423,0))
+        wait(lambda:visible(view),'return to history')
+        print('PASS temporary window, shared Ctrl+D, normal window, unpin, outside dismissal')
+        original_size=(r.right,r.bottom)
+        _check(get_rect(view,c.byref(r)))
+        assert (r.right,r.bottom)==original_size,'pin must not shift the client area'
+        s=max(.55,min(dpi/96,r.right/878,r.bottom/574))
+        width,height=round(r.right/s),round(r.bottom/s)
+        a=176 if width<1010 else 198
+        click(width-92,37)
+        click(76,288)
+        line=min(max((height-318)//6,42),58)
+        def bind(row):
+            click(a+135,218+(row+.5)*line)
+            plain()
+        bind(1)
+        original=prefs()
+        snap('clip-capture.png')
+        # Registered system keys are delivered as WM_HOTKEY to the launcher.
+        _check(post(panel,0x312,1,0x200004))
+        time.sleep(.25)
+        assert not visible(panel) and visible(view) and prefs()==original
+        snap('clip-registered.png')
+        key(68,ctrl=True)
+        assert prefs()==original and style(view,-20)&0x80
+        snap('clip-reserved.png')
+        key(27)
+        for row,vk in [(1,ord('J')),(2,ord('K'))]:
+            bind(row)
+            key(vk,ctrl=True)
+        snap('clip-keys.png')
+        wait(lambda:json.loads(config.read_text('utf8')).get('panels',[{}])[0].get('vk')==74,'emoji binding')
+        state=json.loads(config.read_text('utf8'))
+        assert state['panels']==[{'mods':1,'vk':74},{'mods':1,'vk':75}]
+        assert len(state['keys'])==9
+        bind(2)
+        key(ord('J'),ctrl=True)
+        assert prefs()==state
+        snap('clip-conflict.png')
+        key(27)
+        assert prefs()==state
+        bind(2)
+        key(ord('J'),ctrl=True)
+        key(13)
+        assert prefs()['panels']==state['panels'][::-1]
+        bind(1)
+        key(ord('J'),ctrl=True)
+        key(13)
+        assert prefs()==state
+        bind(1)
+        key(0x2e)
+        assert prefs()['panels'][0]=={'mods':0,'vk':0}
+        bind(1)
+        key(ord('J'),ctrl=True)
+        assert prefs()==state
+        prefix=254+3*line
+        click(a+123,prefix+line/2)
+        click(a+214,prefix+1.5*line)
+        plain()
+        snap('clip-prefix.png')
+        assert prefs()==state
+        key(13)
+        assert prefs()['keys'][1]=={'mods':5,'vk':49}
+        click(width-55,prefix+line/2)
+        assert prefs()==state
+        click(76,335)
+        snap('clip-slots.png')
+        click(width-82,116)
+        key(27)
+        assert prefs()==state
+        print('PASS grouped direct bindings, reserved shortcut, confirmed swap, clear, preview, single reset, legacy keys')
+        click(76,144)
+        click(a+145,121)
+        wait(lambda:not json.loads(config.read_text('utf8'))['recording'],'pause')
+        board.publish({13:utf16('after pause')})
+        time.sleep(.5)
+        assert count()==6
+        _check(post(view,0x10,0,0))
+        wait(lambda:not visible(view),'hide')
+        _check(post(host,0x8001,423,0))
+        wait(lambda:visible(view),'reopen')
+        key(ord('J'),ctrl=True)
+        ready("emoji","category")
+        glyph_search("emoji", "U+1F600")
+        copy_tool("😀")
+        key(ord('K'),ctrl=True)
+        ready("symbols","category")
+        glyph_search("symbols", "小于等于")
+        copy_tool("≤")
+        assert count()==6
+        print("PASS dedicated panel bindings switch inside clip after pause")
+        # The launcher can also jump directly to each tool while paused.
+        for label,glyph in [("表情","😀"),("符号","，")]:
+            _check(post(view,0x10,0,0))
+            wait(lambda:not visible(view),'hide before search')
+            _check(post(panel,0x312,1,0x200004))
+            wait(lambda:visible(query_field),'show launcher again')
+            term=c.create_unicode_buffer(label)
+            _check(send(query_field,0x0c,0,c.addressof(term)))
+            time.sleep(.28)
+            key_down=post(query_field,0x100,13,0)
+            _check(key_down)
+            _check(post(query_field,0x101,13,0xc0000001))
+            wait(lambda:visible(view) and not visible(panel),'direct launch '+label)
+            ready("emoji" if label == "表情" else "symbols", "category")
+            copy_tool(glyph)
+        # Clear only one tab. Cancellation must be a no-op.
+        click(a+60,103,queued=True)
+        ready("symbols","recent")
+        before_clear=recent.read_bytes()
+        click(width-69,104)
+        key(0x1b)
+        assert recent.read_bytes()==before_clear
+        click(width-69,104)
+        click(width-70,height-77)
+        wait(lambda:not json.loads(recent.read_bytes())['symbols'],'clear only symbol history')
+        assert json.loads(recent.read_bytes())['emoji']==json.loads(before_clear)['emoji']
+        # An old, changed file cannot overwrite the authoritative library.
+        library.write_bytes(b'broken synthetic legacy file')
+        tool(2)
+        search('雾散')
+        wait(lambda:text(body)==rows[0]['text'].replace('\r\n','\n'),'import is independent of old file')
+        library.write_bytes(saved)
+        search('')
+        click(75,height-35)
+        editor=get_child(view,503)
+        wait(lambda:visible(editor),'integrated editor')
+        phrase="  要保留的空格。\r\n行二 😀  "
+        field(503,phrase)
+        size(editor,19)
+        click(a+110,height-160)
+        snap("clip-editor.png")
+        key(83,ctrl=True,target=editor)
+        wait(lambda:not visible(editor) and text(body)==phrase.replace('\r\n','\n'),'new multi-line favorite')
+        assert count()==6
+        assert query('select count(*) from favorite_links where label=91')==[(3,)]
+        key(0x71)
+        wait(lambda:visible(editor),'edit saved favorite')
+        updated='  修改后的短语\r\n第二行  '
+        field(503,updated)
+        key(13,ctrl=True,target=editor)
+        wait(lambda:not visible(editor) and text(body)==updated.replace('\r\n','\n'),'edit favorite')
+        snap('clip-collection.png')
+        assert not find("SpaceNotes.Snippets",None)
+        assert library.read_bytes()==saved
+        assert len(json.loads(tag_index.read_bytes()))==3
+        # Create a label and a phrase from its page, then remove this phrase.
+        # The original library, favorite count and unrelated history must survive.
+        key(78,ctrl=True,shift=True)
+        wait(lambda:visible(editor),'new label')
+        field(503,"例句")
+        key(13,target=editor)
+        wait(lambda:not visible(editor) and len(json.loads(tag_index.read_bytes()))==4,'new label indexed')
+        key(78,ctrl=True)
+        wait(lambda:visible(editor),'new phrase in label')
+        field(503,'仅在例句中')
+        key(83,ctrl=True,target=editor)
+        wait(lambda:not visible(editor) and text(body)=='仅在例句中','new label attached')
+        key(0x2e)
+        key(13)
+        wait(lambda:query('select count(*) from favorite_meta')==[(6,)],'only new phrase removed')
+        assert count()==6 and library.read_bytes()==saved
+        print('PASS editable collection, tags, old file only imported once and untouched')
+        click(76,101)
+        wait(lambda:visible(body) or count()==6,'history after collection')
+        click(width-94,37)
+        click(a+140,121)
+        click(width-94,124)
+        wait(lambda:prefs()['recording'],'resume')
+        key(27)
+        long_text=''.join(f'{n}  山间的雾已经散了。\r\n' for n in range(240))
+        board.publish({13:utf16(long_text)})
+        wait(lambda:count()==7,'long text')
+        search('山间的雾')
+        wait(lambda:visible(body) and text(body).startswith('0  山间'),'long preview')
+        assert window_style(body,-16)&0x200000,"long preview should scroll"
+        send(body,0xb6,0,25)
+        top=send(body,0xce,0,0)
+        assert top>0
+        right(a+130,165)
+        key(27)
+        assert send(body,0xce,0,0)==top and text(get_child(view,501))=='山间的雾'
+        click(width-94,37)
+        click(width-111,337)
+        key(27)
+        size(body,20)
+        assert prefs()['reading_size']==20 and prefs()['ui_size']==16
+        print('PASS long preview scroll position, distinct registered hotkey guard and live body size')
+        assert query("pragma quick_check")==[("ok",)]
+        print('PASS search, exact HTML/RTF replay, privacy exclusion, paused capture, reopen, quick_check')
+
+        # Exercise both bounds and reload from disk in a fresh process. Do
+        # not let the client's font cache masquerade as a saved preference.
+        key(0xbc,ctrl=True)
+        plain()
+        for _ in range(3): click(width-223,277)
+        for _ in range(13): click(width-111,337)
+        persisted=prefs()
+        assert persisted['ui_size']==14 and persisted['reading_size']==32
+        assert persisted['panels']==state['panels']
+        key(27)
+        size(body,32)
+        _check(post(host,0x8001,108,0))
+        assert main.wait(10)==0
+        host=None
+        main=Child(work / 'SpaceTome.exe')
+        host=wait(lambda:window('SpaceTome.Host'),'restart after size change')
+        wait(lambda:(profile/'Runtime/activity.json').exists(),'restarted service')
+        _check(post(host,0x8001,423,0))
+        view=wait(lambda:window('SpaceTome.Clip'),'clip after restart')
+        body=wait(lambda:get_child(view,BODY_ID),'new preview handle')
+        wait(lambda:visible(body) and text(body).startswith('0  山间'),'same long text after restart')
+        _check(get_rect(view,c.byref(r)))
+        dpi=_api(u,'GetDpiForWindow',w.UINT,w.HWND)(view)
+        s=max(.55,min(dpi/96,r.right/878,r.bottom/574))
+        size(get_child(view,501),14)
+        size(body,32)
+        assert prefs()==persisted and count()==7 and library.read_bytes()==saved
+        print('PASS size limits, independent font sizes and shortcuts persist across host restart')
+        # The summary has no write actions. Only applying the cleanup draft
+        # may create a setting, never clicking a former backup switch.
+        send(view,0x6,0,0)
+        _check(post(host,0x8001,190,0))
+        panel=wait(lambda:window('SpaceTome.Launcher'),'restarted launcher')
+        wait(lambda:visible(panel),'launcher shown')
+        def press(x,y,width=896):
+            box=w.RECT()
+            _check(get_rect(panel,c.byref(box)))
+            pos=round(x*box.right/width)+(round(y*box.right/width)<<16)
+            _check(post(panel,0x201,1,pos))
+            _check(post(panel,0x202,0,pos))
+            time.sleep(.12)
+        press(87,610,828)
+        press(91,645)
+        policy=Section(profile,'SpaceTome/backup.json')
+        assert not policy.exists()
+        snapshot(panel,work,1,'profile-backups.png','Host')
+        def policy_value():
+            return json.loads(policy.read_bytes())
+        # Backup rows are read-only, including the former switch positions.
+        for y in (188,239,290,341,392):
+            press(826,y)
+        assert not policy.exists()
+        press(488,532)
+        press(735,532)
+        press(488,580)
+        assert not policy.exists()
+        snapshot(panel,work,2,'profile-budget.png','Host')
+        press(692,627)
+        assert not policy.exists()
+        press(488,532)
+        press(735,532)
+        press(488,580)
+        press(794,627)
+        updated=dict(enabled=True,limit_mib=1536,amount_mib=256)
+        words=dict(enabled=True,limit_mib=768,amount_mib=128)
+        wait(lambda:policy.exists() and policy_value()==dict(cleanup=updated,text_cleanup=words),'save two independent budgets')
+        press(811,532)
+        assert policy_value()==dict(cleanup=updated,text_cleanup=words)
+        press(794,627)
+        off=dict(updated,enabled=False)
+        wait(lambda:policy_value()==dict(cleanup=off,text_cleanup=words),'unlimited images only')
+        press(792,627)
+        press(692,627)
+        assert policy_value()==dict(cleanup=off,text_cleanup=words)
+        press(792,627)
+        press(794,627)
+        wait(lambda:policy_value()=={},'apply the default capacity with no per-module choices')
+        assert prefs()==persisted
+        # A reveal aimed at a stale foreground must not focus the clipboard.
+        _check(post(host,0x8000+322,423,0))
+        press(91,685)
+        press(645,182)
+        snapshot(panel,work,4,'license-credits.png','Host')
+        press(795,106)
+        press(788,182)
+        snapshot(panel,work,3,'wake-diagnostics.png','Host')
+        press(795,136)
+        print('PASS read-only backup summary, paired limits, unlimited, Apply and Cancel')
+    finally:
+        if host and main.poll() is None:
+            post(host,0x8001,108,0)
+        if main.wait(6) is None:
+            main.kill()
+            main.wait(3)
+            raise AssertionError("synthetic host did not exit")
+    assert main.poll()==0
+    assert not (profile/"Config").exists()
+    print("PASS SpaceClip station")
+
+
+BODY_ID = 502
+if __name__ == '__main__':
+    if not __debug__ or editions.EDITION!='Desktop':
+        raise RuntimeError('Desktop build and assertions required')
+    if len(sys.argv)>1:
+        exercise()
+    else:
+        work=ARTIFACTS/('pairs-clip-'+uuid.uuid4().hex)
+        work.mkdir()
+        runner=worker(clip=True)
+        prepare(work)
+        try:
+            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=135)
+        finally:
+            log=work/'result.log'
+            if log.is_file():
+                print(log.read_text('utf8'), flush=True)
+        assert 'PASS SpaceClip station' in log.read_text('utf8')

@@ -1,0 +1,28 @@
+[package]
+name = "space-monitor"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+build = "../monitor_resources.rs"
+
+[[bin]]
+name = "SpaceMonitor"
+path = "worker.rs"
+
+[dependencies]
+space-core.workspace = true
+space-monitor-core.workspace = true
+space-monitor-win.workspace = true
+space-platform.workspace = true
+space-storage.workspace = true
+space-transport.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+chrono = { workspace = true, features = ["clock"] }
+windows-sys = { workspace = true, features = [
+    "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock"
+] }

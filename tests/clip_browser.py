@@ -1,0 +1,390 @@
+"""Opt-in real browser test on a disposable desktop. Uses the Windows UI
+Automation Invoke pattern on menu items owned by a fresh browser process.
+No SendInput, system profile, external page, old prototype or extension.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import uuid
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from clip_station import wait, png, snapshot, Source
+from SpaceData.packed import migrate
+from desktop import Child, c, u, w, get_pid, find, post, send, visible, get_rect, get_child, text
+from daily_station import prepare, server as service
+from pairs_station import ARTIFACTS, _api, _check, begin, _launch, editions
+
+# A small UI Automation client. It sees only the supplied synthetic browser
+# windows and verifies the process again before invoking the menu action.
+AUTOMATION = r"""
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$addresses=[System.Windows.Automation.ControlType]::Edit
+$menu=[System.Windows.Automation.ControlType]::MenuItem
+$kind=if($action -eq 'position'){$addresses}else{$menu}
+$condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,$kind)
+foreach($handle in $handles){
+    $window=[System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
+    if($window.Current.ProcessId -ne $expected){throw 'foreign window'}
+    $items=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
+    foreach($item in $items){
+        if($item.Current.ProcessId -ne $expected){continue}
+        $label=$item.Current.Name.Replace('&','').Split([char]9)[0].Trim()
+        if($action -eq 'position' -and ($label -match 'Address|地址')){
+            $r=$item.Current.BoundingRectangle
+            Write-Output "$([int]($r.X+$r.Width/2)),$([int]($r.Y+$r.Height/2))"
+            exit 0
+        }
+        if(($action -eq 'image' -and $label -in @('Copy image','复制图片','复制图像')) -or
+           ($action -eq 'link' -and $label -in @('Copy','Copy Ctrl+C','复制','复制 Ctrl+C'))){
+            $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Write-Output $label
+            exit 0
+        }
+    }
+}
+throw "no matching browser menu item for $action"
+"""
+
+
+def browser_copy(exe, url, root, after):
+    path = root / ('user-' + exe.stem)
+    assert not path.exists()
+    args = [str(exe), f'--user-data-dir={path}', '--no-first-run', '--no-default-browser-check',
+            '--disable-background-networking', '--disable-sync', '--disable-component-update',
+            '--disable-default-apps', '--disable-extensions', '--disable-gpu',
+            '--force-renderer-accessibility=complete', '--window-position=4,4', '--window-size=900,630',
+            '--disable-features=Translate,MediaRouter', '--proxy-server=http://127.0.0.1:9',
+            '--proxy-bypass-list=127.0.0.1', '--lang=en-US',url]
+    assert root.parent == ARTIFACTS and root.name.startswith('pairs-clip-browser-')
+    browser = subprocess.Popen(args, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    callback=c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+    enum=_api(u,"EnumWindows",w.BOOL,callback,w.LPARAM)
+    cls=_api(u,"GetClassNameW",c.c_int,w.HWND,w.LPWSTR,c.c_int)
+
+    def windows():
+        out=[]
+        @callback
+        def visit(h,_):
+            owner=w.DWORD()
+            get_pid(h,c.byref(owner))
+            buf=c.create_unicode_buffer(256)
+            if (owner.value==browser.pid and visible(h) and cls(h,buf,len(buf))
+                    and buf.value.startswith('Chrome_WidgetWin_')):
+                out.append(h)
+            return True
+        enum(visit,0)
+        return out
+
+    def frame():
+        assert browser.poll() is None
+        return next((h for h in windows() if "ClipFixture" in text(h)),None)
+
+    def event(msg,key=0,point=0):
+        assert browser.poll() is None and hwnd in windows()
+        _check(post(hwnd,msg,key,point))
+
+    def invoke(action):
+        ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+        handles = [hwnd] if action=='position' else [h for h in windows() if h!=hwnd]+[hwnd]
+        assert browser.poll() is None and hwnd in windows()
+        code = f"$action='{action}';$expected={browser.pid};$handles=@({','.join(map(str,handles))});"+AUTOMATION
+        r = subprocess.run([ps,'-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',code],
+                           cwd=root,timeout=10,capture_output=True,encoding='utf8',errors='replace',
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        if r.returncode:
+            raise RuntimeError(action, r.stderr[:400])
+        return r.stdout.strip()
+
+    def menu(x,y,action):
+        point=x+(y<<16)
+        for msg,key in [(0x200,0),(0x204,2),(0x205,0)]:
+            event(msg,key,point)
+        time.sleep(.72)
+        print(exe.name,invoke(action))
+        after(exe.stem,action)
+
+    hwnd=None
+    try:
+        hwnd=wait(frame,'new browser page',18)
+        time.sleep(1.15)
+        rect=w.RECT()
+        _check(get_rect(hwnd,c.byref(rect)))
+        menu(rect.right//2,round(rect.bottom*.55),'image')
+        event(0x100,0x75,1)
+        event(0x101,0x75,0)
+        time.sleep(.35)
+        x,y=map(int,invoke('position').split(','))
+        p=w.POINT(x,y)
+        _check(_api(u,'ScreenToClient',w.BOOL,w.HWND,c.POINTER(w.POINT))(hwnd,c.byref(p)))
+        menu(p.x,p.y,'link')
+    finally:
+        if hwnd and hwnd in windows() and browser.poll() is None:
+            event(0x10)
+        try:
+            browser.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            browser.terminate()
+            browser.wait(timeout=5)
+
+
+def external_files(root,db):
+    # A separate application and delayed OLE rendering, with no Preferred
+    # DropEffect. Only this disposable directory and station are allowed.
+    photo=root/'fixture.png'
+    photo.write_bytes(png(23,19,(b'\0'+b'\x41\x80\x74'*23)*19))
+    ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+    source=r"""
+$ErrorActionPreference='Stop'
+$root=[IO.DirectoryInfo]::new([Environment]::CurrentDirectory)
+if ([Environment]::UserInteractive -or $root.Name -notmatch '^pairs-clip-browser-[a-f0-9]{32}$' -or $root.Parent.Name -ne '.artifacts') { exit 19 }
+Add-Type -AssemblyName System.Windows.Forms
+$files=[Collections.Specialized.StringCollection]::new()
+foreach ($name in 'fixture.png','prepared'){
+    $path=Join-Path $root.FullName $name
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Missing fixture' }
+    $null=$files.Add($path)
+}
+$data=[Windows.Forms.DataObject]::new()
+$data.SetFileDropList($files)
+$data.SetText('fallback text')
+[Windows.Forms.Clipboard]::SetDataObject($data,$false)
+[IO.File]::WriteAllText((Join-Path $root.FullName 'sent'),[string]$PID)
+$limit=[DateTime]::UtcNow.AddSeconds(20)
+while (!(Test-Path -LiteralPath (Join-Path $root.FullName 'done')) -and [DateTime]::UtcNow -lt $limit){
+    [Windows.Forms.Application]::DoEvents()
+    Start-Sleep -Milliseconds 8
+}
+$actual=[Windows.Forms.Clipboard]::GetFileDropList()
+if($actual.Count -ne 2 -or $actual[0] -ne $files[0] -or $actual[1] -ne $files[1]) {exit 3}
+"""
+    board=Source()
+    process=subprocess.Popen([ps,'-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',source],
+                             cwd=root,creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        wait((root/'sent').exists,'external OLE owner')
+        assert int((root/'sent').read_text())==process.pid
+        hwnd=board.owner()
+        pid=w.DWORD()
+        get_pid(hwnd,c.byref(pid))
+        assert pid.value==process.pid
+        def match():
+            with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+                item=conn.execute("select source,kind,width,height from items order by recent desc limit 1").fetchone()
+            return item and item[0].lower()=='powershell' and item[1:]==(3,23,19)
+        wait(match,'mixed files from external process')
+        assert board.owner()==hwnd and str(photo).encode('utf-16-le') in board.read(15)
+    finally:
+        (root/'done').touch()
+        assert process.wait(timeout=5)==0
+    print('PASS external OLE file list, no preferred effect, fallback text, exact source, original both files intact')
+
+
+def exercise():
+    root=begin('clip-browser')
+    assert (root/'prepared').read_text()=='daily-private'
+    _api(u,"SetThreadDpiAwarenessContext",w.HANDLE,w.HANDLE)(-4)
+    profile=root/'Profile'
+    db=profile/'Data/SpaceData/SpaceData.Clipboard.db'
+    # Start with a broken synthetic clipboard store. The statistics process
+    # must remain healthy, and must never replace the damaged file itself.
+    db.parent.mkdir(exist_ok=True,parents=True)
+    assert not db.exists() and db.parent.resolve()==db.parent
+    broken=b'broken private clipboard fixture!'*128
+    db.write_bytes(broken)
+    (profile/'Config/SpaceClip.json').write_text('{"recording":true,"hotkeys":false}')
+    (profile/'Config/SpaceTome').mkdir(exist_ok=True)
+    (profile/'Config/SpaceTome/theme.json').write_text('{"Version":1,"Theme":"Senyu"}')
+    migrate(profile,[root/'Modules/SpaceData/SpaceData.exe','--daily'])
+    os.environ['SPACE_TEST_MONITOR']='synthetic'
+    os.environ['SPACE_TEST_THEME_FRAMES']='1'
+    (root/'frames').mkdir()
+    image=png(671,390,b''.join(b'\0'+bytes([40+y//3,127+y//4,127+y//4])*671 for y in range(390)))
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            page=(b'<title>ClipFixture</title><style>body{margin:0}img{height:100vh;width:100vw}</style>'
+                  b'<img src="/picture.png">')
+            kind,body=('image/png',image) if self.path=='/picture.png' else ('text/html',page)
+            self.send_response(200)
+            self.send_header('Content-Type',kind)
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self,*args):
+            pass
+
+    main=Child(root/'SpaceTome.exe')
+    host=None
+    server=ThreadingHTTPServer(('127.0.0.1',0),Page)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    url=f'http://127.0.0.1:{server.server_port}/sample?test=copy'
+    try:
+        host=wait(lambda:find("SpaceTome.Host",None),"host")
+        def own(h):
+            owner=w.DWORD()
+            get_pid(h,c.byref(owner))
+            assert owner.value==main.pid
+        own(host)
+        wait(lambda:(profile/'Runtime/activity.json').is_file(),"SpaceData")
+        _check(post(host,0x8001,423,0))
+        view=wait(lambda:find('SpaceTome.Clip',None),'clip history')
+        own(view)
+        wait(lambda:visible(view),'open clip during database fault')
+        time.sleep(.65)
+        snapshot(view,root,2,'clip-fault.png')
+        ident=hashlib.sha256(str(profile).upper().encode()).hexdigest().upper()[:16]
+        endpoint=profile/'Runtime/activity.json'
+        original=json.loads(endpoint.read_text())
+        url_parts=urllib.parse.urlsplit(original['url'])
+        assert original['profile']==ident and url_parts.hostname=='127.0.0.1'
+        assert url_parts.scheme=='http' and url_parts.port
+        client=service.Client(original['url'])
+        assert client.get('/health')['pid']==original['pid']
+        assert client.get('/api/activity/monitor')['status']['running']
+        # The failed shelf must not block versions for the remaining categories.
+        def settings_saved():
+            data=client.get('/api/activity/inventory')['personal']
+            versions=data.get('versions') or {}
+            return versions if versions.get('settings') else None
+        versions=wait(settings_saved,'independent settings backup during clipboard fault')
+        assert versions['wenxia']==versions['history']==versions['slots']==0
+        assert not (profile/'Config').exists()
+        print('PASS independent settings version despite unavailable clipboard')
+        assert client.get('/api/activity/checkpoint',{})['confirmed'] is True
+        assert db.read_bytes()==broken
+        rect=w.RECT()
+        _check(get_rect(view,c.byref(rect)))
+        dpi=_api(u,'GetDpiForWindow',w.UINT,w.HWND)(view)
+        scale=max(.55,min(dpi/96,rect.right/878,rect.bottom/574))
+        width,height=round(rect.right/scale),round(rect.bottom/scale)
+        sidebar=176 if width<1010 else 198
+        split=sidebar+max(306,min(460,(width-sidebar)*40//100))
+        def click(x,y):
+            point=round(x*scale)+(round(y*scale)<<16)
+            send(view,0x201,1,point)
+            send(view,0x202,0,point)
+        # Tool data is packaged with the host. A broken history database
+        # must not disable manual Unicode copy or the light-theme picker.
+        source=Source()
+        for i,glyph,filename in [(0,'😀','clip-emoji.png'),(1,'，','clip-symbols.png')]:
+            click(76,234+i*42)
+            time.sleep(.18)
+            snapshot(view,root,3+i,filename)
+            seq=source.seq()
+            click(width-175,height-76)
+            wait(lambda:source.seq()!=seq,'manual Unicode copy with unavailable history')
+            assert source.read(13).startswith((glyph+'\0').encode('utf-16-le'))
+        assert db.read_bytes()==broken
+        click(70,110)
+        time.sleep(.55)
+        assert db.read_bytes()==broken
+        print('PASS local emoji and symbols with unavailable history and light theme')
+        db.rename(root/'corrupt.fixture')
+        click((split+width)/2,height/2+80)
+        wait(lambda:visible(view) and db.exists() and db.stat().st_size>0,'retry after database fault')
+        assert json.loads(endpoint.read_text())['pid']==original['pid']
+        print('PASS clipboard corruption isolated, monitor running, checkpoint confirmed and same service recovered')
+        def after(app,action):
+            def actual():
+                with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as cdb:
+                    return cdb.execute("SELECT kind, source, width, height, link FROM items ORDER BY recent DESC LIMIT 1").fetchone()
+            def match():
+                row=actual()
+                if not row or row[1].lower()!=app.lower():return False
+                return row[0]==3 and row[2:4]==(671,390) if action=='image' else row[0]==2 and row[4]==url
+            try:
+                wait(match,app+" "+action,5)
+            finally:
+                print('Rust clipboard entry',actual())
+        for exe in [Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe',
+                    Path(os.environ['ProgramFiles(x86)'])/'Microsoft/Edge/Application/msedge.exe']:
+            assert exe.is_file()
+            browser_copy(exe,url,root,after)
+        time.sleep(.75)
+        with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+            last=conn.execute("SELECT kind,source,link FROM items ORDER BY recent DESC LIMIT 1").fetchone()
+            assert last==(2,"msedge",url),last
+        external_files(root,db)
+        body=get_child(view,502)
+        wait(lambda: not visible(body), 'local image replaces address preview')
+        click(sidebar+10+3.5*max(42,min(54,(split-sidebar-94)//5)),107)
+        wait(lambda: visible(body) and text(body)==url, 'address bar in link category')
+        snapshot(view,root,1,'clip.png')
+        click(width-46,108)
+        snapshot(view,root,5,'clip-light.png')
+        _check(post(view,0x100,27,0))
+        wait(lambda:visible(body) and text(body)==url,'close actions without losing selected link')
+        click(width-92,37)
+        snapshot(view,root,6,'clip-apps.png')
+        click(72,36)
+        wait(lambda:visible(body) and text(body)==url,'back to link after light settings')
+        print("PASS light settings, in-window link actions and preserved preview")
+        # Exercise the wider permanent layout as well as the compact transient one.
+        position=_api(u,"SetWindowPos",w.BOOL,w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT)
+        _check(position(view,0,0,0,round(1184*dpi/96),round(752*dpi/96),0x16))
+        _check(get_rect(view,c.byref(rect)))
+        scale=max(.55,min(dpi/96,rect.right/878,rect.bottom/574))
+        width,height=round(rect.right/scale),round(rect.bottom/scale)
+        assert width>=1010 and height>=650, (width,height,dpi)
+        click(width-44,37)
+        style=_api(u,'GetWindowLongW',c.c_long,w.HWND,c.c_int)
+        wait(lambda:style(view,-20)&0x40000,'pinned window')
+        click(198+38,106)
+        wait(lambda:not visible(body),'first image in full history')
+        def second_address():
+            if not visible(body):
+                click(198+131,324)
+            return visible(body) and text(body)==url
+        wait(second_address,'browser address after the local image and file list')
+        snapshot(view,root,7,'clip-wide.png')
+        send(view,0x205,0,round((198+170)*scale)+(round(168*scale)<<16))
+        wait(lambda:not visible(body),'in-window actions for the first image')
+        snapshot(view,root,8,'clip-image-menu.png')
+        _check(post(view,0x100,27,0))
+        time.sleep(.2)
+        click(width-214,37)
+        click(77,287)
+        snapshot(view,root,9,'clip-light-keys.png')
+        click(75,36)
+        click(198+131,324)
+        wait(lambda:visible(body) and text(body)==url,'wide return from keys')
+        print("PASS pinned wide link, image menu and settings on the same window",width,height,dpi)
+        print("PASS link filter after another process copied an image")
+        print("PASS Chrome and Edge copied image and address bar into SpaceData")
+    finally:
+        server.shutdown()
+        server.server_close()
+        if host and main.poll() is None:
+            post(host,0x8001,108,0)
+        if main.wait(8) is None:
+            main.kill()
+            main.wait(4)
+            raise AssertionError("Private host did not exit")
+
+
+if __name__=='__main__':
+    if not __debug__ or editions.EDITION!='Desktop':
+        raise RuntimeError("Desktop build and assertions required")
+    if len(sys.argv)>1:
+        exercise()
+    else:
+        work=ARTIFACTS/('pairs-clip-browser-'+uuid.uuid4().hex)
+        work.mkdir()
+        prepare(work)
+        log=work/'result.log'
+        try:
+            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work)],timeout=115)
+        finally:
+            if log.is_file():
+                print(log.read_text('utf8'),flush=True)
+        assert 'PASS Chrome and Edge' in log.read_text('utf8')

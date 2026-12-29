@@ -1,0 +1,373 @@
+<section id="panel-writing" class="source-panel wr-panel" role="tabpanel" aria-labelledby="tab-writing" hidden>
+  <header class="wr-page-heading page-title-block">
+    <div class="page-identity">
+      <span class="page-emblem" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#icon-writing"/></svg></span>
+<div>
+<p class="wr-eyebrow page-kicker">04 / WRITING</p>
+<h1>写作记录</h1>
+<p class="wr-intro">从每日落笔到每周积累，回看字数、投入与写作节律。</p>
+</div>
+</div>
+<span id="writing-status" class="source-status">尚无记录</span>
+</header>
+  <p id="wr-message" class="notice warning" role="status" hidden></p>
+  <section id="writing-overview" class="wr-overview" data-page-section aria-labelledby="wr-overview-heading">
+    <div class="wr-section-head">
+      <div>
+        <h2 id="wr-overview-heading">写作概况</h2>
+        <p>累计成绩与可追溯明细，分别保留各自的统计范围。</p>
+      </div>
+      <div class="wr-day-controls">
+        <label class="wr-field"><span class="ks-sr-only">查看每日写作日期</span><input id="wr-day" type="date"></label><button id="wr-today" class="quiet-button" type="button">今天</button>
+      </div>
+    </div>
+    <div id="wr-empty" class="wr-empty-intro">
+      <div>
+        <h3>写作从一条记录开始</h3>
+        <p>在每日写作中填写字数，慢慢积累自己的写作节律。</p>
+        <a href="#writing-history">记录一天 ↗</a>
+      </div>
+    </div>
+    <div id="wr-metrics" class="wr-metrics">
+      <article class="wr-metric">
+        <p class="wr-metric-label">
+          <span id="wr-day-label">今日写作</span><span class="wr-metric-index">01</span>
+        </p>
+        <p class="wr-reading">
+          <strong id="wr-day-words"><!--reading:words-->—</strong><span>字</span>
+        </p>
+        <p id="wr-day-note" class="wr-metric-note">
+        </p>
+      </article>
+      <article class="wr-metric">
+        <p class="wr-metric-label">历史累计字数<span class="wr-metric-index">02</span>
+        </p>
+        <p class="wr-reading">
+          <strong id="wr-total-words"><!--reading:totalWords-->—</strong><span>字</span>
+        </p>
+        <p id="wr-total-words-note" class="wr-metric-note">
+        </p>
+      </article>
+      <article class="wr-metric wr-duration-metric">
+        <p class="wr-metric-label">历史累计时间<span class="wr-metric-index">03</span>
+        </p>
+        <p class="wr-reading">
+          <strong id="wr-total-time">—</strong>
+        </p>
+        <p id="wr-total-time-note" class="wr-metric-note">
+        </p>
+      </article>
+      <article class="wr-metric">
+        <p class="wr-metric-label">单日最高字数<span class="wr-metric-index">04</span>
+        </p>
+        <p class="wr-reading">
+          <strong id="wr-highest-words">—</strong><span>字</span>
+        </p>
+        <p id="wr-highest-note" class="wr-metric-note">
+        </p>
+      </article>
+    </div>
+    <div id="wr-lifetime" class="wr-lifetime" hidden></div>
+    <div id="wr-coverage" class="wr-coverage" hidden>
+      <div>
+        <span class="wr-eyebrow">可追溯的积累</span>
+        <p id="wr-coverage-title">
+        </p>
+      </div>
+      <div class="wr-coverage-body">
+        <div class="wr-coverage-track">
+          <i id="wr-coverage-fill"></i>
+        </div>
+        <p id="wr-coverage-note">
+        </p>
+      </div>
+    </div>
+    <p id="wr-updated" class="wr-source-note"></p>
+  </section>
+  <section id="writing-trends" class="chapter wr-section" data-page-section aria-labelledby="wr-trends-heading">
+    <div class="wr-section-head">
+      <div>
+        <p class="wr-eyebrow">WEEK BY WEEK</p>
+        <h2 id="wr-trends-heading">投入与产出</h2>
+        <p id="wr-trend-caption">周报，字数与时长分别比较。</p>
+      </div>
+      <span class="wr-scope-tag">完整周报</span>
+    </div>
+    <div id="wr-trend-facts" class="wr-trend-facts"></div>
+    <div id="wr-trend-empty" class="wr-inline-empty">尚未收录周报。</div>
+    <div id="wr-trend-scroll" class="wr-chart-scroll" tabindex="0" role="region" aria-label="周报字数与时长趋势，可横向滚动"><svg id="wr-trend-chart" viewBox="0 0 900 330" role="group" aria-label="周报字数与时长，使用真实日期间距"></svg></div>
+    <p id="wr-week-insight" class="wr-insight" aria-live="polite"></p>
+    <p class="wr-chart-note">按真实日期排布，缺少周报的时段断开。点击圆点查看该周，折算字数／小时为周总字数除以周总时长，不等同于键入速度。</p>
+  </section>
+  <section id="writing-history" class="chapter wr-section" data-page-section aria-labelledby="wr-history-heading">
+    <div class="wr-section-head">
+      <div>
+        <p class="wr-eyebrow">DAILY WRITING</p>
+        <h2 id="wr-history-heading">每日写作</h2>
+        <p id="wr-month-caption">
+        </p>
+      </div>
+      <div class="wr-week-controls wr-month-controls">
+        <button id="wr-month-prev" class="icon-button" type="button" aria-label="上个月">‹</button><label class="wr-field"><span class="ks-sr-only">查看月份</span>
+          <select id="wr-month">
+          </select>
+        </label><button id="wr-month-next" class="icon-button" type="button" aria-label="下个月">›</button>
+      </div>
+    </div>
+    <form id="wr-entry-form" class="wr-entry" novalidate>
+      <div class="wr-entry-heading"><h3>记下一天的进展</h3><p>选择日期即可补记或修改。</p></div>
+      <div class="wr-entry-fields">
+        <label class="wr-entry-field wr-entry-date"><span>日期</span><input id="wr-entry-date" type="date" required></label>
+        <label class="wr-entry-field"><span>写作字数 <small>字</small></span><input id="wr-entry-words" type="number" min="0" step="1" inputmode="numeric" placeholder="填写字数" required></label>
+        <label class="wr-entry-field"><span>写作时间 <small>分钟 · 选填</small></span><input id="wr-entry-minutes" type="number" min="0" step="any" inputmode="decimal" placeholder="分钟数"></label>
+        <button id="wr-entry-save" class="wr-save-button" type="submit">保存这一天</button>
+      </div>
+      <p id="wr-entry-status" class="wr-entry-status" role="status" aria-live="polite"></p>
+      <div id="wr-entry-conflict" class="wr-entry-conflict" hidden>
+        <strong>这一天有较新的记录</strong>
+        <p id="wr-entry-current">
+        </p>
+        <div>
+          <button id="wr-entry-load" class="quiet-button" type="button">载入保存值</button><button id="wr-entry-overwrite" class="quiet-button" type="button">用当前输入更新</button>
+        </div>
+      </div>
+    </form>
+    <div class="wr-daily-layout">
+      <div>
+        <div id="wr-calendar" class="wr-calendar" role="group" aria-label="写作月历">
+        </div>
+        <p class="wr-chart-note">颜色按本月已知字数比较；虚线格来自周报单日峰值，留白为未知。</p>
+      </div>
+      <div class="wr-day-analysis">
+        <div class="wr-mini-heading">
+          <h3>本月每日字数</h3>
+        </div>
+        <div class="wr-chart-scroll"><svg id="wr-daily-chart" viewBox="0 0 620 190" role="group" aria-label="本月每日字数趋势"></svg></div>
+<div class="wr-mini-heading">
+<h3>星期节律</h3>
+<span>已记录日期的日均</span>
+</div>
+<div id="wr-weekday-rhythm" class="wr-weekday-rhythm">
+</div>
+<p class="wr-chart-note">仅用本月每日记录，缺失不补零，周报峰值不加入日均；每项同时显示样本天数。</p>
+</div>
+</div>
+    <div id="wr-day-detail" class="wr-day-detail" aria-live="polite"></div>
+    <details class="wr-records-details">
+      <summary>展开每日明细 <span id="wr-record-count"></span>
+      </summary>
+      <div class="wr-section-head wr-record-toolbar">
+        <p id="wr-history-caption">
+        </p>
+        <label class="wr-field"><span>范围</span>
+          <select id="wr-history-range">
+            <option value="30">近 30 天</option>
+            <option value="all">全部记录</option>
+            <option value="custom">指定日期范围</option>
+          </select>
+        </label>
+      </div>
+      <div id="wr-custom-range" class="wr-custom-range" hidden>
+        <label class="wr-field"><span>开始</span><input id="wr-history-start" type="date"></label><label class="wr-field"><span>结束</span><input id="wr-history-end" type="date"></label>
+      </div>
+      <p id="wr-history-error" class="wr-range-error" role="status" hidden>
+      </p>
+      <div class="wr-table-scroll" tabindex="0" role="region" aria-label="所有已知日期">
+        <table class="wr-table">
+          <colgroup><col class="wr-date-col"><col class="wr-words-col"><col></colgroup>
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>字数</th>
+              <th>记录说明</th>
+            </tr>
+          </thead>
+          <tbody id="wr-history-body">
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+  <section id="writing-weekly" class="chapter wr-section" data-page-section aria-labelledby="wr-week-heading">
+    <div class="wr-section-head">
+      <div>
+        <p class="wr-eyebrow">WEEKLY NOTES</p>
+        <h2 id="wr-week-heading">一周回顾</h2>
+      </div>
+      <div class="wr-week-controls">
+        <label class="wr-field"><span class="ks-sr-only">选择已收录周报</span>
+          <select id="wr-report-select">
+          </select>
+        </label><button id="wr-week-prev" class="icon-button" type="button" aria-label="查看上一周">‹</button><button id="wr-week-this" class="quiet-button" type="button">本周</button><button id="wr-week-next" class="icon-button" type="button" aria-label="查看下一周">›</button>
+      </div>
+    </div>
+    <div id="wr-week-editor" class="wr-report-sheet" data-mode="read">
+      <header class="wr-sheet-head">
+        <div>
+          <h3>码字周报</h3>
+          <div class="wr-sheet-period">
+            <input id="wr-week-date" type="date" required aria-label="选择周报所在周"><span id="wr-week-dates"></span>
+          </div>
+        </div>
+        <button id="wr-week-edit" type="button" class="quiet-button" aria-controls="wr-week-form"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#icon-writing"/></svg><span>编辑周报</span></button>
+      </header>
+      <form id="wr-week-form" aria-label="码字周报六项数据" novalidate>
+        <div class="wr-sheet-grid">
+          <div class="wr-sheet-cell" role="group" aria-labelledby="wr-label-durationMinutes">
+            <h4 id="wr-label-durationMinutes">总码字时长</h4>
+            <div class="wr-sheet-reading"></div>
+            <div class="wr-sheet-entry">
+              <div class="wr-sheet-value">
+                <input type="number" name="durationMinutes" aria-labelledby="wr-label-durationMinutes" min="0" step="any" inputmode="decimal" required placeholder="—" data-report-primary><span>分钟</span>
+              </div>
+              <div class="wr-sheet-trend" role="group" aria-label="总码字时长的趋势">
+                <span>趋势</span><input type="hidden" name="durationTrend"><button type="button" data-direction="up" aria-label="总码字时长上升" title="上升，再点一次清除" aria-pressed="false">↑</button><button type="button" data-direction="down" aria-label="总码字时长下降" title="下降，再点一次清除" aria-pressed="false">↓</button>
+              </div>
+            </div>
+          </div>
+          <div class="wr-sheet-cell" role="group" aria-labelledby="wr-label-words">
+            <h4 id="wr-label-words">累计字数</h4>
+            <div class="wr-sheet-reading"></div>
+            <div class="wr-sheet-entry">
+              <div class="wr-sheet-value">
+                <input type="number" name="words" aria-labelledby="wr-label-words" min="0" step="1" inputmode="numeric" required placeholder="—" data-report-primary><span>字</span>
+              </div>
+              <div class="wr-sheet-trend" role="group" aria-label="累计字数的趋势">
+                <span>趋势</span><input type="hidden" name="wordsTrend"><button type="button" data-direction="up" aria-label="累计字数上升" title="上升，再点一次清除" aria-pressed="false">↑</button><button type="button" data-direction="down" aria-label="累计字数下降" title="下降，再点一次清除" aria-pressed="false">↓</button>
+              </div>
+            </div>
+          </div>
+          <div class="wr-sheet-cell" role="group" aria-labelledby="wr-label-outperformedPercent">
+            <h4 id="wr-label-outperformedPercent">超越作家</h4>
+            <div class="wr-sheet-reading"></div>
+            <div class="wr-sheet-entry">
+              <div class="wr-sheet-value">
+                <input type="number" name="outperformedPercent" aria-labelledby="wr-label-outperformedPercent" min="0" max="100" step="any" inputmode="decimal" placeholder="—" data-report-primary><span>%</span>
+              </div>
+              <div class="wr-sheet-trend" role="group" aria-label="超越作家的趋势">
+                <span>趋势</span><input type="hidden" name="rankTrend"><button type="button" data-direction="up" aria-label="超越作家上升" title="上升，再点一次清除" aria-pressed="false">↑</button><button type="button" data-direction="down" aria-label="超越作家下降" title="下降，再点一次清除" aria-pressed="false">↓</button>
+              </div>
+            </div>
+          </div>
+          <div class="wr-sheet-cell" role="group" aria-labelledby="wr-label-latestTime">
+            <h4 id="wr-label-latestTime">最晚码字</h4>
+            <div class="wr-sheet-reading"></div>
+            <div class="wr-sheet-entry">
+              <div class="wr-sheet-value">
+                <input type="time" name="latestTime" aria-labelledby="wr-label-latestTime" data-report-primary>
+              </div>
+              <div class="wr-sheet-when">
+                <select name="latestWeekday" data-wr-weekday aria-label="最晚码字的星期">
+                </select>
+                <input name="latestPeriod" type="text" list="wr-period-options" maxlength="20" placeholder="时段" aria-label="最晚码字的时段">
+              </div>
+            </div>
+          </div>
+          <div class="wr-sheet-cell" role="group" aria-labelledby="wr-label-highestDayWords">
+            <h4 id="wr-label-highestDayWords">单日最高码字</h4>
+            <div class="wr-sheet-reading"></div>
+            <div class="wr-sheet-entry">
+              <div class="wr-sheet-value">
+                <input type="number" name="highestDayWords" aria-labelledby="wr-label-highestDayWords" min="0" step="1" inputmode="numeric" placeholder="—" data-report-primary><span>字</span>
+              </div>
+              <div class="wr-sheet-when">
+                <select name="highestDayWeekday" data-wr-weekday aria-label="单日最高码字的星期">
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="wr-sheet-cell" role="group" aria-labelledby="wr-label-longestDayMinutes">
+            <h4 id="wr-label-longestDayMinutes">单日最长码字</h4>
+            <div class="wr-sheet-reading"></div>
+            <div class="wr-sheet-entry">
+              <div class="wr-sheet-value">
+                <input type="number" name="longestDayMinutes" aria-labelledby="wr-label-longestDayMinutes" min="0" step="1" inputmode="numeric" placeholder="—" data-report-primary><span>分钟</span>
+              </div>
+              <div class="wr-sheet-when">
+                <select name="longestDayWeekday" data-wr-weekday aria-label="单日最长码字的星期">
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <datalist id="wr-period-options">
+          <option value="凌晨">
+          </option>
+          <option value="午夜">
+          </option>
+          <option value="晚上">
+          </option>
+          <option value="上午">
+          </option>
+          <option value="中午">
+          </option>
+          <option value="下午">
+          </option>
+        </datalist>
+        <div id="wr-week-conflict" class="wr-entry-conflict" hidden>
+          <strong>这份周报已有新版本</strong>
+          <p id="wr-week-current">
+          </p>
+          <div>
+            <button id="wr-week-load" class="quiet-button" type="button">载入保存值</button><button id="wr-week-overwrite" class="quiet-button" type="button">用当前输入更新</button>
+          </div>
+        </div>
+        <div class="wr-sheet-foot">
+          <p id="wr-week-status" role="status" aria-live="polite"></p>
+          <div class="wr-sheet-actions">
+            <button id="wr-week-close" class="quiet-button" type="button">收起编辑</button><button id="wr-week-save" class="wr-save-button" type="submit">保存周报</button>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div id="wr-week-empty" class="wr-inline-empty">这一周尚无周报或每日记录。</div>
+    <div id="wr-week-content" hidden>
+      <div class="wr-week-facts">
+        <div>
+          <span id="wr-week-words-label">已知字数</span><strong id="wr-week-words"></strong>
+        </div>
+        <div>
+          <span id="wr-week-time-label">写作时间</span><strong id="wr-week-time"></strong><small id="wr-week-time-note"></small>
+        </div>
+        <div>
+          <span>每日明细覆盖</span><strong id="wr-week-coverage"></strong><small id="wr-week-coverage-note"></small>
+        </div>
+        <div>
+          <span>可确认写作日</span><strong id="wr-week-active"></strong><small>字数大于 0 的已知日期</small>
+        </div>
+        <div>
+          <span>已知日期日均</span><strong id="wr-week-average"></strong><small id="wr-week-average-note"></small>
+        </div>
+      </div>
+      <p id="wr-week-change" class="wr-sheet-comparison" hidden></p>
+      <p id="wr-week-reconciliation" class="wr-reconciliation"></p>
+      <div id="wr-week-days" class="wr-week-days" role="group" aria-label="本周每日写作字数"></div>
+      <p id="wr-week-selection" class="wr-week-readout" aria-live="polite"></p>
+      <p class="wr-chart-note">周报明确给出的单日峰值以虚线标记，其余日期不拆分或均摊。空心点为明确的 0，短横为未知。</p>
+    </div>
+    <div class="wr-report-ledger">
+      <div class="wr-mini-heading">
+        <h3>全部周报</h3>
+        <span id="wr-report-count"></span>
+      </div>
+      <p class="wr-report-note">字数、时长与排名的箭头沿用每份周报；最晚码字保留当周的星期、时段与时间。</p>
+      <div class="wr-table-scroll wr-report-scroll" tabindex="0" role="region" aria-label="全部周报数据">
+        <table class="wr-table wr-report-table">
+          <thead>
+            <tr>
+              <th>周报范围</th>
+              <th>总码字时长</th>
+              <th>累计字数</th>
+              <th>超越作家</th>
+              <th>最晚码字</th>
+              <th>单日最高码字</th>
+              <th>单日最长码字</th>
+            </tr>
+          </thead>
+          <tbody id="wr-report-body">
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</section>

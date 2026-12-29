@@ -1,0 +1,400 @@
+/* 潮汐美术馆 · Daylight on white limestone, sea glass and enamel. */
+:root[data-theme='tide'] {
+  color-scheme: light;
+  --bg-canvas: #f3f6f4;
+  --bg-surface: #fffefa;
+  --bg-inset: #ebf3f3;
+  --bg-elevated: #fffffc;
+  --bg-hover: #e2f0ef;
+  --bg-glass: #fffef8f2;
+
+  --ink-primary: #183747;
+  --ink-secondary: #426173;
+  --ink-muted: #576e7a;
+  --ink-inverse: #fffefa;
+  --border-subtle: #cfdfdf;
+  --border-strong: #8daeb5;
+  --focus-ring: #075e85;
+  --shadow-card: 0 6px 20px -10px #1b536019, 0 2px 3px #5d644507, inset 0 1px #ffffffcf;
+  --shadow-popover: 0 18px 50px -12px #144e6245, 0 3px 10px #16445a12;
+
+  --accent: #176989;
+  --accent-soft: #e1f0f6;
+  --accent-ink: #134f70;
+  --accent-2: #bb553d;
+  --left: #13766e;
+  --left-soft: #dff2ed;
+  --left-ink: #145f59;
+  --right: #b94e39;
+  --right-soft: #fbe9e0;
+  --right-ink: #953f30;
+  --status-ok: #13766e;
+  --status-warn: #956017;
+  --status-error: #aa383b;
+  --chart-1: #13766e;
+  --chart-2: #b94e39;
+  --chart-3: #956017;
+  --chart-4: #176989;
+  --chart-5: #574f92;
+  --chart-6: #876342;
+  --chart-7: #416498;
+  --chart-8: #677835;
+  --chart-9: #923f68;
+  --chart-10: #576f75;
+  --chart-neutral: #607883;
+  --category-english: #956017;
+  --chart-grid: #d5e3e4;
+  --tooltip-bg: #143848;
+  --tooltip-ink: #fffffc;
+
+  --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-display: 'STZhongsong', 'Songti SC', 'SimSun', serif;
+  --font-num: 'Bahnschrift', 'Segoe UI', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei', monospace;
+  --radius-control: 7px;
+  --radius-card: 13px;
+  --radius-panel: 16px;
+  --panel-radius: var(--radius-panel);
+  --control: #edf3f3;
+  --control-edge: var(--border-strong);
+  --halo: #cee9e8;
+  --rail: #164457;
+  --lime: #f2c681;
+  --section-wash: #f4f9f8;
+  --nav-bg: #fbfdfaf5;
+  --nav-ink: #173b4e;
+  --nav-muted: #526f7d;
+  --nav-line: #b7d2d3;
+  --nav-hover: #e5f2f0;
+  --nav-active: #d7ebed;
+  --nav-active-ink: #154f69;
+  --nav-shadow: var(--shadow-popover);
+  --tide-rim: #c2a167;
+}
+
+/* The swatch is visible from every theme. */
+.theme-options button[data-set-theme='tide'] {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: 89px 1fr;
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  column-gap: 10px;
+  padding: 6px;
+}
+.theme-options button[data-set-theme='tide'] .theme-preview {
+  grid-area: 1 / 1 / 3 / 2;
+  height: 54px;
+  margin: 0;
+  border-color: #b2ccd1;
+  background: linear-gradient(#83bacf, #e1f3f5 66%);
+}
+.theme-picker .tide-preview::before { display: none; }
+.theme-picker .tide-preview svg { width: 100%; height: 100%; }
+.theme-options button[data-set-theme='tide'] .theme-option-name { align-self: end; padding: 0 6px 3px 0; }
+.theme-picker .theme-options button:is([data-set-theme='tide'],[data-set-theme='steampunk']) > small {
+  align-self: start;
+  padding: 1px 6px 0 0;
+  font-size: var(--text-caption);
+}
+@media (max-width: 600px) {
+  .theme-picker .theme-options button:is([data-set-theme='tide'],[data-set-theme='steampunk']) {
+    grid-template-columns: 72px 1fr;
+  }
+}
+
+/* Shell and gallery labels. */
+:root[data-theme='tide']:not([data-exhibit-view='art']) body::before {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 68% 56% at 96% 2%, #d6eceb, transparent 90%),
+    linear-gradient(118deg, #fff9ed 0, #f9f8f4 30%, transparent 58%);
+}
+:root[data-theme='tide'] .workspace-header {
+  background: linear-gradient(105deg, #fffdf6e8, #f5fbfbe8);
+  border-color: #abc9ceab;
+  box-shadow: inset 0 1px #fff, 0 6px 14px -10px #16485e28;
+}
+:root[data-theme='tide'] .workspace-brand {
+  font-family: var(--font-display);
+  font-size: var(--text-title-sm);
+  letter-spacing: .09em;
+}
+:root[data-theme='tide'] .workspace-brand .brand-symbol {
+  background: linear-gradient(160deg, #208589, #124e6e);
+  border-radius: 50% 50% 5px 5px;
+  box-shadow: inset 0 -2px #d8b97c;
+}
+:root[data-theme='tide'] .theme-indicator {
+  background: linear-gradient(135deg, #d69a55 27%, #ecf6f0 28% 42%, #178587 43% 65%, #145578 66%);
+}
+:root[data-theme='tide'] .theme-panel {
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-popover);
+  border-radius: var(--radius-panel);
+}
+:root[data-theme='tide'] [role='tabpanel'] section[id] { scroll-margin-top: 102px; }
+:root[data-theme='tide'] .nav-orb { border-radius: 32px 32px 13px 13px; color: var(--accent-ink); }
+:root[data-theme='tide'] .orb-label { font-size: var(--text-caption); }
+:root[data-theme='tide'] .page-identity > div > h1,
+:root[data-theme='tide'] .wr-page-heading h1,
+:root[data-theme='tide'] .chapter .chapter-copy :is(h2,h3),
+:root[data-theme='tide'] .fs-heading-line h2 {
+  color: var(--ink);
+  font-family: var(--font-display);
+  letter-spacing: .055em;
+}
+:root[data-theme='tide'] :is(.page-emblem,.chapter-icon) {
+  color: var(--accent-ink);
+  border-radius: 50% 50% 7px 7px;
+  border-color: #c4d8d8;
+  background: linear-gradient(155deg, #fffef9 6%, #e8f5f3 60%, #c9e5e4 62%, #ddf1ef);
+  box-shadow: inset 0 1px #fff, inset 0 -2px #cfaf76, 0 6px 12px -6px #2356651a;
+}
+:root[data-theme='tide'] .chapter::before {
+  background: linear-gradient(90deg, transparent, var(--line) 20%, var(--tide-rim), var(--line) 80%, transparent);
+}
+:root[data-theme='tide'] .chapter:not(.chapter-open) {
+  background: linear-gradient(160deg, #f2f9f8, #fffefa 290px);
+}
+:root[data-theme='tide'] :is(.ov-metric,.wr-metric) {
+  border-top: 1px solid var(--line);
+  background: radial-gradient(ellipse at 112% 110%, var(--tide-glow, #dbefec), transparent 63%), var(--card);
+  box-shadow: inset 0 2px var(--tide-stripe, var(--left)), var(--shadow-card);
+}
+:root[data-theme='tide'] :is(.ov-metric,.wr-metric):nth-child(2) { --tide-stripe: var(--accent); --tide-glow: #dceff9; }
+:root[data-theme='tide'] :is(.ov-metric,.wr-metric):nth-child(3) { --tide-stripe: var(--tide-rim); --tide-glow: #f8edcf; }
+:root[data-theme='tide'] :is(.ov-metric,.wr-metric):nth-child(4) { --tide-stripe: var(--right); --tide-glow: #fae5df; }
+:root[data-theme='tide'] .ov-metric-head .icon { color: var(--tide-stripe, var(--left)); }
+
+/* The three large readings have their own legacy palettes. Keep units,
+   explanations and the peak readouts legible on daylight surfaces. */
+:root[data-theme='tide'] :is(.space-press-card,.ks-key-hero,.tx-today-card,.space-combo-card) {
+  --left: inherit;
+  --right: inherit;
+  --secondary: var(--ink-secondary);
+  --muted: var(--ink-muted);
+  --line: var(--border-subtle);
+  color: var(--ink);
+  background: radial-gradient(ellipse at 94% 105%, #deefec, transparent 59%), linear-gradient(112deg, #fbfdf9, #e6f3f6);
+  border-color: #c3dadd;
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 1px #fff, var(--shadow-card);
+}
+:root[data-theme='tide'] .space-combo-card {
+  border-color: #ebd9c6;
+  background: linear-gradient(128deg, #fffefa 17%, #faeee4);
+}
+:root[data-theme='tide'] :is(.space-press-card .heading-icon,.ks-hero-symbol,.ks-metric-symbol,.ks-section h3 .icon) {
+  color: var(--accent);
+}
+:root[data-theme='tide'] :is(.space-press-card .today-chip,.tx-source-tag,.ks-small-tag) {
+  background: var(--card);
+  color: var(--accent-ink);
+  border: 1px solid var(--border-subtle);
+  font-size: var(--text-caption);
+}
+:root[data-theme='tide'] :is(.space-press-card .key-id,.ks-peak-pair,.ks-peak-pair > div + div,
+  .ks-click-breakdown,.ks-hero-symbol,.ks-chart-caption,.ks-pie-legend li,.tx-hero-bottom) { border-color: var(--line); }
+:root[data-theme='tide'] .balance-track { background: #c5dcdc; }
+:root[data-theme='tide'] .sculpture-key {
+  background: linear-gradient(160deg, #fffffc, #d5eeea);
+  border-color: #adc9c9;
+  color: var(--left-ink);
+  box-shadow: 0 4px #bad4d3, 0 6px #82a3a7, 0 12px 18px #164d651a;
+}
+:root[data-theme='tide'] .sculpture-key.right {
+  background: linear-gradient(155deg, #fffffc, #fae3d8);
+  border-color: #e5c9b6;
+  color: var(--right-ink);
+  box-shadow: 0 4px #e5c9b6, 0 6px #bb9486, 0 12px 18px #62402e1a;
+}
+:root[data-theme='tide'] .ks-key-hero::after {
+  top: 12%;
+  right: 4%;
+  width: 22%;
+  height: 76%;
+  border-color: #2b819125;
+  border-radius: 99px 99px 0 0;
+  transform: none;
+  box-shadow: 0 0 0 16px #6ca3aa0d, 0 0 0 34px #6ca3aa09;
+}
+:root[data-theme='tide'] :is(.ks-key-hero h3,.ks-mouse-card h3,.ks-motion-card h3,.ks-unit,.ks-hero-description,
+  .ks-peak-pair > div > span,.ks-peak-pair abbr,.ks-peak-pair small,.ks-hero-foot,.ks-click-item,.ks-metric-note,
+  .ks-inline-field select,.ks-chart-caption,.ks-pie-legend li,.ks-source-note,.ks-source-meta,.tx-today-card .tx-card-label,
+  .tx-hero-number > span,.tx-hero-caption,.tx-hero-bottom,.space-press-card .hero-number > span) {
+  color: var(--secondary);
+  font-size: var(--text-caption);
+}
+:root[data-theme='tide'] :is(.ks-hero-value > span:first-child,.ks-click-item strong,.ks-metric-value,.ks-motion-value,
+  .ks-section h3,.ks-section h4,.ks-pie-legend strong,.ks-dialog-head h2,.ks-dialog-section h3,.tx-hero-number strong) {
+  color: var(--ink);
+}
+:root[data-theme='tide'] .ks-peak-pair strong { color: var(--accent); }
+:root[data-theme='tide'] :is(.ks-motion-card,.ks-app-metric) {
+  border-color: var(--line);
+  border-radius: var(--radius-card);
+  background: var(--left-soft);
+}
+:root[data-theme='tide'] :is(.ks-motion-card + .ks-motion-card,.ks-app-metric:nth-child(2)) {
+  border-color: #e8d5ca;
+  background: var(--right-soft);
+}
+:root[data-theme='tide'] .ks-app-metric:nth-child(3) { background: var(--accent-soft); }
+:root[data-theme='tide'] .ks-app-metric > span { color: var(--secondary); }
+:root[data-theme='tide'] .ks-app-metric > strong { color: var(--ink); }
+:root[data-theme='tide'] .tx-letter-art { color: #16668110; font-family: var(--font-display); }
+:root[data-theme='tide'] .tx-status-dot { background: var(--status-ok); box-shadow: 0 0 0 3px #19736918; }
+:root[data-theme='tide'] .tx-category { --category: var(--accent); }
+:root[data-theme='tide'] .tx-category[data-category='english'] { --category: var(--category-english); }
+:root[data-theme='tide'] .tx-category[data-category='punct'] { --category: var(--right); }
+:root[data-theme='tide'] .tx-category[data-category='other'] { --category: var(--chart-neutral); }
+
+/* Work surfaces, scales, popovers and the writing form. */
+:root[data-theme='tide'] .ks-heatmap.ks-kb {
+  background: linear-gradient(145deg, #eff8f6, #e6f1f3);
+  border-color: #c5dadd;
+  border-radius: var(--radius-card);
+}
+:root[data-theme='tide'] .kb-model {
+  --kb-tray: #cddfe0;
+  --kb-edge: #adc6c9;
+  --kb-quiet: #4a6874;
+}
+:root[data-theme='tide'] .kh-gradient {
+  background: linear-gradient(to right, #faf9f3, #d3ece7 35%, #82c9c4 60%, #30919f 78%, #1a6585 90%, #113b57);
+}
+:root[data-theme='tide'] :is(.word-plot,.tx-calendar-detail,.wr-entry,.wr-day-detail,.wr-coverage) {
+  background: linear-gradient(135deg, #f6faf9, #edf5f4);
+  border-color: var(--line);
+  border-radius: var(--radius-card);
+}
+:root[data-theme='tide'] :is(.tx-calendar-day,.wr-week-day) { border-radius: var(--radius-control); }
+:root[data-theme='tide'] :is(.ks-table,.wr-table) { color: var(--ink); }
+:root[data-theme='tide'] :is(.ks-table td,.ks-table th,.ks-table-scroll,.wr-table td,.chart-note,.tx-chart-note) {
+  border-color: var(--line);
+}
+:root[data-theme='tide'] :is(th,.ks-table th,.wr-table th) {
+  background: var(--surface-raised);
+  color: var(--secondary);
+}
+:root[data-theme='tide'] :is(.ks-table,.wr-table,.table-wrap) tbody tr:hover td { background: var(--hover); }
+:root[data-theme='tide'] :is(.ks-key-link,.ks-app-link,.ks-sort-button[aria-pressed='true']) { color: var(--accent-ink); }
+:root[data-theme='tide'] :is(.ks-close-button,.ks-button,.ks-icon-button,.ks-dialog-head,.wr-entry-field input,
+  .wr-entry-field textarea,.jilu-date-trigger[aria-haspopup]) {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root[data-theme='tide'] :is(.ks-button,.ks-icon-button,.jilu-date-trigger[aria-haspopup]):enabled:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+:root[data-theme='tide'] :is(.wr-entry-field input,.wr-entry-field textarea,.ks-panel select,.ks-panel input[type='search']):focus {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+:root[data-theme='tide'] :is(.jilu-calendar,.ks-dialog,.chart-tooltip) {
+  color: var(--ink);
+  background: var(--bg-elevated);
+  border-color: var(--line);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-popover);
+}
+:root[data-theme='tide'] .ks-dialog::backdrop { background: #1035414a; backdrop-filter: blur(6px); }
+:root[data-theme='tide'] :is(.ks-panel,.ks-dialog,.workspace-page) :focus-visible { outline-color: var(--focus-ring); }
+
+/* Score, medal and botanical plates. A pale shell behind the darkest peony
+   keeps the fourth award readable against its dark foliage. */
+:root[data-theme='tide'] .forest-score {
+  --fs-keys: var(--left);
+  --fs-writing: var(--right);
+  --fs-copper: var(--chart-3);
+  --fs-focus: var(--focus-ring);
+  --fs-print-accent: var(--accent);
+  --fs-print-trailing: #cfb278;
+  --fs-title: #153d51;
+  --fs-ink: var(--ink);
+  --fs-muted: var(--ink-secondary);
+  --fs-status: var(--left-ink);
+  --fs-edge: #c0d6d7;
+  --fs-rule: #cfb478;
+  --fs-wash: #d9edeb;
+  --fs-base-paper: #f1f7f5;
+  --fs-paper: #fffef9;
+  --fs-paper-shade: #f7f5ec;
+  --fs-surface-glint: #fff;
+  --fs-track: #dce6e6;
+  --fs-formula-paper: #f1f6f6;
+  --fs-fold-paper: #edf3ef59;
+  --fs-fold-edge: #abc0bc7a;
+  --fs-row-hover: #d5edee80;
+  --fs-medal-ink: #164b60;
+  --fs-medal-soft: #82acaf;
+  --fs-medal-patina: #63948e;
+  --fs-medal-shadow: #23505b;
+  --fs-medal-face-bg: radial-gradient(ellipse at 34% 19%, #fffefa, #e3f1eb 73%, #c7ddda);
+  --fs-medal-face-edge: #f4e6bc;
+  --fs-medal-face-ring: #fbfaf2;
+  --fs-medal-text-shadow: 0 1px #fff, 0 -1px #124a561c;
+  --fs-ribbon-top: #257b89;
+  --fs-ribbon-bottom: #0f4f67;
+  --fs-ribbon-edge: #8dc5c6;
+  --fs-ribbon-shadow: #173f51;
+  --fs-sprig-ink: #8c6e34;
+  --fs-sprig-fill: #d9c89b;
+  --fs-bookmark-a: #dfedec;
+  --fs-bookmark-b: #f5f7ee;
+  --fs-bookmark-edge: #a19771;
+  --fs-bookmark-light: #e4f1f0;
+  --fs-bookmark-ink: #154e62;
+  --fs-bookmark-sheen: #578997;
+  --fs-bookmark-line: #63958f3d;
+  --fs-bookmark-shadow: #24455629;
+  --fs-spine: #a4bdbb;
+  --fs-spine-light: #e5eeeb;
+  --fs-spine-gutter: #d7e5e4;
+  --fs-spine-shadow: #839d9e;
+  --fs-folio-paper: #fffdf6;
+  --fs-backdrop: #10364973;
+  --fs-record-ink: #143e54;
+  --fs-record-sheen: #276476;
+  --fs-record-text: #e9f3ef;
+  --fs-record-best: #ffe4ac;
+  --fs-award-paper: #e4f0ec;
+  --fs-halo: #c6e0df;
+  --fs-accent: var(--left);
+  --fs-award-surface: #ecf4f0;
+  --fs-print-halo: #dcebdc;
+  --fs-print-shadow: #14435336;
+  --fs-flower-filter: none;
+  --fs-plate-paper-light: #397783;
+  --fs-plate-paper-dark: #17495a;
+  --fs-plate-rim: #d1b174;
+  --fs-plate-ink: #fff0ce;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-card);
+}
+:root[data-theme='tide'] .forest-score[data-art='SS'] {
+  --fs-plate-paper-light: #356482;
+  --fs-plate-paper-dark: #173b56;
+  --fs-plate-rim: #c3b487;
+  --fs-award-paper: #e0eef3;
+}
+:root[data-theme='tide'] .forest-score[data-art='SSS'] {
+  --fs-plate-paper-light: #286666;
+  --fs-plate-paper-dark: #133d42;
+  --fs-plate-rim: #d2b068;
+  --fs-award-paper: #e1eee5;
+}
+:root[data-theme='tide'] .forest-score[data-art='SSSS'] {
+  --fs-plate-paper-light: #fff8db;
+  --fs-plate-paper-dark: #e1c18b;
+  --fs-plate-rim: #987442;
+  --fs-plate-ink: #403629;
+  --fs-award-paper: #faecd3;
+}
+:root[data-theme='tide'] .fs-medal-edge {
+  background: conic-gradient(from -15deg, #ebd8ab, #bc9e67 22%, #52797b 45%, #d3ac6d 67%, #fff0c4 84%, #ebd8ab);
+  box-shadow: inset 0 0 0 1px #ab844d, inset 0 0 0 4px #efdeb0, inset 0 0 0 5px #608d90;
+}

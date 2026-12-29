@@ -1,0 +1,335 @@
+use serde::{Deserialize, Serialize};
+use space_storage::config;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+
+pub const UI_SIZE: i32 = 16;
+pub const READING_SIZE: i32 = 19;
+pub const UI_RANGE: std::ops::RangeInclusive<i32> = 14..=20;
+pub const READING_RANGE: std::ops::RangeInclusive<i32> = 14..=32;
+pub const KEY_LABELS: [&str; 11] = [
+    "打开剪藏",
+    "历史前十条",
+    "纯文本粘贴",
+    "粘贴 1",
+    "粘贴 2",
+    "粘贴 3",
+    "存入 1",
+    "存入 2",
+    "存入 3",
+    "打开表情",
+    "打开符号",
+];
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Key {
+    pub mods: u8,
+    pub vk: u16,
+}
+impl Key {
+    pub const OFF: Self = Self { mods: 0, vk: 0 };
+    pub fn chord(self, history: bool) -> crate::shortcuts::Shortcut {
+        if self.mods == 0 {
+            return crate::shortcuts::NONE;
+        }
+        let bits = ((self.mods & 1) << 1) | ((self.mods & 2) >> 1) | (self.mods & 4);
+        crate::shortcuts::key(bits.into(), if history { 0 } else { self.vk.into() })
+    }
+    pub fn label(self, history: bool) -> String {
+        if self.mods == 0 {
+            return "已停用".into();
+        }
+        let mut label = String::new();
+        if self.mods & 1 != 0 {
+            label.push_str("Ctrl+");
+        }
+        if self.mods & 2 != 0 {
+            label.push_str("Alt+");
+        }
+        if self.mods & 4 != 0 {
+            label.push_str("Shift+");
+        }
+        if history {
+            label.push_str("1–0");
+        } else if (VK_F1..=VK_F12).contains(&self.vk) {
+            label.push_str(&format!("F{}", self.vk - VK_F1 + 1));
+        } else {
+            label.push(char::from(self.vk as u8));
+        }
+        label
+    }
+    pub(super) fn valid(self, history: bool) -> bool {
+        if self.mods == 0 {
+            return true;
+        }
+        self.mods <= 7
+            && self.mods & 3 != 0
+            && !matches!(
+                (self.mods, self.vk),
+                (1, 65 | 67 | 86 | 88 | 89 | 90) | (2, VK_F4)
+            )
+            && ((48..=57).contains(&self.vk)
+                || !history && matches!(self.vk,65..=90|VK_F1..=VK_F12))
+    }
+    pub fn matches_system(self, mods: u32, code: u32, history: bool) -> bool {
+        if mods == 0 || mods > 7 {
+            return false;
+        }
+        // Win32 uses MOD_ALT=1, MOD_CONTROL=2. Clip's stored bits are reversed.
+        self.matches(
+            Key {
+                mods: (((mods & 1) << 1) | ((mods & 2) >> 1) | (mods & 4)) as u8,
+                vk: code as u16,
+            },
+            history,
+        )
+    }
+    fn matches(self, key: Self, history: bool) -> bool {
+        self.mods != 0
+            && key.mods == self.mods
+            && (key.vk == self.vk || history && matches!(key.vk, 48..=57))
+    }
+}
+pub fn modifiers() -> u8 {
+    held(|v| unsafe { GetAsyncKeyState(i32::from(v)) < 0 })
+}
+pub fn local_modifiers() -> u8 {
+    held(|v| unsafe { GetKeyState(i32::from(v)) < 0 })
+}
+fn held(down: impl Fn(u16) -> bool) -> u8 {
+    if down(VK_LWIN) || down(VK_RWIN) || down(VK_RMENU) && down(VK_CONTROL) {
+        return 8;
+    }
+    (down(VK_CONTROL) as u8) | (down(VK_MENU) as u8) << 1 | (down(VK_SHIFT) as u8) << 2
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Settings {
+    pub recording: bool,
+    pub hotkeys: bool,
+    pub keys: [Key; 9],
+    // Keep the original nine entries in place for existing JSON files.
+    pub panels: [Key; 2],
+    pub excluded: String,
+    pub number_apps: String,
+    pub only: bool,
+    pub ui_size: i32,
+    pub reading_size: i32,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            recording: false,
+            hotkeys: true,
+            keys: [
+                Key { mods: 2, vk: 86 },
+                Key { mods: 1, vk: 49 },
+                Key { mods: 5, vk: 86 },
+                Key { mods: 3, vk: 49 },
+                Key { mods: 3, vk: 50 },
+                Key { mods: 3, vk: 51 },
+                Key { mods: 3, vk: 52 },
+                Key { mods: 3, vk: 53 },
+                Key { mods: 3, vk: 54 },
+            ],
+            panels: [Key { mods: 0, vk: 0 }; 2],
+            excluded: "1Password, KeePass, KeePassXC, Bitwarden, Enpass".into(),
+            number_apps: "chrome, msedge, firefox, Code, WindowsTerminal".into(),
+            only: false,
+            ui_size: UI_SIZE,
+            reading_size: READING_SIZE,
+        }
+    }
+}
+fn contains(names: &str, app: &str) -> bool {
+    names
+        .split([',', '，', '、', ';', '；', '\n'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .any(|s| {
+            let stem = s
+                .len()
+                .checked_sub(4)
+                .and_then(|i| {
+                    s.get(i..)
+                        .filter(|tail| tail.eq_ignore_ascii_case(".exe"))
+                        .map(|_| &s[..i])
+                })
+                .unwrap_or(s);
+            stem.eq_ignore_ascii_case(app)
+        })
+}
+impl Settings {
+    fn bindings(&self) -> impl Iterator<Item = (usize, &Key)> {
+        self.keys.iter().chain(self.panels.iter()).enumerate()
+    }
+    pub fn key(&self, index: usize) -> Key {
+        if index < self.keys.len() {
+            self.keys[index]
+        } else {
+            self.panels[index - 9]
+        }
+    }
+    pub fn set_key(&mut self, index: usize, key: Key) {
+        if index < 9 {
+            self.keys[index] = key
+        } else {
+            self.panels[index - 9] = key
+        }
+    }
+    pub fn active(&self) -> bool {
+        self.hotkeys && (self.recording || self.panels.iter().any(|k| k.mods != 0))
+    }
+    pub fn overlap(&self, mods: u32, code: u32) -> Option<&'static str> {
+        self.bindings()
+            .find(|(i, k)| k.matches_system(mods, code, *i == 1))
+            .map(|(i, _)| KEY_LABELS[i])
+    }
+    pub fn excludes(&self, app: &str) -> bool {
+        contains(&self.excluded, app)
+    }
+    pub(super) fn open_binding(&self, key: Key) -> Option<u16> {
+        use crate::commands::{CLIP, CLIP_EMOJI, CLIP_SYMBOLS};
+        if !self.hotkeys || key.mods == 0 {
+            return None;
+        }
+        if self.recording && self.keys[0] == key {
+            Some(CLIP)
+        } else if self.panels[0] == key {
+            Some(CLIP_EMOJI)
+        } else if self.panels[1] == key {
+            Some(CLIP_SYMBOLS)
+        } else {
+            None
+        }
+    }
+    pub fn lookup(&self, key: Key, app: &str) -> Option<usize> {
+        if !self.hotkeys
+            || self.excludes(app)
+            || app == "unknown"
+            || app == "spacetome"
+            || app.is_empty()
+        {
+            return None;
+        }
+        let (ix, _) = self.bindings().find(|(i, k)| k.matches(key, *i == 1))?;
+        if !self.recording && ix < 9 {
+            return None;
+        }
+        if ix == 1 && contains(&self.number_apps, app) != self.only {
+            return None;
+        }
+        Some(ix)
+    }
+    pub(super) fn conflict(&self, index: usize, candidate: Key) -> Option<usize> {
+        self.bindings()
+            .find(|(i, k)| {
+                *i != index
+                    && candidate.mods != 0
+                    && k.mods == candidate.mods
+                    && (candidate.vk == k.vk
+                        || index == 1 && matches!(k.vk, 48..=57)
+                        || *i == 1 && matches!(candidate.vk, 48..=57))
+            })
+            .map(|(i, _)| i)
+    }
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.excluded.len() > 8192 || self.number_apps.len() > 8192 {
+            return Err("应用列表过长");
+        }
+        for (i, k) in self.bindings() {
+            if !k.valid(i == 1) {
+                return Err("请选择 Ctrl 或 Alt 搭配字母、数字或功能键，避开系统编辑键");
+            }
+            if self.conflict(i, *k).is_some() {
+                return Err("快捷键与剪藏其他功能重复");
+            }
+        }
+        Ok(())
+    }
+    pub fn load() -> Result<Self, &'static str> {
+        let file = space_storage::profile().join("Config/SpaceClip.json");
+        let Some(data) = config::read(&file).map_err(|_| "无法读取剪藏设置")? else {
+            return Ok(Self::default());
+        };
+        let mut s: Self =
+            serde_json::from_slice(config::json_bytes(&data)).map_err(|_| "剪藏设置格式有误")?;
+        // A bad display preference must never disable the clipboard listener.
+        s.ui_size = s.ui_size.clamp(*UI_RANGE.start(), *UI_RANGE.end());
+        s.reading_size = s
+            .reading_size
+            .clamp(*READING_RANGE.start(), *READING_RANGE.end());
+        s.validate()?;
+        Ok(s)
+    }
+    pub fn save(&self) -> Result<(), &'static str> {
+        self.validate()?;
+        let file = space_storage::profile().join("Config/SpaceClip.json");
+        config::write(
+            &file,
+            &serde_json::to_vec_pretty(self).map_err(|_| "设置格式有误")?,
+        )
+        .map_err(|_| "无法保存剪藏设置")
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn old_keys_and_direct_panels() {
+        let mut data = serde_json::to_value(Settings::default()).unwrap();
+        for field in ["panels", "ui_size", "reading_size"] {
+            data.as_object_mut().unwrap().remove(field);
+        }
+        let mut cfg: Settings = serde_json::from_value(data).unwrap();
+        assert_eq!(cfg.key(9).mods, 0);
+        assert_eq!((cfg.ui_size, cfg.reading_size), (16, 19));
+        assert_eq!(cfg.key(1).chord(true).label(), "Ctrl + 数字");
+        assert_eq!(cfg.key(0).chord(false).label(), "Alt + V");
+        assert_eq!(cfg.conflict(10, Key { mods: 1, vk: 48 }), Some(1));
+        assert_eq!(cfg.conflict(1, Key { mods: 3, vk: 48 }), Some(3));
+        cfg.set_key(9, Key { mods: 1, vk: 57 });
+        assert!(cfg.validate().is_err());
+        let emoji = Key { mods: 3, vk: 69 };
+        cfg.set_key(9, emoji);
+        cfg.set_key(10, Key { mods: 3, vk: 83 });
+        assert!(cfg.validate().is_ok() && cfg.active());
+        assert_eq!(cfg.open_binding(emoji), Some(crate::commands::CLIP_EMOJI));
+        assert_eq!(
+            cfg.open_binding(cfg.key(10)),
+            Some(crate::commands::CLIP_SYMBOLS)
+        );
+        assert_eq!(cfg.open_binding(cfg.key(0)), None);
+        cfg.recording = true;
+        assert_eq!(cfg.open_binding(cfg.key(0)), Some(crate::commands::CLIP));
+        assert_eq!(cfg.open_binding(cfg.key(2)), None);
+        cfg.recording = false;
+        assert_eq!(cfg.lookup(emoji, "notepad"), Some(9));
+        assert_eq!(cfg.lookup(cfg.key(10), "notepad"), Some(10));
+        assert_eq!(cfg.lookup(emoji, "KeePass"), None);
+        assert_eq!(cfg.lookup(cfg.key(1), "notepad"), None);
+        cfg.hotkeys = false;
+        assert!(!cfg.active());
+        assert_eq!(cfg.open_binding(emoji), None);
+    }
+    #[test]
+    fn rules() {
+        let mut s = Settings {
+            recording: true,
+            ..Default::default()
+        };
+        let k = Key { mods: 1, vk: 48 };
+        assert_eq!(s.lookup(k, "chrome"), None);
+        assert_eq!(s.lookup(k, "notepad"), Some(1));
+        assert_eq!(s.lookup(k, "unknown"), None);
+        assert_eq!(s.lookup(k, "spacetome"), None);
+        assert_eq!(s.lookup(k, "keepass"), None);
+        s.only = true;
+        s.number_apps = "WinWord.EXE， notepad.exe".into();
+        assert_eq!(s.lookup(k, "winword"), Some(1));
+        assert_eq!(s.lookup(k, "wordpad"), None);
+        assert_eq!(s.lookup(Key { mods: 3, vk: 54 }, "wordpad"), Some(8));
+        s.keys[7] = k;
+        assert!(s.validate().is_err());
+        s.keys[7] = Key { mods: 3, vk: 70 };
+        assert!(s.validate().is_ok());
+    }
+}

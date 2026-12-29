@@ -1,0 +1,6 @@
+<svg id="brand" xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" aria-label="SpaceColor">
+  <rect width="64" height="64" rx="13" fill="#134f4a"/>
+  <path fill="#f2faf9" d="M51 12 43 20H30a12 12 0 1 0 0 24h13l8 8H30a20 20 0 1 1 0-40Z"/>
+  <path fill="#ffc76f" d="m39 23 9 9H39Z"/><path fill="#f28e86" d="M39 32H30l9-9Z"/>
+  <path fill="#75dbcf" d="M39 32h9L39 41Z"/><path fill="#9ab8f8" d="M39 32H30l9 9Z"/>
+</svg>

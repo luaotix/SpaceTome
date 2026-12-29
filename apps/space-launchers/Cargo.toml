@@ -1,0 +1,23 @@
+[package]
+name = "space-launchers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "SpaceWindLink"
+path = "space_wind_link.rs"
+
+[[bin]]
+name = "SpaceTransfer"
+path = "space_transfer.rs"
+
+[dependencies]
+space-theme.workspace = true
+space-core.workspace = true
+space-platform.workspace = true
+space-storage.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+windows-sys.workspace = true

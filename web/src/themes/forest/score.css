@@ -1,0 +1,582 @@
+/* The typewriter is part of the heading. Reserve the last line for its
+   transcript, including while a WebGL context is being restored. */
+:root[data-theme='forest'] .forest-toy {
+  border-radius: 12px;
+  background: transparent;
+}
+:root[data-theme='forest'] .forest-toy::before {
+  left: 9%;
+  right: 9%;
+  bottom: 14px;
+  height: 20px;
+  background: radial-gradient(ellipse, #173e3047, #29452d1a 46%, transparent 71%);
+  transform: rotate(-3deg);
+}
+:root[data-theme='forest'] #forest-toy-canvas {
+  height: calc(100% - 14px);
+}
+:root[data-theme='forest'] #forest-toy-fallback {
+  bottom: 8px;
+}
+:root[data-theme='forest'] .forest-toy-hint {
+  bottom: 0;
+  font: 500 var(--text-caption)/15px var(--font-ui);
+  letter-spacing: .07em;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+:root[data-theme='forest'] .forest-toy:is(:hover,:focus-visible) .forest-toy-hint,
+:root[data-theme='forest'] .forest-toy:not([data-strokes='0']) .forest-toy-hint {
+  color: var(--accent-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--brass, #b49a62);
+}
+:root[data-theme='forest'] .forest-toy[data-strokes='4'] .forest-toy-hint {
+  color: var(--right-ink);
+}
+
+/* The medal, paper, folded ribbon, journal and pressed flowers share
+   a single local palette. The four dies keep their own enamel shades. */
+:root[data-theme='forest'] .forest-score {
+  --fs-keys: var(--section-keyboard);
+  --fs-writing: var(--section-writing);
+  --fs-copper: var(--section-space);
+  --fs-focus: var(--focus-ring);
+  --fs-ink: var(--ink);
+  --fs-title: #1e4636;
+  --fs-muted: #576b5e;
+  --fs-status: var(--accent-ink);
+  --fs-edge: #c9d4c3;
+  --fs-rule: var(--brass, #b49a62);
+  --fs-track: #dce5d9;
+  --fs-paper: var(--bg-surface);
+  --fs-base-paper: #f1f4e9;
+  --fs-paper-shade: #faf9f1;
+  --fs-wash: #e0ead9;
+  --fs-formula-paper: #f7f8f0;
+  --fs-fold-paper: #f6f7ed80;
+  --fs-fold-edge: #cfd7c6a8;
+  --fs-row-hover: #d8e6d879;
+  --fs-medal-ink: #1b5741;
+  --fs-medal-soft: #68794f;
+  --fs-medal-patina: #827d53;
+  --fs-medal-shadow: #464d38;
+  --fs-medal-face-bg: radial-gradient(ellipse at 34% 20%, #fffef6, #f9f5e7 55%, #e8e6d2 88%);
+  --fs-medal-face-ring: #f7f4db;
+  --fs-medal-face-edge: #f4e3b8;
+  --fs-ribbon-top: #386c59;
+  --fs-ribbon-bottom: #154938;
+  --fs-ribbon-edge: #9eae88;
+  --fs-ribbon-shadow: #17372f;
+  --fs-sprig-ink: #50714f;
+  --fs-sprig-fill: #bdcfae;
+  --fs-bookmark-a: #e4eade;
+  --fs-bookmark-b: #fcfbf2;
+  --fs-bookmark-edge: #91a383;
+  --fs-bookmark-light: #eef1e5;
+  --fs-bookmark-line: #cdd7bd8c;
+  --fs-bookmark-ink: #19513b;
+  --fs-bookmark-sheen: #47745a;
+  --fs-spine: #3a644e;
+  --fs-spine-shadow: #a2ae90;
+  --fs-spine-light: #e0e6d3;
+  --fs-spine-gutter: #f3f1dd;
+  --fs-folio-paper: #fffdf4;
+  --fs-backdrop: #132f2770;
+  --fs-record-ink: #204b3a;
+  --fs-record-sheen: #446956;
+  --fs-record-text: #e5eddc;
+  --fs-record-best: #fff0c9;
+  --fs-plate-paper-light: #52785e;
+  --fs-plate-paper-dark: #214d3c;
+  --fs-plate-rim: #cfb681;
+  --fs-plate-ink: #fff2d7;
+  --fs-print-accent: #47725a;
+  --fs-print-trailing: #cdd8be;
+  --fs-print-halo: #cddbc3;
+  --fs-print-shadow: #2a483949;
+  --fs-flower-filter: drop-shadow(0 .8px .4px #16382947);
+  --fs-accent: #648362;
+  --fs-award-paper: #e6eedf;
+  --fs-chart: var(--fs-keys);
+  border-radius: var(--radius-panel);
+  background: radial-gradient(ellipse 355px 290px at 8% 40%, var(--fs-wash), transparent 78%),
+              linear-gradient(115deg, var(--fs-base-paper), var(--fs-paper) 46%, var(--fs-paper-shade));
+  box-shadow: inset 0 1px #fff, inset 0 -2px #dedfce48, 0 2px 0 -1px var(--paper-edge, #dadccb), 0 7px 17px #273c2c09;
+}
+:root[data-theme='forest'] :is(.forest-score[data-art='SS'],.fs-journal-plate[data-rank='SS']) {
+  --fs-plate-paper-light: #4c6f74;
+  --fs-plate-paper-dark: #253e46;
+  --fs-plate-rim: #d6b982;
+  --fs-plate-ink: #faeed1;
+  --fs-accent: #638286;
+  --fs-award-paper: #e2ece8;
+  --fs-print-halo: #c5d9d3;
+}
+:root[data-theme='forest'] :is(.forest-score[data-art='SSS'],.fs-journal-plate[data-rank='SSS']) {
+  --fs-plate-paper-light: #305852;
+  --fs-plate-paper-dark: #173833;
+  --fs-plate-rim: #e3c485;
+  --fs-plate-ink: #fff3d5;
+  --fs-accent: #487367;
+  --fs-award-paper: #e5ede2;
+}
+:root[data-theme='forest'] :is(.forest-score[data-art='SSSS'],.fs-journal-plate[data-rank='SSSS']) {
+  --fs-plate-paper-light: #fff5d8;
+  --fs-plate-paper-dark: #c9d4b3;
+  --fs-plate-rim: #938256;
+  --fs-plate-ink: #183f31;
+  --fs-accent: #557858;
+  --fs-award-paper: #e9eeda;
+  --fs-flower-filter: none;
+}
+:root[data-theme='forest'] .fs-journal-plate[data-rank='S'] {
+  --fs-plate-paper-light: #52785e;
+  --fs-plate-paper-dark: #214d3c;
+  --fs-plate-rim: #cfb681;
+}
+:root[data-theme='forest'] .forest-score:has(.fs-bookplate) {
+  --fs-wash: var(--fs-award-paper);
+}
+:root[data-theme='forest'] .forest-score::before {
+  left: 20px;
+  right: 20px;
+  background: linear-gradient(90deg, var(--fs-print-accent), var(--fs-rule) 23%, var(--fs-print-trailing) 44%, transparent 80%);
+}
+
+/* A rolled brass lip around the enamel, with pressed minute and hour ticks. */
+:root[data-theme='forest'] .fs-stage::after {
+  inset: 4% 1% 6%;
+  transform: none;
+  opacity: .82;
+  border-color: color-mix(in srgb, var(--fs-accent) 21%, transparent);
+  background: radial-gradient(ellipse, var(--fs-print-halo) 10%, transparent 72%);
+  box-shadow: 0 0 0 6px #fffef530, 0 0 0 7px #78936f1c;
+}
+:root[data-theme='forest'] .fs-sprig { opacity: .56; }
+:root[data-theme='forest'] .fs-etched { display: inline; }
+:root[data-theme='forest'] .fs-medal-edge {
+  background: repeating-conic-gradient(from 0deg, #432b1329 0deg .52deg, transparent .57deg 3.75deg),
+              conic-gradient(from -15deg, #af8e50, #fce9b0 11%, #b6a169 20%, #82703e 31%, #e4c786 52%, #9f844f 64%, #f7e8bb 85%, #af8e50);
+  box-shadow: inset 0 0 0 1px #836d3f, inset 0 0 0 2px #fbe8b785, inset 0 0 0 5px #f2dea642, inset 0 0 0 6px #837147;
+}
+:root[data-theme='forest'] .fs-medal-face::before {
+  content: '';
+  position: absolute;
+  inset: 4%;
+  border-radius: inherit;
+  background: repeating-linear-gradient(144deg, transparent 0 3px, #8d825c0d 3px 4px);
+}
+:root[data-theme='forest'] .fs-medal-ticks {
+  inset: 6%;
+  background: repeating-conic-gradient(#887544a6 0 .85deg, transparent .85deg 6deg);
+  mask: radial-gradient(circle, transparent 66%, #000 66.7% 69%, transparent 70%);
+}
+:root[data-theme='forest'] .fs-medal-rule {
+  inset: 12%;
+  border-color: #8d956552;
+}
+:root[data-theme='forest'] .fs-medal-rule::before {
+  content: '';
+  position: absolute;
+  inset: -9%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#987d45 0 1.35deg, transparent 1.35deg 30deg);
+  mask: radial-gradient(circle, transparent 64%, #000 64.5% 69%, transparent 70%);
+}
+:root[data-theme='forest'] .fs-medal-face>strong {
+  text-shadow: 0 1px #fff, 0 -1px #102e2166;
+}
+:root[data-theme='forest'] .fs-medal::before,
+:root[data-theme='forest'] .fs-medal::after {
+  box-shadow: none;
+  filter: drop-shadow(0 1px 1px #5445246e);
+}
+:root[data-theme='forest'] .fs-medal-ribbon {
+  padding-inline: 5%;
+  font-size: var(--text-caption);
+  background: linear-gradient(98deg, #133931 10%, #366b57 17%, #245840 52%, #336a51 83%, #133931 90%);
+  border-radius: 50% 50% 38% 38% / 13% 13% 12% 12%;
+  box-shadow: inset 0 2px #e2d09055, inset 0 -2px #e2d09045;
+  clip-path: polygon(0 8%, 12% 12%, 12% 3%, 50% 0, 88% 3%, 88% 12%, 100% 8%, 96% 50%, 100% 92%, 87% 84%, 87% 96%, 50% 100%, 13% 96%, 13% 84%, 0 92%, 4% 50%);
+  filter: drop-shadow(0 3px 2px #173c304d);
+}
+:root[data-theme='forest'] .fs-medal-ribbon::before,
+:root[data-theme='forest'] .fs-medal-ribbon::after {
+  content: '';
+  position: absolute;
+  inset: 7% auto 10% 10%;
+  width: 6%;
+  background: linear-gradient(118deg, #092f23 45%, #578367 50%);
+}
+:root[data-theme='forest'] .fs-medal-ribbon::after {
+  left: auto;
+  right: 10%;
+  transform: scaleX(-1);
+}
+:root[data-theme='forest'] .fs-plate-metal > text:last-child {
+  font-size: 11px;
+  letter-spacing: .09em;
+}
+:root[data-theme='forest'] .fs-plate-flower { filter: var(--fs-flower-filter); }
+
+/* Align the score, its status and the bookmark to the same optical edge. */
+:root[data-theme='forest'] .fs-date {
+  font: 500 var(--text-caption)/1.55 var(--font-num),var(--font-ui);
+  letter-spacing: .025em;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme='forest'] .fs-heading-line h2 {
+  font-size: var(--text-title-sm);
+  font-weight: 620;
+  letter-spacing: .035em;
+}
+:root[data-theme='forest'] .fs-reading {
+  align-items: baseline;
+  margin: 8px 0 4px;
+  min-height: 0;
+}
+:root[data-theme='forest'] .fs-reading>strong[data-digits='normal'] {
+  font-size: var(--text-hero);
+  margin-inline-start: -.035em;
+  line-height: 1;
+}
+:root[data-theme='forest'] :is(.fs-denominator,.fs-status,.fs-earned,.fs-writing-action,.fs-achievement-copy small) {
+  font-size: var(--text-caption);
+}
+:root[data-theme='forest'] .fs-status-line { min-height: 22px; gap: 2px 10px; }
+:root[data-theme='forest'] .fs-status::before {
+  width: 6px;
+  height: 6px;
+  margin: 0 7px 1px 2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fs-status) 12%,transparent);
+}
+:root[data-theme='forest'] .forest-score[data-complete='false'] .fs-status::before {
+  box-sizing: border-box;
+  border: 1px solid var(--fs-muted);
+  box-shadow: none;
+  background: transparent;
+}
+:root[data-theme='forest'] .fs-writing-action {
+  color: var(--fs-writing);
+  padding-block: 2px;
+}
+:root[data-theme='forest'] .fs-achievement {
+  background: linear-gradient(92deg, var(--fs-bookmark-a), var(--fs-bookmark-b) 18%, #f8f8ee 87%, #eaede0);
+  border-color: var(--fs-edge);
+  box-shadow: inset 2px 0 var(--fs-bookmark-edge), inset 4px 0 #cbd5bd, inset 0 1px white,
+              0 2px 0 -1px var(--fs-spine-light), 0 4px 5px -3px #25412b26;
+}
+:root[data-theme='forest'] .fs-achievement:is(:hover,:focus-visible) {
+  border-color: var(--fs-bookmark-edge);
+  background: var(--fs-bookmark-light);
+}
+:root[data-theme='forest'] .fs-achievement:active { box-shadow: inset 0 1px 4px #173d2a21; }
+:root[data-theme='forest'] .fs-achievement-icon {
+  position: relative;
+  color: #ffedbc;
+  background: repeating-linear-gradient(85deg, transparent 0 1px, #c5dabc1a 1px 2px),
+              linear-gradient(105deg, var(--fs-bookmark-ink), #387059 50%, var(--fs-bookmark-ink));
+  box-shadow: inset 1px 0 #95b092, inset -1px 0 #95b092;
+}
+:root[data-theme='forest'] .fs-achievement-icon::before {
+  content: '';
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  top: 2px;
+  left: calc(50% - 2px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 33% 24%, #fff5bf, #cfa360 69%, #866233);
+  box-shadow: 0 1px 1px #102d2094;
+}
+:root[data-theme='forest'] .fs-achievement-icon svg { margin: 3px 0 0; }
+:root[data-theme='forest'] .fs-achievement-arrow { color: var(--fs-bookmark-ink); }
+
+/* The series stays discontinuous at missing observations. The guide is
+   centred on the same seven columns as the individual interactive marks. */
+:root[data-theme='forest'] .fs-rhythm { --fs-chart: var(--fs-keys); margin-block-end: 14px; }
+:root[data-theme='forest'] .fs-panel-heading {
+  flex-wrap: wrap;
+  gap: 3px 10px;
+}
+:root[data-theme='forest'] .fs-panel-heading h3 { font-size: var(--text-body); font-weight: 620; }
+:root[data-theme='forest'] #fs-rhythm-reading { text-align: right; min-width: 0; }
+:root[data-theme='forest'] .fs-rhythm-plot>svg {
+  background: linear-gradient(90deg, transparent calc(50% - .5px), #3f6b5015 calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)) 0 0 / calc(100% / 7) 100%;
+}
+:root[data-theme='forest'] .fs-rhythm-guide { stroke: #58785e40; stroke-width: .8; stroke-dasharray: 1.5 4; }
+:root[data-theme='forest'] .fs-rhythm-line { stroke-width: 1.85; }
+:root[data-theme='forest'] #fs-rhythm-wash stop:first-child { stop-opacity: .19; }
+:root[data-theme='forest'] #fs-rhythm-wash stop:last-child { stop-opacity: .012; }
+:root[data-theme='forest'] .fs-rhythm-day small { font: 500 var(--text-caption)/18px var(--font-num),var(--font-ui); }
+:root[data-theme='forest'] .fs-rhythm-day:not([data-state='missing'])>i {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--fs-chart);
+  box-shadow: 0 0 0 1px #fbf9edc9;
+}
+:root[data-theme='forest'] .fs-rhythm-day:last-child:not([data-state='missing'])>i {
+  width: 9px;
+  height: 9px;
+  background: var(--fs-chart);
+  box-shadow: 0 0 0 1px var(--fs-paper), 0 0 0 4px #24634d24;
+}
+:root[data-theme='forest'] .fs-rhythm-day:is(:hover,:focus-visible) {
+  border-radius: 4px;
+  background: #386c5610;
+}
+:root[data-theme='forest'] .fs-rhythm-day:is(:hover,:focus-visible) small { color: var(--fs-chart); font-weight: 650; }
+:root[data-theme='forest'] .fs-rhythm-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:root[data-theme='forest'] .fs-band {
+  height: 11px;
+  border-radius: 3px;
+}
+:root[data-theme='forest'] :is([data-score-segment='keys'],[data-score-component='keys']) {
+  --fs-hatch: linear-gradient(#ffffff0d,transparent);
+}
+:root[data-theme='forest'] :is([data-score-segment='writing'],[data-score-component='writing']) {
+  --fs-hatch: repeating-linear-gradient(126deg,transparent 0 3px,#fdf8de70 3px 4px,transparent 4px 5px);
+}
+:root[data-theme='forest'] :is([data-score-segment='scroll'],[data-score-component='scroll']) {
+  --fs-hatch: radial-gradient(circle at 2px 2px,#ffefc9ad .75px,transparent 1px) 0 0 / 4px 4px;
+}
+:root[data-theme='forest'] :is(.fs-band-segment,.fs-component-name)>i {
+  background: var(--fs-hatch),var(--fs-color);
+}
+:root[data-theme='forest'] .fs-component-name>i {
+  width: 13px;
+  height: 8px;
+  border-radius: 2px;
+}
+:root[data-theme='forest'] .fs-components .fs-component {
+  border: none;
+  border-radius: 4px;
+  background: none;
+  padding: 4px 0 2px;
+  gap: 3px;
+}
+:root[data-theme='forest'] .fs-components .fs-component:enabled:is(:hover,:focus-visible) {
+  background: color-mix(in srgb,var(--fs-color) 7%,transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb,var(--fs-color) 7%,transparent);
+}
+:root[data-theme='forest'] .fs-component-name,
+:root[data-theme='forest'] .fs-component-share { font-size: var(--text-caption); }
+:root[data-theme='forest'] .fs-component-value {
+  color: var(--fs-ink);
+  font: 600 var(--text-body)/1.5 var(--font-num),var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme='forest'] .fs-component[data-pending='true'] .fs-component-value {
+  font: 500 var(--text-caption)/1.65 var(--font-ui);
+  color: var(--fs-muted);
+}
+
+/* A quieter ruled sheet under the fold, with a brass mark for the result. */
+:root[data-theme='forest'] .fs-methods { border-radius: 0 0 var(--radius-panel) var(--radius-panel); }
+:root[data-theme='forest'] .fs-methods>summary {
+  padding-block: 10px;
+  font-size: var(--text-label);
+  color: var(--fs-ink);
+  border-radius: inherit;
+}
+:root[data-theme='forest'] .fs-methods[open]>summary { border-radius: 0; }
+:root[data-theme='forest'] .fs-methods>summary:hover { background: #3b684e08; }
+:root[data-theme='forest'] .fs-methods[open] { background: var(--fs-paper); }
+:root[data-theme='forest'] .fs-calculation-steps { gap: 19px 28px; }
+:root[data-theme='forest'] .fs-step-total {
+  background: #fdfbf2;
+  border-color: var(--paper-edge, #dadccb);
+  border-inline-start: 3px solid var(--fs-rule);
+}
+:root[data-theme='forest'] .fs-step-heading strong { font-size: var(--text-title-sm); }
+:root[data-theme='forest'] .fs-equations {
+  background: repeating-linear-gradient(to bottom, transparent 0 27px, #69806414 27px 28px),var(--fs-formula-paper);
+  padding: 9px 11px;
+}
+:root[data-theme='forest'] .fs-step-total .fs-equations { background-color: transparent; padding-inline: 0; }
+:root[data-theme='forest'] .fs-step-description { color: var(--ink-secondary); line-height: 1.8; }
+:root[data-theme='forest'] .fs-rule-list>div+div {
+  padding-block-start: 10px;
+  border-block-start: 1px dotted var(--fs-edge);
+}
+:root[data-theme='forest'] .fs-rule-list dt { color: var(--fs-title); font-size: var(--text-label); }
+:root[data-theme='forest'] .fs-rule-list dd { line-height: 1.8; }
+:root[data-theme='forest'] .fs-rule-math { font-size: var(--text-body); }
+
+/* The journal is bound on the left. The rosette is printed behind the best
+   score, while the four stamps below are the same dies as on the score card. */
+:root[data-theme='forest'] #fs-achievements-dialog {
+  border-color: #9da98c;
+  border-radius: 7px 16px 16px 7px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fs-bookmark-edge) transparent;
+  background:
+    repeating-linear-gradient(to bottom, #c5ae7a 0 5px,transparent 5px 10px) 5px 0 / 1px 100% no-repeat,
+    linear-gradient(90deg, var(--fs-spine) 10px,#ac9360 10px 11px,var(--fs-spine-shadow) 11px 12px,
+                    var(--fs-spine-light) 12px,var(--fs-spine-gutter) 16px,var(--fs-folio-paper) 22px,#faf9ee 100%);
+  box-shadow: inset 0 1px #fff7db99, 3px 3px 0 -1px #f3f1df,4px 4px 0 -1px #acb497,
+              6px 6px 0 -1px #eeeada,7px 7px 0 -1px #9ba18e,0 23px 80px #182b234a;
+}
+:root[data-theme='forest'] #fs-achievements-dialog::backdrop {
+  background: var(--fs-backdrop);
+  backdrop-filter: blur(3px);
+}
+:root[data-theme='forest'] .fs-journal-head { align-items: center; }
+:root[data-theme='forest'] .fs-journal-heading h3 {
+  font-size: var(--text-title-md);
+  letter-spacing: .05em;
+}
+:root[data-theme='forest'] .fs-journal-close {
+  background: var(--fs-paper);
+  border-color: var(--fs-edge);
+  box-shadow: inset 0 -2px #dfe5d580;
+}
+:root[data-theme='forest'] .fs-journal-close:hover { color: var(--fs-paper); background: var(--fs-keys); }
+:root[data-theme='forest'] .fs-journal-record {
+  border-color: var(--fs-record-ink);
+  background: repeating-linear-gradient(130deg,transparent 0 3px,#ecf6d906 3px 4px),
+              linear-gradient(105deg,var(--fs-record-ink) 33%, var(--fs-record-sheen));
+  box-shadow: inset 3px 0 var(--brass), inset 5px 0 #c9bd884f, inset 0 1px #ffffff33;
+}
+:root[data-theme='forest'] .fs-journal-record::before,
+:root[data-theme='forest'] .fs-journal-record::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  z-index: -1;
+  width: 162px;
+  height: 162px;
+  bottom: -40px;
+  right: -20px;
+  border-radius: 50%;
+}
+:root[data-theme='forest'] .fs-journal-record::before {
+  background: repeating-conic-gradient(#eddfac38 0deg .8deg, transparent .8deg 5deg);
+  mask: radial-gradient(circle, transparent 18%, #000 32% 48%, transparent 49%, #000 50% 62%, transparent 64%);
+}
+:root[data-theme='forest'] .fs-journal-record::after {
+  border: 1px solid #ebd4993d;
+  background: repeating-radial-gradient(circle,transparent 0 12px,#f3edbc22 12.5px 13px);
+  box-shadow: 0 0 0 4px #ebd49912,0 0 0 5px #ebd49926;
+}
+:root[data-theme='forest'] .fs-journal-body>h4 { margin-top: 20px; font-size: var(--text-label); }
+:root[data-theme='forest'] .fs-journal-ranks {
+  padding-block: 12px;
+  border-color: var(--paper-edge);
+}
+:root[data-theme='forest'] .fs-journal-ranks>div {
+  gap: 1px;
+  padding-block: 4px 6px;
+}
+:root[data-theme='forest'] .fs-journal-ranks>div+div { border-color: #d6dbc787; }
+:root[data-theme='forest'] .fs-journal-ranks>div.is-current {
+  border-radius: 4px;
+  background: #e8eee288;
+  box-shadow: inset 0 -2px var(--brass);
+}
+:root[data-theme='forest'] .fs-journal-ranks dt {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  text-decoration: none;
+}
+:root[data-theme='forest'] .fs-journal-plate {
+  display: block;
+  width: clamp(39px,12vw,51px);
+  height: auto;
+  overflow: visible;
+}
+:root[data-theme='forest'] .fs-journal-plate .fs-plate-metal {
+  animation: none;
+  filter: drop-shadow(0 1px 1px #4e563b32);
+}
+:root[data-theme='forest'] .fs-journal-ranks dd {
+  font: 550 var(--text-label)/1.5 var(--font-num),var(--font-ui);
+  color: var(--fs-muted);
+}
+:root[data-theme='forest'] .fs-journal-body>p { line-height: 1.8; }
+:root[data-theme='forest'] .fs-journal-body>p:empty { margin: 0; }
+
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-theme='forest'] .fs-achievement,
+  :root[data-theme='forest'] .fs-methods>summary,
+  :root[data-theme='forest'] .fs-component,
+  :root[data-theme='forest'] .fs-rhythm-day {
+    transition: background-color 130ms ease-out, border-color 130ms ease-out, box-shadow 130ms ease-out;
+  }
+  :root[data-theme='forest'] .fs-achievement-icon { transition: translate 155ms ease-out; }
+  :root[data-theme='forest'] .fs-achievement:is(:hover,:focus-visible) .fs-achievement-icon { translate: 0 -2px; }
+  :root[data-theme='forest'] .fs-methods>summary>i { transition: transform 165ms ease-out; }
+  :root[data-theme='forest'] #fs-achievements-dialog[open] { animation: fs-unbind 175ms ease-out; }
+  @keyframes fs-unbind {
+    from { opacity: 0; translate: 0 5px; }
+    to { opacity: 1; translate: none; }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root[data-theme='forest'] .fs-stage[data-blooming='true']::after {
+    border: 2px solid var(--fs-rule);
+    box-shadow: 0 0 0 3px #b2c6a63d;
+  }
+}
+@media (max-width:1000px) and (min-width:701px) {
+  :root[data-theme='forest'] .fs-main { grid-template-columns: 151px minmax(0,1fr); gap: 14px; padding-inline: 17px; }
+  :root[data-theme='forest'] .fs-stage { width: 151px; height: 170px; }
+  :root[data-theme='forest'] .fs-medal { width: 145px; height: 145px; }
+  :root[data-theme='forest'] .fs-medal-face>strong { font-size: 54px; }
+  :root[data-theme='forest'] .fs-medal-ribbon { left: 15px; right: 9px; padding-block: 5px; }
+  :root[data-theme='forest'] .fs-sprig { left: -16px; width: 186px; height: 168px; }
+  :root[data-theme='forest'] .fs-content { gap: 14px; }
+  :root[data-theme='forest'] .fs-content .fs-breakdown { padding-inline-start: 13px; }
+  :root[data-theme='forest'] .fs-component-name { flex-wrap: wrap; }
+  :root[data-theme='forest'] .fs-component-share { margin-inline-start: 0; }
+  :root[data-theme='forest'] .fs-component-value { font-size: var(--text-label); }
+}
+@media (max-width:700px) {
+  :root[data-theme='forest'] .fs-main { gap: 13px 18px; }
+  :root[data-theme='forest'] .fs-head { grid-template-columns: minmax(0,max-content) minmax(0,1fr); }
+  :root[data-theme='forest'] .fs-reading { margin-block: 5px 3px; min-height: 0; }
+  :root[data-theme='forest'] .fs-reading>strong[data-digits='normal'] { font-size: 44px; }
+  :root[data-theme='forest'] .fs-medal-ribbon { font-size: 10px; padding-block: 4px; letter-spacing: .08em; }
+  :root[data-theme='forest'] .fs-medal-face>strong { font-size: 46px; }
+  :root[data-theme='forest'] .fs-component-name { font-size: var(--text-caption); }
+  :root[data-theme='forest'] .fs-component-value { font-size: var(--text-label); }
+  :root[data-theme='forest'] .fs-content .fs-components { gap: 8px; margin-top: 6px; }
+  :root[data-theme='forest'] .fs-methods>summary { gap: 8px; }
+}
+@media (max-width:450px) {
+  :root[data-theme='forest'] .fs-heading-line h2 { font-size: var(--text-body); }
+  :root[data-theme='forest'] .fs-main { gap: 13px 16px; }
+  :root[data-theme='forest'] .fs-medal-face>strong { font-size: 38px; }
+  :root[data-theme='forest'] .fs-medal-ribbon { font-size: 9px; padding-block: 3px; }
+  :root[data-theme='forest'] .fs-reading>strong[data-digits='normal'] { font-size: 38px; }
+  :root[data-theme='forest'] .fs-achievement { box-shadow: inset 0 1px var(--fs-paper); }
+  :root[data-theme='forest'] .fs-achievement-icon { width: 18px; height: 24px; }
+  :root[data-theme='forest'] .fs-status-line { gap: 0 6px; }
+  :root[data-theme='forest'] .fs-component-value { font-size: var(--text-caption); }
+  :root[data-theme='forest'] .fs-component-name { gap: 4px; }
+  :root[data-theme='forest'] .fs-component-name>i { width: 10px; }
+  :root[data-theme='forest'] .fs-journal-head { padding-left: 25px; }
+  :root[data-theme='forest'] .fs-journal-body { padding-left: 25px; }
+  :root[data-theme='forest'] .fs-journal-record::before,
+  :root[data-theme='forest'] .fs-journal-record::after {
+    right: -48px;
+    opacity: .64;
+  }
+  :root[data-theme='forest'] .fs-rule-list>div { display: block; }
+  :root[data-theme='forest'] .fs-rule-list dt { margin-bottom: 2px; }
+}
+@media (max-width:360px) {
+  :root[data-theme='forest'] .fs-main { gap: 12px; }
+  :root[data-theme='forest'] .fs-medal-ribbon { left: 7px; right: 4px; }
+  :root[data-theme='forest'] .fs-medal-face>strong { font-size: 34px; }
+  :root[data-theme='forest'] .fs-reading>strong[data-digits='normal'] { font-size: 34px; }
+  :root[data-theme='forest'] .fs-journal-ranks dt { font-size: var(--text-label); }
+}
+@media print {
+  :root[data-theme='forest'] .forest-toy,
+  :root[data-theme='forest'] #fs-achievements-dialog { display: none; }
+  :root[data-theme='forest'] .forest-score { box-shadow: none; background: white; }
+}

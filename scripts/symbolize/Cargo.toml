@@ -1,0 +1,35 @@
+[package]
+name = "space-symbolize"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+# Independent developer tool. No production package depends on DWARF readers.
+[workspace]
+
+[dependencies]
+addr2line = { version = "=0.25.1", default-features = false, features = ["loader", "rustc-demangle"] }
+serde_json = "1"
+
+[dev-dependencies]
+windows-sys = { version = "=0.52.0", features = [
+    "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel", "Win32_System_Memory", "Win32_System_Threading"
+] }
+
+[[example]]
+name = "trace_probe"
+path = "../../tests/diagnostics/probe.rs"
+
+[[example]]
+name = "trace_bridge"
+path = "../../tests/diagnostics/bridge.rs"
+crate-type = ["cdylib"]
+
+[profile.diagnostic]
+inherits = "release"
+debug = "full"
+strip = "none"
+codegen-units = 1
+lto = "thin"

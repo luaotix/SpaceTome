@@ -1,0 +1,2092 @@
+//! Draw into the same private, process-owned DIB as the existing panel tests.
+use super::*;
+use std::sync::Arc;
+use window::use_state;
+
+/// The tray menu pumps messages even while the launcher is hidden.
+/// Mark the synthetic catalog ready before that first message loop.
+pub(crate) fn prepare_fixture() {
+    use_state(|s| {
+        assert!(s.index.pending.is_none());
+        s.index.scanned = Some(Instant::now());
+    })
+    .unwrap();
+}
+pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
+    let h = use_state(|s| {
+        assert!(s.index.pending.is_none());
+        s.stats.day = Local::now().date_naive().to_string();
+        let mut snap = space_monitor_core::config::Snapshot::default();
+        for (i, v) in [
+            "92 KB/s", "1.4 MB/s", "16%", "52%", "8%", "43°", "46°", "35°",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            snap.values[i] = v.into()
+        }
+        s.stats.live = Some(snap);
+        s.stats.monitor = Some(Box::new(service::overview::Traffic {
+            day: s.stats.day.clone(),
+            down: Some(3543348019),
+            up: Some(734003200),
+            sampled: Some(30840000),
+            online: Some(25200000),
+            enabled: true,
+            hours: [
+                Some([
+                    250, 30, 0, 0, 0, 0, 20, 150, 516, 1950, 840, 1250, 1630, 460, 270, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0,
+                ]),
+                Some([60; 24]),
+            ],
+        }));
+        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        let sta = space_platform::com::Apartment::new().ok();
+        for (i, (name, exe)) in [
+            ("记事本", "notepad"),
+            ("计算器", "calc"),
+            ("任务管理器", "Taskmgr"),
+            ("资源管理器", "mmc"),
+            ("终端", "cmd"),
+            ("远程桌面", "mstsc"),
+            ("字符映射表", "charmap"),
+            ("磁盘清理", "cleanmgr"),
+            ("系统信息", "msinfo32"),
+            ("性能监视器", "perfmon"),
+            ("音量合成器", "sndvol"),
+            ("控制面板", "control"),
+            ("电话拨号", "dialer"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let exe = system.join(format!("{exe}.exe"));
+            let path = exe.to_string_lossy().to_string();
+            let id = path.to_lowercase();
+            for px in [
+                32,
+                40,
+                48,
+                50,
+                64,
+                (32. * s.scale).round() as i32,
+                60,
+                78,
+                80,
+                59,
+                45,
+                (40. * s.scale).round() as i32,
+                (30. * s.scale).round() as i32,
+            ] {
+                s.icons.images.entry((path.clone(), px)).or_insert_with(|| {
+                    sta.as_ref()
+                        .and_then(|apt| FileIcon::shell(apt, &path, px))
+                        .or_else(|| FileIcon::load(&exe))
+                });
+            }
+            if i < 6 {
+                s.cfg.recent.push(id.clone());
+            } else {
+                s.cfg.pins.push(id.clone());
+            }
+            s.index.apps.push(Arc::new(Item {
+                id,
+                path,
+                name: name.into(),
+                source: Source::App("开始菜单"),
+                tokens: vec![name.into()],
+            }));
+        }
+        s.cfg
+            .recent
+            .extend(["spacetome:notes".into(), "spacetome:jilu".into()]);
+        s.cfg.pins.push("spacetome:layout".into());
+        s.cfg.sites.push(prefs::Site {
+            folder: String::new(),
+            id: "a".into(),
+            name: "知乎".into(),
+            url: "https://www.zhihu.com/".into(),
+        });
+        s.cfg.history = vec!["历史记录示例".into(), "33".into()];
+        s.index.sync(&s.cfg);
+        s.h
+    })
+    .unwrap();
+    chords(h);
+    let (_popup, other) =
+        unsafe { popup("SpaceTome.TestFocus", "test", Some(DefWindowProcW)).unwrap() };
+    launch_chords(h, other);
+    open();
+    assert!(unsafe { IsWindowVisible(h) != 0 });
+    let blur = || unsafe {
+        ShowWindow(other, SW_SHOW);
+        SetForegroundWindow(other);
+        SetActiveWindow(other);
+        assert_ne!(GetActiveWindow(), h);
+        // Deactivation leaves a retained panel underneath the newly active window.
+        assert_eq!(GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
+        assert_eq!(GetWindowLongW(other, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
+        assert_ne!(
+            SetWindowPos(
+                other,
+                HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+            ),
+            0
+        );
+        let mut above = GetWindow(h, GW_HWNDPREV);
+        while above != 0 && above != other {
+            above = GetWindow(above, GW_HWNDPREV);
+        }
+        assert_eq!(above, other);
+        assert_ne!(GetForegroundWindow(), h);
+        let mut msg: MSG = zeroed();
+        let code = window::BLURRED;
+        assert_ne!(PeekMessageW(&mut msg, h, code, code, PM_REMOVE), 0);
+        DispatchMessageW(&msg);
+        ShowWindow(other, SW_HIDE);
+        if IsWindowVisible(h) == 0 {
+            return false;
+        }
+        SetActiveWindow(h);
+        true
+    };
+    let search = use_state(|s| s.edits[0]).unwrap();
+    test_ctrl_d(search, false);
+    assert!(crate::popup::fixture_down(h, true).is_none());
+    assert!(blur());
+    use_state(|s| {
+        assert!(s.pinned && s.picker.is_none());
+        s.dispatch("example".into(), false, None, "test");
+        assert!(s.visible);
+        s.main_page(None);
+    });
+    capture(h, "launch-pinned");
+    test_ctrl_d(search, true);
+    use_state(|s| {
+        assert_eq!(s.picker, Some(Picker::Location));
+        s.perform(Op::Section(Section::Appearance));
+        s.perform(Op::Appearance(AppearancePage::Typography));
+    });
+    capture(h, "launch-pinned-settings");
+    test_ctrl_d(settings_hwnd(), false);
+    assert_eq!(use_state(|s| s.pinned), Some(false));
+    assert!(!blur());
+    assert!(!shown(settings_hwnd()));
+    use_state(|s| {
+        s.invoke();
+        assert!(s.visible && s.page == Page::Settings && s.options.section == Section::Appearance);
+        assert!(unsafe { IsWindowVisible(settings_hwnd()) } != 0);
+        s.dismiss(false);
+    });
+    open();
+    test_ctrl_d(search, false);
+    unsafe {
+        SendMessageW(h, WM_CLOSE, 0, 0);
+    }
+    assert!(!shown(h));
+    open();
+    assert_eq!(use_state(|s| s.pinned), Some(false));
+    measure_transitions(h);
+    capture(h, "launch-today");
+    verify_hover(
+        h,
+        &[
+            (173, 103),
+            (84, 232),
+            (474, 232),
+            (211, 396),
+            (382, 396),
+            (620, 410),
+            (772, 102),
+        ],
+    );
+    for (tab, name) in [
+        (Some(Tab::Tools), "launch-tools"),
+        (Some(Tab::Monitor), "launch-monitor"),
+        (None, "launch-quick"),
+    ] {
+        use_state(|s| s.main_page(tab));
+        capture(h, name);
+    }
+    for (theme, name) in [
+        ("Senyu", "launch-senyu"),
+        ("Glass", "launch-glass"),
+        ("White", "launch-white"),
+        ("Nord", "launch-nord"),
+    ] {
+        use_state(|s| {
+            s.theme = theme.into();
+            s.arrange(false);
+        });
+        capture(h, name);
+        let art = draw::palette(theme).art;
+        if let Some(image) = art.panorama().filter(|img| img.opening_count() > 0) {
+            let lake = art == space_theme::Art::Lake;
+            unsafe {
+                crate::window_tests::motion::check_home(h, image.opening_count(), lake, || {
+                    draw::active_opening(art)
+                });
+            }
+        }
+        let measure_lake = std::env::var("SPACE_MOTION_TIMING").is_ok_and(|v| v == "Senyu");
+        if theme == if measure_lake { "Senyu" } else { "Nord" } {
+            unsafe {
+                // This test never writes to a user's settings or relies on
+                // the calling checkout's theme selection.
+                let unique = format!(
+                    "motion-profile-{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_nanos()
+                );
+                let root = crate::test_output::root().join(unique);
+                std::fs::create_dir(&root).unwrap();
+                let mut profile = space_storage::theme::Source::open(&root, 0);
+                profile.update(|s| s.theme = theme.into()).unwrap();
+                let ids = |s: &State| {
+                    s.results
+                        .rows
+                        .iter()
+                        .map(|item| item.id.clone())
+                        .collect::<Vec<_>>()
+                };
+                let (prior, rows) =
+                    use_state(|s| (std::mem::replace(&mut s.appearance, profile), ids(s))).unwrap();
+                crate::window_tests::motion::costs(h, |mode| {
+                    use_state(|s| {
+                        s.perform(Op::Motion(mode));
+                        assert_eq!(s.appearance.settings().motion, mode);
+                        assert_eq!(s.theme, theme);
+                    })
+                    .unwrap();
+                });
+                use_state(|s| {
+                    s.appearance = prior;
+                    crate::view::appearance::install(s.appearance.settings());
+                    assert!(s.index.pending.is_none());
+                    assert_eq!(
+                        ids(s),
+                        rows,
+                        "synthetic catalog changed during the motion test"
+                    );
+                })
+                .unwrap();
+            }
+        }
+        verify_hover(h, &[(163, 169), (75, 309), (694, 42), (202, 407)]);
+        use_state(|s| s.main_page(Some(Tab::Today)));
+        capture(h, &format!("{name}-today"));
+        if draw::palette(theme).continuous() {
+            verify_hover(h, &[(186, 236), (422, 240), (207, 394), (365, 394)]);
+        }
+        if theme == "Nord" {
+            let before = print::CLOCK.with(|t| t.replace(1235));
+            capture(h, "launch-nord-night");
+            print::CLOCK.with(|t| t.set(before));
+        }
+        use_state(|s| s.perform(Op::Section(Section::Appearance)));
+        capture(h, &format!("{name}-settings"));
+        if space_theme::find(theme).unwrap().available {
+            for (module, screen) in [
+                (space_theme::Module::Host, "gallery"),
+                (space_theme::Module::Sound, "mixer-policy"),
+                (space_theme::Module::Notes, "note-policy"),
+                (space_theme::Module::Clip, "clip-policy"),
+            ] {
+                use_state(|s| s.perform(Op::Appearance(AppearancePage::Choose(module))));
+                capture(h, &format!("{name}-{screen}"));
+                if module == space_theme::Module::Host && theme == "Nord" {
+                    exercise_large_catalog(h, &capture);
+                }
+                use_state(|s| s.settings_back());
+            }
+        }
+        use_state(|s| s.perform(Op::Appearance(AppearancePage::Typography)));
+        unsafe { super::super::fixture() }
+        capture(h, &format!("{name}-typography"));
+        if draw::palette(theme).continuous() {
+            verify_editor_surface(h);
+        }
+        use_state(|s| s.settings_back());
+        if space_theme::find(theme).unwrap().available {
+            use_state(|s| s.perform(Op::Section(Section::Keys)));
+            capture(h, &format!("{name}-keys"));
+            use_state(|s| s.perform(Op::Edit(Editor::Site)));
+            capture(h, &format!("{name}-sites"));
+            use_state(|s| s.main_page(Some(Tab::Tools)));
+            capture(h, &format!("{name}-tools"));
+            use_state(|s| s.main_page(Some(Tab::Monitor)));
+            capture(h, &format!("{name}-monitor"));
+        }
+        use_state(|s| s.main_page(None));
+    }
+    use_state(|s| {
+        s.theme = "Mist".into();
+        s.perform(Op::Settings);
+    });
+    capture(h, "launch-settings");
+    for (op, name) in [
+        (Op::Edit(Editor::Site), "launch-sites"),
+        (Op::Edit(Editor::Type), "launch-types"),
+        (Op::Edit(Editor::Folder), "launch-folders"),
+        (Op::KeyScope(KeyGroup::Panel), "launch-hotkey"),
+        (Op::Section(Section::Dashboard), "launch-personalize"),
+        (Op::Section(Section::Search), "launch-preferences"),
+        (Op::Section(Section::Keys), "launch-shortcuts"),
+        (Op::KeyScope(KeyGroup::Global), "launch-modules"),
+        (Op::Function(51), "launch-recording"),
+        (Op::Section(Section::Sound), "launch-mixer"),
+        (Op::Section(Section::Control), "launch-control"),
+        (Op::Section(Section::Snippets), "launch-snippets-settings"),
+        (Op::Section(Section::Input), "launch-input"),
+        (Op::Section(Section::About), "launch-about"),
+        (Op::About(AboutPage::Credits), "launch-credits"),
+        (Op::Section(Section::Monitor), "launch-readings"),
+        (Op::MonitorSettings(4), "launch-refresh"),
+        (Op::MonitorSettings(5), "launch-taskbar-glass"),
+        (Op::MonitorSettings(6), "launch-hardware"),
+        (Op::Section(Section::Appearance), "launch-appearance"),
+    ] {
+        use_state(|s| {
+            s.perform(op);
+            if op == Op::Function(51) {
+                s.options.held_space = Some(1);
+            }
+        });
+        if unsafe { IsWindowVisible(settings_hwnd()) != 0 } {
+            unsafe { super::super::fixture() }
+        }
+        capture(h, name);
+        for sample in space_theme::available().filter(|s| s.palette.continuous()) {
+            use_state(|s| {
+                s.theme = sample.id.into();
+                s.arrange(false);
+            });
+            if unsafe { IsWindowVisible(settings_hwnd()) != 0 } {
+                unsafe { super::super::fixture() }
+            }
+            capture(
+                h,
+                &name.replace(
+                    "launch-",
+                    &format!("launch-{}-", sample.id.to_ascii_lowercase()),
+                ),
+            );
+        }
+        use_state(|s| {
+            s.theme = "Mist".into();
+            s.arrange(false);
+        });
+    }
+    use_state(|s| {
+        s.perform(Op::Section(Section::Search));
+        s.options.find = "GPL".into();
+        let hits = s.setting_matches();
+        assert_eq!(hits[0].1, Op::About(AboutPage::Credits));
+        s.perform(Op::SettingHit(0));
+        assert_eq!(s.options.section, Section::About);
+        assert_eq!(s.options.about, AboutPage::Credits);
+        assert!(!s.finding());
+        s.settings_back();
+        assert_eq!(s.options.about, AboutPage::Overview);
+        s.settings_back();
+        assert_eq!(s.options.find, "GPL");
+    });
+    let before = use_state(|s| {
+        s.main_page(None);
+        s.generation
+    })
+    .unwrap();
+    // One native burst, with a correction, then an action that beats the
+    // posted refresh. The next action must already see the corrected row.
+    unsafe {
+        for c in ['知', '乎', 'x', '\x08'] {
+            SendMessageW(search, WM_CHAR, c as usize, 1);
+        }
+        assert_eq!(window::text(search), "知乎");
+        let code = window::QUERY_CHANGED;
+        let mut msg = zeroed();
+        assert_ne!(PeekMessageW(&mut msg, h, code, code, PM_REMOVE), 0);
+        use_state(|s| {
+            assert_eq!(s.generation, before + 1);
+            assert_eq!(s.query, "知乎");
+            assert_eq!(s.results.rows[0].id, "site:a");
+        })
+        .unwrap();
+        DispatchMessageW(&msg);
+        assert_eq!(PeekMessageW(&mut msg, h, code, code, PM_REMOVE), 0);
+        assert_eq!(use_state(|s| s.generation), Some(before + 1));
+    }
+    capture(h, "launch-site");
+    use_state(|s| {
+        // The remaining screenshots supply their own queries. Don't save
+        // the synthetic keystrokes in the unrelated history fixture.
+        assert!(std::mem::take(&mut s.pending_query));
+        s.query = "AI".into();
+        window::set(s.edits[0], &s.query);
+        assert_eq!(
+            unsafe { SendMessageW(search, windows_sys::Win32::UI::Controls::EM_GETSEL, 0, 0) },
+            0x0002_0002
+        );
+        s.refresh();
+        assert_eq!(s.results.rows.len(), 3);
+    });
+    capture(h, "launch-web-ai");
+    for theme in ["Senyu", "Nord", "White", "Glass", "Mist"] {
+        use_state(|s| {
+            s.theme = theme.into();
+            s.arrange(false);
+        });
+        capture(h, &format!("launch-globe-{theme}"));
+        verify_hover(h, &[(104, 113), (105, 161), (106, 209)]);
+        if matches!(theme, "Mist" | "Nord" | "Senyu") {
+            for (scale, suffix) in [(1.0, "100"), (1.25, "125"), (2.0, "200")] {
+                fixture_scale(scale);
+                capture(h, &format!("launch-globe-{theme}-{suffix}"));
+            }
+        }
+    }
+    use_state(|s| {
+        s.query = "网".into();
+        window::set(s.edits[0], &s.query);
+        s.results.rows = (0..6)
+            .map(|i| {
+                let mut item = (*s.index.apps[i]).clone();
+                item.name = format!("示例网盘 {}", i + 1);
+                Arc::new(item)
+            })
+            .collect();
+        s.results.total = 6;
+        s.results.selected = 2;
+        s.arrange(false);
+    });
+    capture(h, "launch-search");
+    use_state(|s| {
+        s.theme = "Glass".into();
+        s.arrange(false);
+    });
+    capture(h, "launch-glass-search");
+    use_state(|s| {
+        s.theme = "Senyu".into();
+        s.arrange(false);
+    });
+    capture(h, "launch-senyu-search");
+    verify_hover(h, &[(171, 112), (170, 260), (694, 42)]);
+    use_state(|s| {
+        s.theme = "Nord".into();
+        s.arrange(false);
+    });
+    capture(h, "launch-nord-search");
+    verify_hover(h, &[(171, 112), (170, 260), (694, 42)]);
+    use_state(|s| {
+        s.theme = "Mist".into();
+        s.arrange(false);
+    });
+    verify_hover(h, &[(171, 112), (170, 260), (694, 42)]);
+    use_state(|s| {
+        s.query = "样本".into();
+        window::set(s.edits[0], &s.query);
+        s.file_mode = true;
+        s.results.rows = (1..=5)
+            .map(|i| Item::disk(&format!(r"E:\示例\样本 第{i:02}章.txt"), false))
+            .collect();
+        s.results.total = 13;
+        s.arrange(false);
+    });
+    capture(h, "launch-files");
+    use_state(|s| {
+        s.perform(Op::ToggleHistory);
+    });
+    capture(h, "launch-history");
+    for t in space_theme::available() {
+        use_state(|s| {
+            s.theme = t.id.into();
+            s.arrange(false);
+        });
+        capture(h, &format!("suite-{}-history", t.id));
+    }
+    use_state(|s| {
+        s.theme = "Mist".into();
+        s.arrange(false);
+    });
+    let saved = use_state(|s| {
+        s.main_page(None);
+        let saved = s.results.rows.clone();
+        let mut custom = (*s.index.sites[0]).clone();
+        custom.name = "示例站点".into();
+        custom.path = "https://example.org/".into();
+        s.results.rows[1] = s.index.sites[1].clone();
+        s.results.rows[3] = s.index.sites[3].clone();
+        let start = s.results.top;
+        s.results.rows[start] = s.index.sites[0].clone();
+        s.results.rows[start + 1] = s.index.sites[2].clone();
+        s.results.rows[start + 2] = s.index.sites[4].clone();
+        s.results.rows[start + 3] = s.index.sites[5].clone();
+        s.results.rows[start + 4] = s.index.sites[6].clone();
+        s.results.rows[start + 5] = s.index.sites[7].clone();
+        s.results.rows[start + 6] = Arc::new(custom);
+        s.theme = "Nord".into();
+        s.arrange(false);
+        saved
+    })
+    .unwrap();
+    capture(h, "launch-globe-quick-Nord");
+    verify_hover(h, &[(180, 164), (380, 164), (87, 312), (675, 311)]);
+    use_state(|s| {
+        s.theme = "Mist".into();
+        s.arrange(false);
+    });
+    capture(h, "launch-globe-quick-Mist");
+    use_state(|s| s.results.rows = saved);
+    tag_badges(h, &capture);
+    adaptive_home(h, search, &capture);
+    reopen_panel(h, &capture);
+    use_state(|s| {
+        s.main_page(None);
+        let mut long = (*s.results.rows[0]).clone();
+        long.name = "Windows 应用程序与系统管理工具".into();
+        s.results.rows[0] = Arc::new(long);
+    });
+    for (scale, name) in [
+        (1.0, "launch-100"),
+        (1.25, "launch-125"),
+        (2.0, "launch-200"),
+    ] {
+        fixture_scale(scale);
+        capture(h, name);
+        use_state(|s| {
+            s.theme = "Nord".into();
+            s.arrange(false);
+        });
+        fixture_scale(scale);
+        capture(h, &name.replace("launch-", "launch-nord-"));
+        verify_sky_alignment(h, search, scale);
+        use_state(|s| {
+            s.theme = "Senyu".into();
+            s.arrange(false);
+        });
+        fixture_scale(scale);
+        capture(h, &name.replace("launch-", "launch-senyu-"));
+        verify_sky_alignment(h, search, scale);
+        use_state(|s| {
+            s.theme = "Mist".into();
+            s.arrange(false);
+        });
+    }
+    use_state(|s| {
+        s.theme = "Glass".into();
+        s.arrange(false);
+        unsafe { s.glass.check_backdrop(h) }
+        s.theme = "Mist".into();
+        s.arrange(false);
+        s.hide(false);
+    });
+}
+
+fn reopen_panel(h: HWND, capture: &impl Fn(HWND, &str)) {
+    let cfg = use_state(|s| s.cfg.clone()).unwrap();
+    for theme in space_theme::THEMES.iter().map(|t| t.id) {
+        use_state(|s| {
+            s.theme = theme.into();
+            s.cfg.hotkey = prefs::key(2, 32);
+            s.perform(Op::Section(Section::Dashboard));
+            s.dismiss(false);
+            assert!(!s.visible);
+            s.invoke();
+            assert_eq!(s.page, Page::Settings);
+            assert_eq!(s.options.section, Section::Dashboard);
+            assert!(s.closed.is_none());
+        });
+        capture(h, &format!("resume-settings-{theme}"));
+        verify_hover(
+            h,
+            &[(474, 454), (556, 454), (640, 454), (720, 454), (808, 454)],
+        );
+    }
+    use_state(|s| {
+        s.theme = "Mist".into();
+        s.cfg.resume_seconds = 0;
+        s.arrange(false);
+    });
+    capture(h, "resume-off-Mist");
+    use_state(|s| {
+        s.dismiss(false);
+        assert!(s.closed.is_none());
+        s.invoke();
+        assert!(s.quick());
+        s.cfg.resume_seconds = 30;
+        s.main_page(Some(Tab::Today));
+        s.cumulative = true;
+        s.dismiss(false);
+        s.closed.as_mut().unwrap().at -= Duration::from_secs(28);
+        s.invoke();
+        assert_eq!(s.display(), Some(Tab::Today));
+        assert!(s.cumulative);
+        s.dismiss(false);
+        s.closed.as_mut().unwrap().at -= Duration::from_secs(31);
+        s.invoke();
+        assert!(s.quick() && !s.cumulative);
+
+        s.cfg.pins[0] = s.cfg.recent[0].clone();
+        s.main_page(None);
+        s.results.selected = s.results.top;
+        s.dismiss(false);
+        s.invoke();
+        assert_eq!(s.results.selected, s.results.top);
+        assert!(s.results.top > 0);
+
+        s.page = Page::All;
+        s.rebuild(10, false, false);
+        assert!(s.count() > 2);
+        s.results.selected = 2;
+        let item = s.results.rows[2].id.clone();
+        s.perform(Op::Settings);
+        s.perform(Op::Section(Section::Keys));
+        s.perform(Op::KeyScope(KeyGroup::Global));
+        s.perform(Op::Next);
+        let offset = s.options.key_offset;
+        assert!(offset > 0);
+        s.perform(Op::Function(51));
+        assert!(s.options.recording.is_some());
+        s.dismiss(false);
+        s.invoke();
+        assert_eq!(s.options.key_offset, offset);
+        assert_eq!(s.options.key_group, KeyGroup::Global);
+        assert!(s.options.recording.is_none());
+        s.perform(Op::KeyScope(KeyGroup::Panel));
+        s.perform(Op::Function(hotkey::FIXED));
+        s.perform(Op::PrefixPart(1));
+        s.dismiss(false);
+        s.invoke();
+        assert!(s.options.prefix.is_none());
+        assert_eq!(s.key_for(hotkey::FIXED).mods, 18);
+        s.perform(Op::Back);
+        assert_eq!(s.page, Page::All);
+        assert_eq!((s.results.start, s.results.selected), (10, 2));
+        assert_eq!(s.results.rows[2].id, item);
+
+        s.page = Page::History;
+        s.rebuild(0, false, false);
+        s.results.selected = 1;
+        let term = s.cfg.history[1].clone();
+        s.dismiss(false);
+        s.cfg.history.insert(0, "另一次搜索".into());
+        s.invoke();
+        assert_eq!(s.cfg.history[s.results.selected], term);
+        s.main_page(Some(Tab::Monitor));
+        s.dismiss(false);
+    });
+    // Explicit entry points bypass the previous page.
+    open();
+    use_state(|s| {
+        assert_eq!(s.display(), Some(Tab::Today));
+        s.cfg = cfg;
+        s.main_page(None);
+    });
+}
+
+fn inline_keys(h: HWND, theme: &str, capture: &impl Fn(HWND, &str)) {
+    use hotkey::{FIXED, RECENT, RESULTS};
+    use shortcuts::PrefixPlan;
+    capture(h, &format!("inline-keys-{theme}"));
+    use_state(|s| {
+        s.perform(Op::Function(FIXED));
+        assert_eq!(unsafe { GetFocus() }, h);
+        assert!(s.options.prefix.is_some() && !s.modal);
+        s.perform(Op::PrefixPart(1));
+        assert_eq!(s.options.prefix.unwrap().mods, 19);
+        assert_eq!(s.key_for(FIXED).mods, 18);
+        assert_eq!(s.prefix_plan(), Some(PrefixPlan::Ready));
+    });
+    capture(h, &format!("inline-edit-{theme}"));
+    verify_hover(
+        h,
+        &[
+            (325, 401),
+            (394, 401),
+            (466, 401),
+            (534, 401),
+            (400, 355),
+            (702, 401),
+            (792, 401),
+        ],
+    );
+    use_state(|s| s.perform(Op::PrefixPart(4)));
+    if theme == "White" {
+        capture(h, "inline-max-White");
+    }
+    use_state(|s| {
+        s.perform(Op::PrefixPart(prefs::SPACE));
+        assert_eq!(s.prefix_plan(), Some(PrefixPlan::Invalid));
+        s.perform(Op::ApplyPrefix);
+        assert_eq!(s.options.prefix.unwrap().mods, 7);
+        assert_eq!(s.key_for(FIXED).mods, 18);
+    });
+    if theme == "Mist" {
+        capture(h, "inline-invalid-Mist");
+    }
+    use_state(|s| {
+        s.perform(Op::TogglePrefix);
+        assert_eq!(s.options.prefix.unwrap().binding(), prefs::NONE);
+        assert_eq!(s.prefix_plan(), Some(PrefixPlan::Ready));
+    });
+    if theme == "Glass" {
+        capture(h, "inline-off-Glass");
+    }
+    use_state(|s| {
+        s.perform(Op::TogglePrefix);
+        assert_eq!(s.options.prefix.unwrap().mods, 7);
+        s.perform(Op::CancelFunction);
+        assert_eq!(s.key_for(FIXED).mods, 18);
+        s.perform(Op::Function(RECENT));
+        s.perform(Op::PrefixPart(2));
+        assert_eq!(s.prefix_plan(), Some(PrefixPlan::Swap(FIXED)));
+    });
+    if theme == "Nord" {
+        capture(h, "inline-conflict-Nord");
+    }
+    use_state(|s| {
+        assert!(s.key(VK_ESCAPE, true, false));
+        assert!(s.options.prefix.is_none());
+        assert_eq!(s.key_for(RECENT).mods, 16);
+        s.perform(Op::Function(RESULTS));
+        s.perform(Op::PrefixPart(2));
+        assert_eq!(s.prefix_plan(), Some(PrefixPlan::Ready));
+    });
+    let old = use_state(|s| s.generation).unwrap();
+    let current = use_state(|s| {
+        s.perform(Op::Function(RECENT));
+        assert_eq!(s.key_for(RESULTS).mods, 16);
+        s.generation
+    })
+    .unwrap();
+    assert_ne!(current, old);
+    unsafe {
+        SendMessageW(h, keys::PREFIX_SPACE, 19, old as _);
+    }
+    use_state(|s| assert_eq!(s.options.prefix.unwrap().mods, 16));
+    unsafe {
+        SendMessageW(h, keys::PREFIX_SPACE, 16, current as _);
+    }
+    use_state(|s| {
+        assert!(s.prefix_key(VK_RCONTROL, 2, true, false));
+        assert_eq!(s.options.prefix.unwrap().mods, 18);
+        assert!(s.prefix_key(VK_SPACE, 0, true, true));
+        assert_eq!(s.options.prefix.unwrap().mods, 18);
+        s.dispatch_shortcut(prefs::key(2, 32));
+        assert!(s.visible && s.options.prefix.is_some());
+        assert_eq!(s.key_for(RECENT).mods, 16);
+        s.perform(Op::CancelFunction);
+        assert_eq!(unsafe { GetFocus() }, s.edits[1]);
+    });
+}
+
+fn tag_badges(h: HWND, capture: &impl Fn(HWND, &str)) {
+    use space_core::snippets::Tag;
+    let (cfg, previous) = use_state(|s| {
+        let old = (s.cfg.clone(), std::mem::take(&mut s.index.tags));
+        let tags = [("提示词", 7), ("强化", 3), ("翻译", 12), ("常用回复", 6)]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, count))| Tag {
+                id: i as u32 + 1,
+                name: name.into(),
+                count,
+            })
+            .collect::<Vec<_>>();
+        let custom = [(4, space_core::snippets::Badge { color: 3, icon: 7 })].into();
+        s.index.tags = catalog::snippet_tags(&tags, &custom);
+        s.index.sync(&s.cfg);
+        let site = |host: &str| {
+            s.index
+                .sites
+                .iter()
+                .find(|item| item.path.contains(host))
+                .unwrap()
+                .id
+                .clone()
+        };
+        s.cfg.recent = vec![
+            "wenxia:1".into(),
+            "wenxia:2".into(),
+            site("zhihu"),
+            "spacetome:layout".into(),
+            "spacetome:notes".into(),
+            "spacetome:snippets".into(),
+            site("github"),
+            s.index.apps[0].id.clone(),
+        ];
+        s.cfg.max_columns = 8;
+        s.cfg.pins = vec![
+            s.index.apps[1].id.clone(),
+            s.index.apps[2].id.clone(),
+            "spacetome:layout".into(),
+            "spacetome:snippets".into(),
+            "wenxia:3".into(),
+            "wenxia:4".into(),
+            "spacetome:notes".into(),
+            site("github"),
+        ];
+        old
+    })
+    .unwrap();
+    for theme in space_theme::THEMES.iter().map(|t| t.id) {
+        use_state(|s| {
+            s.theme = theme.into();
+            s.cfg.pins.truncate(8);
+            s.main_page(None);
+            assert_eq!(s.results.top, 8);
+            assert_eq!(s.count(), 16);
+            assert_eq!(
+                s.tip_for(Op::Row(0)).unwrap(),
+                space_platform::hint::Content::new("提示词")
+                    .keys("空格 + 1")
+                    .detail("收藏标签 · 7 条")
+            );
+            assert!(s.tip_for(Op::Row(5)).unwrap().detail.is_empty());
+            s.results.selected = 6;
+            s.arrange(false);
+        });
+        capture(h, &format!("tags-home-{theme}"));
+        verify_hover(
+            h,
+            &[(71, 157), (163, 157), (270, 157), (465, 303), (560, 305)],
+        );
+        if matches!(theme, "Mist" | "Nord" | "Senyu") {
+            hover_card(h, Op::Row(0), &format!("tags-hint-{theme}"));
+            for (scale, suffix) in [(1., "100"), (1.25, "125"), (2., "200")] {
+                fixture_scale(scale);
+                capture(h, &format!("tags-home-{theme}-{suffix}"));
+                verify_hover(h, &[(71, 157), (163, 157), (465, 303)]);
+            }
+        }
+        use_state(|s| {
+            s.cfg.pins.extend([
+                "wenxia:1".into(),
+                "wenxia:2".into(),
+                s.index.apps[0].id.clone(),
+            ]);
+            s.main_page(None);
+            assert_eq!(s.count(), 19);
+            assert_eq!(s.layout().rows, 2);
+            let tip = s.tip_for(Op::Row(17)).unwrap();
+            assert_eq!(tip.detail, "收藏标签 · 3 条");
+            assert_eq!(tip.keys, "Ctrl + 空格 + 0");
+            s.results.selected = 17;
+            s.feedback.active = Some(1);
+            s.arrange(false);
+        });
+        capture(h, &format!("tags-numbers-{theme}"));
+        use_state(|s| {
+            s.layer(None);
+            s.query = "文匣".into();
+            window::set(s.edits[0], &s.query);
+            s.refresh();
+            assert_eq!(s.results.rows[0].id, "spacetome:snippets");
+            assert_eq!(
+                s.results
+                    .rows
+                    .iter()
+                    .filter(|r| matches!(r.source, Source::SnippetTag { .. }))
+                    .count(),
+                4
+            );
+        });
+        capture(h, &format!("tags-search-{theme}"));
+        verify_hover(h, &[(98, 305), (99, 354), (98, 399), (98, 450)]);
+        if matches!(theme, "Mist" | "Nord" | "Senyu") {
+            fixture_scale(1.);
+            capture(h, &format!("tags-search-{theme}-100"));
+        }
+    }
+    use_state(|s| {
+        s.cfg = cfg;
+        s.index.tags = previous;
+        s.index.sync(&s.cfg);
+        s.main_page(None);
+    });
+}
+
+fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
+    let (original, ids) = use_state(|s| {
+        let ids = s
+            .index
+            .apps
+            .iter()
+            .chain(&s.index.sites)
+            .chain(&s.index.tools)
+            .map(|r| r.id.clone())
+            .take(25)
+            .collect::<Vec<_>>();
+        assert_eq!(ids.len(), 25);
+        (s.cfg.clone(), ids)
+    })
+    .unwrap();
+    for theme in space_theme::THEMES.iter().map(|t| t.id) {
+        use_state(|s| {
+            s.theme = theme.into();
+            s.cfg.recent = ids[9..21].to_vec();
+            s.cfg.pins = ids[..14].to_vec();
+            s.cfg.max_columns = 8;
+            s.cfg.summary = vec![
+                Metric::Keys,
+                Metric::Clicks,
+                Metric::Traffic,
+                Metric::Online,
+                Metric::Memory,
+                Metric::DownRate,
+            ];
+            s.main_page(None);
+            assert_eq!(s.dimensions, (828, 482));
+            assert_eq!((s.results.top, s.count()), (8, 22));
+            assert_eq!(s.number_index(0, 8), None);
+            assert_eq!(s.number_index(1, 8), Some(16));
+            assert_eq!(s.number_index(1, 9), Some(17));
+            assert_eq!(s.number_index(1, 10), None);
+            assert!(s.tip_for(Op::Row(17)).unwrap().keys == "Ctrl + 空格 + 0");
+            assert_eq!(
+                s.tip_for(Op::Row(18)),
+                Some(space_platform::hint::Content::new(&s.results.rows[18].name))
+            );
+            s.results.selected = 17;
+            s.feedback.active = Some(1);
+            s.arrange(false);
+        });
+        capture(h, &format!("launch-double-{theme}"));
+        hover_card(h, Op::Settings, &format!("hint-settings-{theme}"));
+        hover_card(h, Op::Row(13), &format!("hint-pin-{theme}"));
+        if theme == "Nord" {
+            let old = use_state(|s| {
+                let old = s.results.rows[18].clone();
+                std::sync::Arc::make_mut(&mut s.results.rows[18]).name = concat!(
+                    "完整名称 · SpaceTome-20261227-abcdefghijklmnopqrstuvwxyz0123456789-",
+                    "LongNameWithoutSpaces-测试文档.md"
+                )
+                .into();
+                old
+            })
+            .unwrap();
+            hover_card(h, Op::Row(18), "hint-long-Nord");
+            use_state(|s| s.results.rows[18] = old);
+            use_state(|s| s.feedback.tip = Default::default());
+            use_state(|s| {
+                s.layer(None);
+                s.hover = Some(Op::Row(13));
+                s.arm_tip();
+                s.feedback_timer(feedback::TIP);
+                assert_eq!(s.feedback.tip.raw(), 0, "no tooltip before hover delay");
+            });
+            std::thread::sleep(Duration::from_millis(365));
+            use_state(|s| {
+                let r = s.layout().cell(true, 5).rect(s.scale);
+                s.tip_timer(Some(POINT {
+                    x: (r.left + r.right) / 2,
+                    y: (r.top + r.bottom) / 2,
+                }));
+                assert_ne!(s.feedback.tip.raw(), 0);
+                assert_ne!(unsafe { IsWindowVisible(s.feedback.tip.raw()) }, 0);
+                assert_eq!(unsafe { GetFocus() }, s.edits[0]);
+                s.layer(Some(0));
+                assert_eq!(unsafe { IsWindowVisible(s.feedback.tip.raw()) }, 0);
+                s.feedback_timer(feedback::NUMBERS);
+                assert!(s.feedback.active.is_none());
+            });
+            std::thread::sleep(Duration::from_millis(195));
+            use_state(|s| {
+                s.feedback_timer(feedback::NUMBERS);
+                assert_eq!(s.feedback.active, Some(0));
+                s.layer(Some(1));
+                assert_eq!(s.feedback.active, Some(1));
+                s.layer(Some(0));
+                assert_eq!(s.feedback.active, Some(0));
+                s.layer(None);
+                assert_eq!(s.layer_slot(), None);
+                assert_eq!(s.results.selected, 17);
+            });
+            capture(h, "launch-two-highlights");
+        }
+        verify_hover(
+            h,
+            &[(65, 170), (166, 292), (76, 361), (162, 373), (633, 399)],
+        );
+        use_state(|s| {
+            s.perform(Op::Settings);
+            s.perform(Op::Edit(Editor::Home));
+        });
+        capture(h, &format!("launch-layout-{theme}"));
+        use_state(|s| {
+            s.perform(Op::Section(Section::Keys));
+        });
+        inline_keys(h, theme, capture);
+        use_state(|s| {
+            s.perform(Op::GoKey(KeyLine::Action(hotkey::FILES)));
+        });
+        capture(h, &format!("launch-key-find-{theme}"));
+        use_state(|s| {
+            s.cfg.pins = ids[..3].to_vec();
+            s.cfg.max_columns = 12;
+            s.main_page(None);
+            assert_eq!(s.dimensions, (630, 434));
+            assert_eq!((s.results.top, s.count()), (6, 9));
+            s.feedback.active = Some(0);
+            s.arrange(false);
+        });
+        capture(h, &format!("launch-narrow-{theme}"));
+        use_state(|s| {
+            s.cfg.pins = ids.clone();
+            s.main_page(None);
+            assert_eq!((s.results.top, s.count()), (12, 36));
+            assert_eq!(s.dimensions, (1116, 482));
+            assert!(s.layout().more_pins);
+            assert_eq!(s.number_index(0, 10), None);
+            assert_eq!(s.number_index(1, 9), Some(21));
+            s.feedback.active = Some(1);
+            s.arrange(false);
+        });
+        capture(h, &format!("launch-wide-{theme}"));
+        verify_hover(h, &[(1012, 175), (1029, 305), (179, 362), (1068, 51)]);
+        if theme == "Glass" {
+            // Cross the width of the panel, with the keyboard selection
+            // remaining on the first item of the other row.
+            verify_hover(
+                h,
+                &[(1068, 51), (179, 362), (1068, 51), (179, 362), (1068, 51)],
+            );
+        }
+        if draw::palette(theme).art.panorama().is_some() {
+            for (name, recent, pins, summary, n) in [
+                ("recent", true, false, true, 0),
+                ("pins", false, true, false, 13),
+                ("empty", true, true, true, 0),
+                ("no-summary", true, true, false, 7),
+                ("edit-only", false, false, false, 0),
+            ] {
+                use_state(|s| {
+                    s.cfg.show_summary = summary;
+                    s.cfg.show_recent = recent;
+                    s.cfg.show_pins = pins;
+                    s.cfg.pins = ids[..n].to_vec();
+                    s.main_page(None);
+                    let layout = s.layout();
+                    if let Some(frame) =
+                        layout.framing(draw::palette(theme), s.has_more(layout, pins))
+                    {
+                        assert!(recent || pins);
+                        assert!(frame.center - frame.span / 9 > 255);
+                        assert!(frame.horizon > frame.clear + frame.span / 20);
+                    } else {
+                        assert!(!recent && !pins);
+                    }
+                });
+                capture(h, &format!("launch-{name}-{theme}"));
+            }
+            use_state(|s| {
+                s.cfg.show_summary = true;
+                s.cfg.show_recent = true;
+                s.cfg.show_pins = true;
+                s.cfg.pins = ids.clone();
+                s.main_page(None);
+            });
+        }
+        if theme == "Nord" {
+            let scale = use_state(|s| s.scale).unwrap();
+            verify_sky_alignment(h, search, scale);
+            use_state(|s| {
+                s.query = "记".into();
+                window::set(s.edits[0], &s.query);
+                s.refresh();
+                assert_eq!(s.dimensions.0, 1116);
+            });
+            capture(h, "launch-wide-search");
+            use_state(|s| {
+                s.cfg.pins = ids[..7].to_vec();
+                s.cfg.show_summary = false;
+                s.main_page(None);
+                assert_eq!(s.dimensions, (729, 376));
+                assert!(s.top_overview());
+            });
+            capture(h, "launch-no-summary");
+            use_state(|s| {
+                s.cfg.show_pins = false;
+                s.cfg.show_recent = false;
+                s.main_page(None);
+                assert_eq!(s.dimensions, (630, 88));
+            });
+            capture(h, "launch-only-search");
+            use_state(|s| {
+                s.cfg.show_summary = true;
+                s.cfg.show_pins = true;
+                s.cfg.show_recent = true;
+                s.main_page(None);
+            });
+        }
+    }
+    use_state(|s| {
+        s.cfg = original;
+        s.main_page(None);
+    });
+}
+
+pub(crate) fn fixture_escape() {
+    use_state(|s| s.perform(Op::Back));
+}
+pub(crate) fn fixture_controls(id: u16) {
+    let page = match id {
+        114 => Section::Input,
+        103 | 43 | 47 => Section::Control,
+        _ => Section::Dashboard,
+    };
+    use_state(|s| {
+        s.perform(Op::Section(page));
+        if page == Section::Control {
+            s.layer(None);
+            let split = crate::view::MODEL.with(|m| m.borrow().modes.split);
+            assert!(s.hits.iter().any(|hit| hit.op == Op::Keyboard));
+            assert_eq!(
+                s.hits
+                    .iter()
+                    .any(|hit| hit.op == Op::Command(crate::commands::THIRD)),
+                split
+            );
+            assert!(s.hits.iter().any(|hit| hit.op == Op::Command(id)));
+        }
+    });
+}
+pub(crate) fn fixture_scale(factor: f64) {
+    use_state(|s| {
+        let (w, h) = s.dimensions;
+        s.scale = factor;
+        unsafe {
+            s.glass.outline(
+                s.h,
+                (w as f64 * factor).round() as i32,
+                (h as f64 * factor).round() as i32,
+                (19. * factor).round() as i32,
+            );
+        }
+        unsafe {
+            SetWindowPos(
+                s.h,
+                0,
+                0,
+                0,
+                (w as f64 * factor).round() as i32,
+                (h as f64 * factor).round() as i32,
+                SWP_NOZORDER | SWP_NOMOVE | SWP_NOACTIVATE,
+            );
+            s.arrange_edits();
+        }
+    });
+}
+// Start outside the panel. Dispatch the message the input engine actually
+// posts, so manually posting a hotkey cannot mask a missed or duplicate tap.
+fn launch_chords(h: HWND, other: HWND) {
+    use space_core::engine::{Action, Engine, Modes};
+    let (cfg, edit) = use_state(|s| {
+        s.hide(false);
+        let cfg = s.cfg.clone();
+        s.cfg.hotkey = prefs::key(2, 32);
+        s.cfg.module_keys.insert(54, prefs::key(18, 84));
+        s.announce();
+        (cfg, s.edits[0])
+    })
+    .unwrap();
+    let mut edge = crate::hooks::panel_input(other);
+    let take = || unsafe {
+        let mut msg = zeroed();
+        (PeekMessageW(&mut msg, h, keys::CHORD, keys::CHORD, PM_REMOVE) != 0).then_some(msg)
+    };
+    for ctrl_first in [true, false] {
+        for ctrl in [VK_LCONTROL, VK_RCONTROL] {
+            for ctrl_up in [true, false] {
+                for space in [VK_SPACE, VK_F13] {
+                    let (a, b) = if ctrl_first {
+                        (ctrl, space)
+                    } else {
+                        (space, ctrl)
+                    };
+                    assert_eq!(edge(a, true), a == space);
+                    assert_eq!(edge(b, true), b == space);
+                    assert!(edge(space, true));
+                    if ctrl_up {
+                        edge(ctrl, false);
+                    }
+                    assert!(take().is_none());
+                    let up = edge(space, false);
+                    if !ctrl_up {
+                        edge(ctrl, false);
+                    }
+                    let msg = take().expect("the overlapping pair must open the hidden panel");
+                    assert!(up);
+                    assert_eq!((msg.wParam & 255, msg.lParam), (2, 32));
+                    assert_ne!(msg.wParam >> 8, 0);
+                    assert!(take().is_none());
+                    unsafe {
+                        DispatchMessageW(&msg);
+                        assert_ne!(IsWindowVisible(h), 0);
+                        assert_eq!(GetFocus(), edit);
+                        if ctrl_first && ctrl == VK_LCONTROL && ctrl_up && space == VK_SPACE {
+                            crate::activation::exercise_recovery(h);
+                        } else if ctrl_first && ctrl == VK_LCONTROL && ctrl_up && space == VK_F13 {
+                            use crate::popup::fixture_down;
+                            DispatchMessageW(&fixture_down(h, false).unwrap());
+                            assert_ne!(IsWindowVisible(h), 0);
+                            assert_eq!(GetActiveWindow(), h);
+                            DispatchMessageW(&fixture_down(h, true).unwrap());
+                            assert_eq!(IsWindowVisible(h), 0);
+                        }
+                    }
+                    use_state(|s| s.hide(false)).unwrap();
+                    // A check queued before dismissal must not bring the panel back.
+                    unsafe {
+                        let check = crate::activation::CHECK;
+                        let mut pending = zeroed();
+                        while PeekMessageW(&mut pending, h, check, check, PM_REMOVE) != 0 {
+                            DispatchMessageW(&pending);
+                        }
+                        assert_eq!(IsWindowVisible(h), 0);
+                        assert_eq!(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST, 0);
+                    }
+
+                    edge(a, true);
+                    edge(b, true);
+                    assert!(edge(VK_T, true));
+                    assert!(edge(VK_T, true));
+                    let msg = take().expect("settings chord");
+                    assert_eq!((msg.wParam, msg.lParam), (18, 84));
+                    assert!(edge(VK_T, false));
+                    let (a, b) = if ctrl_up {
+                        (ctrl, space)
+                    } else {
+                        (space, ctrl)
+                    };
+                    edge(a, false);
+                    edge(b, false);
+                    assert!(take().is_none());
+                }
+            }
+        }
+    }
+    // Simulate an available Windows registration without installing a hotkey
+    // on the user's desktop. Acknowledgement never commits the short action.
+    keys::native_ctrl(7);
+    for third in [false, true] {
+        assert!(!edge(VK_LCONTROL, true));
+        assert!(!edge(VK_SPACE, true));
+        assert!(edge(VK_SPACE, true));
+        assert!(!keys::acknowledged(8, 32 << 16 | 2));
+        assert!(keys::acknowledged(7, 32 << 16 | 2));
+        assert!(!keys::acknowledged(7, 32 << 16 | 2));
+        assert!(take().is_none());
+        if third {
+            assert!(edge(VK_T, true));
+            assert!(edge(VK_T, false));
+        }
+        edge(VK_LCONTROL, false);
+        assert!(!edge(VK_SPACE, false));
+        let msg = take().unwrap();
+        assert_eq!(msg.lParam, if third { 84 } else { 32 });
+        assert!(take().is_none());
+    }
+    keys::native_ctrl(0);
+    // A completed tap or a space used for navigation cannot be reclaimed.
+    let mut keys = Keys::default();
+    let mut engine = Engine::for_split(Modes::default());
+    let mut edge = |vk, down| {
+        let repeat = down && engine.down(vk);
+        keys.edge(&mut engine, other, vk, down, repeat)
+    };
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_SPACE, false), Action::Chord("Space"));
+    edge(VK_LCONTROL, true);
+    edge(VK_LCONTROL, false);
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_J, true), Action::Chord("Left"));
+    edge(VK_J, false);
+    edge(VK_LCONTROL, true);
+    edge(VK_LCONTROL, false);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    assert!(take().is_none());
+    // A different binding, with the space between its two modifiers.
+    for shared in [false, true] {
+        use_state(|s| {
+            s.cfg.hotkey = prefs::key(6, 32);
+            s.cfg.module_keys.insert(54, prefs::key(22, 75));
+            if shared {
+                s.cfg.module_keys.insert(55, prefs::key(2, 32));
+            }
+            s.announce();
+        });
+        for long in [false, true] {
+            edge(VK_LCONTROL, true);
+            edge(VK_SPACE, true);
+            edge(VK_LSHIFT, true);
+            if long {
+                assert_eq!(edge(VK_K, true), Action::Consume);
+                edge(VK_K, false);
+            }
+            edge(VK_LSHIFT, false);
+            assert_eq!(edge(VK_SPACE, false), Action::Consume);
+            edge(VK_LCONTROL, false);
+            let msg = take().unwrap();
+            assert_eq!(
+                (msg.wParam & 255, msg.lParam),
+                if long { (22, 75) } else { (6, 32) }
+            );
+            assert_eq!(msg.wParam >> 8 == 0, long);
+            assert!(take().is_none());
+        }
+    }
+    // A standalone Windows hotkey needs its original physical space down.
+    // Typing a capital just after a space must not invoke the launcher.
+    use_state(|s| {
+        s.cfg = cfg;
+        s.announce();
+    });
+    edge(VK_SPACE, true);
+    edge(VK_LSHIFT, true);
+    assert_eq!(edge(VK_SPACE, false), Action::Chord("Space"));
+    edge(VK_LSHIFT, false);
+    assert!(take().is_none());
+    println!("PASS 16 hidden panel launches with search focus and 16 exclusive settings chords");
+}
+
+// Drive the real reducer on this independent test desktop, consuming only the
+// messages sent to the synthetic popup. No foreground input or global hook.
+fn chords(h: HWND) {
+    use space_core::engine::{Action, Engine, Modes};
+    let mut reducer = Keys::default();
+    let mut engine = Engine::for_split(Modes::default());
+    let mut edge = |key, down| {
+        let repeat = down && engine.down(key);
+        reducer.edge(&mut engine, h, key, down, repeat)
+    };
+    let take = |code| {
+        let mut msg: MSG = unsafe { zeroed() };
+        (unsafe { PeekMessageW(&mut msg, h, code, code, PM_REMOVE) } != 0).then_some(msg)
+    };
+    keys::bind(h, Some(prefs::GLOBAL));
+    edge(VK_LSHIFT, true);
+    assert_eq!(edge(VK_SPACE, true), Action::Pass);
+    assert_eq!(edge(VK_SPACE, true), Action::Consume);
+    edge(VK_LSHIFT, false);
+    assert_eq!(edge(VK_J, true), Action::Pass);
+    assert_eq!(edge(VK_J, false), Action::Pass);
+    assert_eq!(edge(VK_SPACE, false), Action::Pass);
+    keys::bind(h, Some(prefs::key(prefs::SPACE, 115)));
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_F4, true), Action::Consume);
+    assert_eq!(take(WM_HOTKEY).unwrap().wParam, 33);
+    assert_eq!(edge(VK_F4, true), Action::Consume);
+    assert!(take(WM_HOTKEY).is_none());
+    assert_eq!(edge(VK_F4, false), Action::Consume);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    keys::recording(true);
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_F4, true), Action::Pass);
+    assert!(take(WM_HOTKEY).is_none());
+    edge(VK_F4, false);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    keys::recording(false);
+    keys::bind(h, Some(prefs::GLOBAL));
+    // With no local chord active, focus must not change how the global
+    // engine handles a plain key, its repeats or the final release.
+    keys::numbers([0, 0], 180);
+    for generation in [97, keys::IME] {
+        keys::editor(generation);
+        for vk in 1..=254 {
+            let mut global = Engine::for_split(Modes::default());
+            let mut focused = Engine::for_split(Modes::default());
+            let mut keys = Keys::default();
+            for down in [true, true, false] {
+                let repeat = down && focused.down(vk);
+                assert_eq!(
+                    keys.edge(&mut focused, h, vk, down, repeat),
+                    global.edge(vk, down),
+                    "key {vk}, down {down}, repeat {repeat}, generation {generation}"
+                );
+            }
+        }
+    }
+    keys::editor(97);
+    keys::numbers([16, 18], 180);
+    keys::extra_spaces(
+        [prefs::key(3, 32)].into_iter(),
+        [prefs::key(7, 32)].into_iter(),
+    );
+    edge(VK_LCONTROL, true);
+    edge(VK_LMENU, true);
+    assert_eq!(edge(VK_SPACE, true), Action::Pass);
+    assert_eq!(edge(VK_SPACE, false), Action::Pass);
+    edge(VK_LSHIFT, true);
+    assert_eq!(edge(VK_SPACE, true), Action::Pass);
+    assert_eq!(edge(VK_SPACE, false), Action::Pass);
+    edge(VK_LSHIFT, false);
+    edge(VK_LMENU, false);
+    edge(VK_LCONTROL, false);
+    keys::extra_spaces(std::iter::empty(), std::iter::empty());
+    for recording in [true, false] {
+        keys::recording(recording);
+        keys::bind(h, Some(prefs::key(2, 32)));
+        keys::chords(
+            [prefs::key(17, 75), prefs::key(18, 75)]
+                .into_iter()
+                .filter(|_| !recording),
+        );
+        let msg = if recording {
+            keys::CAPTURE
+        } else {
+            keys::CHORD
+        };
+        for (modifier, mods) in [(VK_LMENU, 1), (VK_LCONTROL, 2)] {
+            edge(modifier, true);
+            assert_eq!(edge(VK_SPACE, true), Action::Consume);
+            assert!(take(msg).is_none());
+            for _ in 0..2 {
+                assert_eq!(edge(VK_K, true), Action::Consume);
+            }
+            let sent = take(msg).unwrap();
+            assert_eq!((sent.wParam, sent.lParam), (16 | mods, 75));
+            edge(modifier, false);
+            assert_eq!(edge(VK_SPACE, false), Action::Consume);
+            assert_eq!(edge(VK_K, false), Action::Consume);
+            assert!(take(msg).is_none());
+        }
+        edge(VK_LCONTROL, true);
+        assert_eq!(edge(VK_SPACE, true), Action::Consume);
+        edge(VK_LCONTROL, false);
+        assert_eq!(edge(VK_SPACE, false), Action::Consume);
+        let sent = take(msg).unwrap();
+        assert_eq!((sent.wParam & 255, sent.lParam), (2, 32));
+        assert_eq!(sent.wParam >> 8 == 0, recording);
+    }
+    keys::chords(std::iter::empty());
+    keys::bind(h, Some(prefs::GLOBAL));
+    for _ in 0..2 {
+        assert_eq!(edge(VK_3, true), Action::Pass);
+        assert_eq!(edge(VK_3, false), Action::Pass);
+    }
+    assert!(take(keys::CHOOSE).is_none());
+    for prefix in [VK_SPACE, VK_F13] {
+        for vk in (VK_0..=VK_9).chain(VK_NUMPAD0..=VK_NUMPAD9) {
+            edge(prefix, true);
+            for _ in 0..3 {
+                assert_eq!(edge(vk, true), Action::Consume);
+            }
+            let chosen = take(keys::CHOOSE).expect("open on digit down without waiting");
+            assert!(take(keys::CHOOSE).is_none());
+            assert_eq!(edge(prefix, false), Action::Consume);
+            assert_eq!(edge(vk, false), Action::Consume);
+            assert_eq!(chosen.wParam, ((vk % 16 + 9) % 10) as usize);
+            assert_eq!(chosen.lParam, 97);
+            assert!(take(keys::CHOOSE).is_none());
+        }
+        edge(prefix, true);
+        assert_eq!(edge(VK_J, true), Action::Chord("Left"));
+        edge(VK_J, false);
+        edge(prefix, false);
+    }
+    keys::bind(h, Some(prefs::key(2, 32)));
+    keys::chords(std::iter::once(prefs::key(18, 84)));
+    while take(keys::LAYER).is_some() {}
+    for prefix in [VK_SPACE, VK_F13] {
+        for ctrl_first in [true, false] {
+            let (a, b) = if ctrl_first {
+                (VK_LCONTROL, prefix)
+            } else {
+                (prefix, VK_LCONTROL)
+            };
+            edge(a, true);
+            edge(b, true);
+            if !ctrl_first {
+                assert_eq!(take(keys::LAYER).unwrap().wParam, 1);
+            }
+            assert_eq!(take(keys::LAYER).unwrap().wParam, 2);
+            assert_eq!(edge(VK_NUMPAD0, true), Action::Consume);
+            assert_eq!(take(keys::CHOOSE).unwrap().wParam, 19);
+            assert_eq!(edge(VK_NUMPAD0, true), Action::Consume);
+            assert_eq!(edge(VK_J, true), Action::Pass);
+            edge(VK_J, false);
+            edge(VK_NUMPAD0, false);
+            edge(b, false);
+            edge(a, false);
+            assert_eq!(take(keys::LAYER).unwrap().wParam, 0);
+            assert!(take(keys::CHOOSE).is_none() && take(keys::CHORD).is_none());
+            edge(a, true);
+            edge(b, true);
+            assert_eq!(edge(VK_T, true), Action::Consume);
+            let msg = take(keys::CHORD).unwrap();
+            assert_eq!((msg.wParam, msg.lParam), (18, 84));
+            edge(VK_T, false);
+            edge(b, false);
+            edge(a, false);
+            while take(keys::LAYER).is_some() {}
+        }
+    }
+    keys::numbers([16, 18], 30);
+    for ctrl in [true, false] {
+        if ctrl {
+            edge(VK_LCONTROL, true);
+        }
+        edge(VK_SPACE, true);
+        std::thread::sleep(Duration::from_millis(45));
+        assert_eq!(edge(VK_SPACE, false), Action::Consume);
+        assert!(take(keys::CHORD).is_none());
+        edge(VK_SPACE, true);
+        assert_eq!(edge(VK_ESCAPE, true), Action::Consume);
+        edge(VK_ESCAPE, false);
+        assert_eq!(edge(VK_SPACE, false), Action::Consume);
+        assert!(take(keys::CHORD).is_none());
+        if ctrl {
+            edge(VK_LCONTROL, false);
+        }
+    }
+    keys::chords(std::iter::empty());
+    keys::numbers([16, 18], 180);
+    keys::bind(h, Some(prefs::GLOBAL));
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_SPACE, false), Action::Chord("Space"));
+    edge(VK_SPACE, true);
+    keys::editor(98);
+    edge(VK_9, true);
+    edge(VK_9, false);
+    edge(VK_SPACE, false);
+    assert!(take(keys::CHOOSE).is_none());
+    keys::numbers([0, 0], 180);
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_6, true), Action::Consume);
+    edge(VK_6, false);
+    edge(VK_SPACE, false);
+    assert!(take(keys::CHOOSE).is_none());
+    keys::numbers([16, 18], 180);
+    keys::editor(keys::IME);
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_9, true), Action::Consume);
+    edge(VK_9, false);
+    edge(VK_SPACE, false);
+    assert!(take(keys::CHOOSE).is_none());
+    while take(keys::LAYER).is_some() {}
+    keys::editor(0);
+    // The inline editor must intercept both Space keys and repeated digits,
+    // including when the global launcher also uses Ctrl+Space.
+    keys::prefix_editor(123);
+    keys::bind(h, Some(prefs::key(2, 32)));
+    for space in [VK_SPACE, VK_F13] {
+        for first in [true, false] {
+            if first {
+                edge(VK_LCONTROL, true);
+            }
+            assert_eq!(edge(space, true), Action::Consume);
+            assert_eq!(edge(space, true), Action::Consume);
+            let msg = take(keys::PREFIX_SPACE).unwrap();
+            assert_eq!((msg.wParam, msg.lParam), (if first { 18 } else { 16 }, 123));
+            if !first {
+                edge(VK_LCONTROL, true);
+            }
+            for digit in [VK_5, VK_NUMPAD0] {
+                assert_eq!(edge(digit, true), Action::Consume);
+                assert_eq!(edge(digit, true), Action::Consume);
+                assert_eq!(edge(digit, false), Action::Consume);
+            }
+            assert_eq!(edge(space, false), Action::Consume);
+            edge(VK_LCONTROL, false);
+            assert_eq!(take(keys::PREFIX_SPACE).unwrap().wParam, 0);
+            for code in [
+                keys::PREFIX_SPACE,
+                keys::CHORD,
+                keys::CAPTURE,
+                keys::CHOOSE,
+                keys::LAYER,
+                WM_HOTKEY,
+            ] {
+                assert!(take(code).is_none(), "unexpected message {code}");
+            }
+        }
+    }
+    keys::prefix_editor(0);
+    keys::bind(h, Some(prefs::GLOBAL));
+    edge(VK_SPACE, true);
+    assert_ne!(edge(VK_9, true), Action::Consume);
+    edge(VK_9, false);
+    edge(VK_SPACE, false);
+    assert!(take(keys::CHOOSE).is_none());
+}
+// A child page uses a different logical width. Its free margins must match
+// the parent pixels already painted by the launcher, including the darker base.
+fn verify_editor_surface(panel: HWND) {
+    let (stride, pixels) = use_state(|s| s.buffer.snapshot()).unwrap();
+    unsafe {
+        let child = settings_hwnd();
+        assert_ne!(IsWindowVisible(child), 0);
+        let mut pos = POINT { x: 0, y: 0 };
+        MapWindowPoints(child, panel, &mut pos, 1);
+        let mut r: RECT = zeroed();
+        GetClientRect(child, &mut r);
+        let image = buffer::Dib::new(r.right, r.bottom).unwrap();
+        SendMessageW(
+            child,
+            WM_PRINTCLIENT,
+            image.raw() as usize,
+            PRF_CLIENT as isize,
+        );
+        for x in [3, r.right - 4] {
+            for y in (2..r.bottom - 2).step_by(5) {
+                let i = (pos.y + y) as usize * stride + (pos.x + x) as usize;
+                let expected = crate::view::rgb(pixels[i]);
+                let actual = GetPixel(image.raw(), x, y);
+                assert_ne!(actual, CLR_INVALID);
+                for shift in [0, 8, 16] {
+                    let channel = |rgb: u32| (rgb >> shift) & 255u32;
+                    assert!(
+                        channel(expected).abs_diff(channel(actual)) <= 1,
+                        "settings child seam at ({x},{y}): {expected:#x} vs {actual:#x}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+// The native edit also paints on its own DC, with a different origin from
+// the composited screenshot. Check both sides of the hint at each scale.
+fn verify_sky_alignment(panel: HWND, edit: HWND, scale: f64) {
+    unsafe {
+        let mut pos = POINT { x: 0, y: 0 };
+        MapWindowPoints(edit, panel, &mut pos, 1);
+        let mut rect: RECT = zeroed();
+        GetClientRect(edit, &mut rect);
+        let cue = buffer::Dib::new(rect.right, rect.bottom).unwrap();
+        SendMessageW(
+            edit,
+            WM_PRINTCLIENT,
+            cue.raw() as usize,
+            PRF_CLIENT as isize,
+        );
+        let bg = buffer::Dib::new(
+            (use_state(|s| s.dimensions.0).unwrap() as f64 * scale).ceil() as i32,
+            (80. * scale).ceil() as i32,
+        )
+        .unwrap();
+        SetStretchBltMode(bg.raw(), HALFTONE);
+        SetBrushOrgEx(bg.raw(), 0, 0, std::ptr::null_mut());
+        // Use the real parent paint. Recreating the edit's own calculation
+        // here would miss mismatched framing on a resized home.
+        use_state(|s| s.render(bg.raw())).unwrap();
+        // These columns are clear of both the caret and the prompt text.
+        for x in [2, rect.right - 5] {
+            for y in 1..rect.bottom - 1 {
+                let back = GetPixel(bg.raw(), pos.x + x, pos.y + y);
+                let front = GetPixel(cue.raw(), x, y);
+                assert_eq!(front, back, "Home edit seam at {scale} ({x},{y})");
+            }
+        }
+    }
+}
+
+// Compare each partial repaint with a full redraw from identical state. This
+// catches stale selection, chart guides and icons outside the invalid area.
+fn verify_hover(h: HWND, points: &[(i32, i32)]) {
+    let paint = |full: bool| unsafe {
+        if full {
+            frame::invalidate(h);
+        }
+        RedrawWindow(h, null(), 0, RDW_UPDATENOW | RDW_ALLCHILDREN);
+        use_state(|s| s.buffer.snapshot()).unwrap()
+    };
+    paint(true);
+    for &(x, y) in points {
+        let scale = use_state(|s| s.scale).unwrap();
+        let p = |v: i32| (v as f64 * scale).round() as isize;
+        unsafe {
+            SendMessageW(h, WM_MOUSEMOVE, 0, p(x) | (p(y) << 16));
+        }
+        let (w, partial) = paint(false);
+        let (w2, whole) = paint(true);
+        assert_eq!(w, w2);
+        assert_eq!(partial.len(), whole.len());
+        let mut differing = partial
+            .iter()
+            .zip(&whole)
+            .enumerate()
+            .filter(|(_, pair)| (pair.0 ^ pair.1) & 0xffffff != 0);
+        if let Some((i, (a, b))) = differing.next() {
+            let mut span = (i % w, i / w, i % w, i / w);
+            let mut count = 1;
+            for (j, _) in differing {
+                span.0 = span.0.min(j % w);
+                span.2 = span.2.max(j % w);
+                span.3 = j / w;
+                count += 1;
+            }
+            let theme = use_state(|s| s.theme.clone()).unwrap();
+            panic!(
+                "{theme} hover ({x},{y}) at {scale}x: first difference ({},{}), partial {a:x}, full {b:x}, {count} pixels in {span:?}",
+                i % w,
+                i / w,
+            );
+        }
+    }
+    unsafe {
+        SendMessageW(h, windows_sys::Win32::UI::Controls::WM_MOUSELEAVE, 0, 0);
+    }
+}
+// Measure at the end of the paint path on this thread. Cross-process window
+// messages can return before WM_PAINT and do not measure rendering time.
+fn measure_transitions(h: HWND) {
+    let Some(rounds) = std::env::var("SPACE_PANEL_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    else {
+        return;
+    };
+    assert!((5..=200).contains(&rounds));
+    let original = use_state(|s| s.theme.clone()).unwrap();
+    for theme in space_theme::THEMES.iter().map(|t| t.id) {
+        use_state(|s| {
+            s.theme = theme.into();
+            s.main_page(None);
+        });
+        let mut samples = std::collections::BTreeMap::<&str, Vec<(u128, u128)>>::new();
+        for _ in 0..rounds + 2 {
+            for (name, x, y, click) in [
+                ("hoverGrid", 68, 171, false),
+                ("hoverGrid", 171, 171, false),
+                ("expand", 777, 405, true),
+                ("hoverTab", 167, 102, false),
+                ("hoverHour", 146, 246, false),
+                ("hoverHour", 466, 246, false),
+                ("hoverMetric", 206, 397, false),
+                ("hoverMetric", 357, 397, false),
+                ("monitor", 167, 102, true),
+                ("tools", 276, 102, true),
+                ("overview", 68, 102, true),
+                ("cumulative", 68, 440, true),
+                ("today", 66, 400, true),
+                ("settings", 785, 44, true),
+                ("searchSettings", 82, 224, true),
+                ("appearance", 83, 182, true),
+                ("keys", 80, 266, true),
+                ("personalize", 82, 140, true),
+                ("back", 39, 37, true),
+                ("collapse", 776, 102, true),
+            ] {
+                let (pt, hit) = use_state(|s| {
+                    let unit = |n| (n as f64 * s.scale).round() as isize;
+                    (
+                        unit(x) | (unit(y) << 16),
+                        s.hits.iter().any(|b| b.area.hit(x, y)),
+                    )
+                })
+                .unwrap();
+                assert!(hit, "{theme} {name} ({x},{y})");
+                let t = Instant::now();
+                unsafe {
+                    if click {
+                        SendMessageW(h, WM_LBUTTONDOWN, 1, pt);
+                        SendMessageW(h, WM_LBUTTONUP, 0, pt);
+                    } else {
+                        SendMessageW(h, WM_MOUSEMOVE, 0, pt);
+                    }
+                    let action = t.elapsed().as_micros();
+                    RedrawWindow(h, null(), 0, RDW_UPDATENOW | RDW_ALLCHILDREN);
+                    GdiFlush();
+                    samples
+                        .entry(name)
+                        .or_default()
+                        .push((action, t.elapsed().as_micros()));
+                }
+            }
+            assert!(use_state(|s| s.home() && s.expanded.is_none()).unwrap());
+        }
+        for (name, times) in samples {
+            let n = times.len() / (rounds + 2);
+            let (mut handlers, mut values): (Vec<_>, Vec<_>) =
+                times[n * 2..].iter().copied().unzip();
+            values.sort_unstable();
+            handlers.sort_unstable();
+            let len = values.len();
+            println!(
+                "PAINT {theme:6} {name:12} handler={:5} p50={:6} p95={:6} max={:6} cold={:6} us",
+                handlers[len / 2],
+                values[len / 2],
+                values[(len * 95 - 1) / 100],
+                values[len - 1],
+                times[0].1
+            );
+        }
+    }
+    use_state(|s| {
+        s.theme = original;
+        s.main_page(Some(Tab::Today));
+    });
+}
+
+// Use the actual hit rectangle, popup DIB and system hand cursor. The
+// isolated desktop has no physical pointer and no desktop pixels are read.
+fn hover_card(h: HWND, op: Op, name: &str) {
+    use space_platform::gdi::Object;
+    unsafe {
+        let mut card: RECT = zeroed();
+        let mut bounds: RECT = zeroed();
+        GetClientRect(h, &mut bounds);
+        let hand = LoadCursorW(0, IDC_HAND);
+        let mut icon: ICONINFO = zeroed();
+        assert_ne!(GetIconInfo(hand, &mut icon), 0);
+        let _mask = Object::from_raw(icon.hbmMask);
+        let _color = Object::from_raw(icon.hbmColor);
+        let mut bm: BITMAP = zeroed();
+        let mono = icon.hbmColor == 0;
+        assert_ne!(
+            GetObjectW(
+                if mono { icon.hbmMask } else { icon.hbmColor },
+                size_of::<BITMAP>() as _,
+                (&mut bm as *mut BITMAP).cast()
+            ),
+            0
+        );
+        let (cw, ch) = (bm.bmWidth, bm.bmHeight / if mono { 2 } else { 1 });
+        let pt = use_state(|s| {
+            s.layer(None);
+            let area = s
+                .hits
+                .iter()
+                .find(|hit| hit.op == op)
+                .unwrap()
+                .area
+                .rect(s.scale);
+            POINT {
+                x: (area.left + area.right) / 2,
+                y: area.bottom - 4,
+            }
+        })
+        .unwrap();
+        SendMessageW(h, WM_MOUSEMOVE, 0, (pt.x | (pt.y << 16)) as _);
+        let focus = GetFocus();
+        use_state(|s| {
+            assert_eq!(s.hover, Some(op));
+            s.tip_timer(Some(pt));
+            assert!(!s.feedback.tip.visible());
+        });
+        std::thread::sleep(Duration::from_millis(365));
+        let popup = use_state(|s| {
+            s.tip_timer(Some(pt));
+            assert!(s.feedback.tip.visible(), "{name}");
+            s.feedback.tip.raw()
+        })
+        .unwrap();
+        assert_eq!(GetFocus(), focus);
+        assert_ne!(IsWindowVisible(popup), 0);
+        assert_eq!(GetWindow(popup, GW_OWNER), h);
+        assert_eq!(
+            SendMessageW(popup, WM_NCHITTEST, 0, 0),
+            HTTRANSPARENT as isize
+        );
+        assert_eq!(
+            SendMessageW(popup, WM_MOUSEACTIVATE, 0, 0),
+            MA_NOACTIVATE as isize
+        );
+        GetWindowRect(popup, &mut card);
+        MapWindowPoints(0, h, (&mut card as *mut RECT).cast(), 2);
+        let left = pt.x - icon.xHotspot as i32;
+        let top = pt.y - icon.yHotspot as i32;
+        assert!(
+            left + cw <= card.left
+                || left >= card.right
+                || top + ch <= card.top
+                || top >= card.bottom,
+            "cursor overlaps {name}, y={top} height={ch}, hint top={}",
+            card.top
+        );
+        let pad = 12;
+        let x = 0.min(card.left) - pad;
+        let y = 0.min(card.top) - pad;
+        let w = bounds.right.max(card.right) - x + pad;
+        let height = bounds.bottom.max(card.bottom) - y + pad;
+        crate::window_tests::capture(name, w, height, &|dc| {
+            let brush = Object::solid(0x00d9d2cd);
+            FillRect(
+                dc,
+                &RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: height,
+                },
+                brush.raw(),
+            );
+            SetViewportOrgEx(dc, -x, -y, std::ptr::null_mut());
+            let saved = SaveDC(dc);
+            let shape = Object::from_raw(CreateRectRgn(0, 0, 0, 0));
+            GetWindowRgn(h, shape.raw());
+            OffsetRgn(shape.raw(), -x, -y);
+            SelectClipRgn(dc, shape.raw());
+            SendMessageW(h, WM_PRINTCLIENT, dc as _, 0);
+            RestoreDC(dc, saved);
+            use_state(|s| {
+                s.feedback.tip.print(h, dc).unwrap();
+            });
+            DrawIconEx(dc, left, top, hand, cw, ch, 0, 0, DI_NORMAL);
+            if op == Op::Settings {
+                // Read the complete frame. The EDIT child sets its own viewport
+                // while printing and cannot be rendered with an extra offset.
+                let scale = use_state(|s| s.scale).unwrap();
+                let width = ((scale * 305.) as i32)
+                    .max(card.right - card.left + 2 * pad)
+                    .min(w);
+                let bottom = (card.bottom - y + (scale * 32.) as i32).min(height);
+                SetViewportOrgEx(dc, 0, 0, std::ptr::null_mut());
+                crate::window_tests::capture(&format!("{name}-detail"), width, bottom, &|out| {
+                    assert_ne!(
+                        BitBlt(out, 0, 0, width, bottom, dc, w - width, 0, SRCCOPY),
+                        0
+                    );
+                });
+            }
+        });
+        let leave = windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+        SendMessageW(h, leave, 0, 0);
+        assert_eq!(IsWindowVisible(popup), 0);
+        if name == "hint-settings-Nord" {
+            // The next icon responds faster. A timer that was queued for a
+            // prior target cannot display old help or reopen it after leave.
+            let p = use_state(|s| {
+                let r = s
+                    .hits
+                    .iter()
+                    .find(|hit| hit.op == Op::Files)
+                    .unwrap()
+                    .area
+                    .rect(s.scale);
+                POINT {
+                    x: (r.left + r.right) / 2,
+                    y: (r.top + r.bottom) / 2,
+                }
+            })
+            .unwrap();
+            let hover = |p: POINT| {
+                SendMessageW(h, WM_MOUSEMOVE, 0, (p.x | (p.y << 16)) as _);
+            };
+            hover(p);
+            std::thread::sleep(Duration::from_millis(135));
+            use_state(|s| {
+                s.tip_timer(Some(p));
+                assert!(s.feedback.tip.visible());
+                assert_eq!(s.feedback.tip.raw(), popup);
+            });
+            hover(pt);
+            assert_eq!(IsWindowVisible(popup), 0);
+            std::thread::sleep(Duration::from_millis(135));
+            use_state(|s| {
+                s.tip_timer(Some(p));
+                assert!(!s.feedback.tip.visible());
+            });
+            hover(p);
+            SendMessageW(h, leave, 0, 0);
+            std::thread::sleep(Duration::from_millis(135));
+            use_state(|s| {
+                s.tip_timer(Some(p));
+                assert!(!s.feedback.tip.visible());
+            });
+            assert_eq!(GetFocus(), focus);
+        }
+    }
+}
+
+// Only this isolated fixture contains more entries. Exercise the real hit
+// regions and keyboard paths without registering or persisting sample IDs.
+fn exercise_large_catalog(h: HWND, capture: &impl Fn(HWND, &str)) {
+    use space_theme::Theme;
+    const IDS: [&str; 11] = [
+        "样本 01",
+        "样本 02",
+        "样本 03",
+        "样本 04",
+        "样本 05",
+        "样本 06",
+        "样本 07",
+        "样本 08",
+        "样本 09",
+        "样本 10",
+        "样本 11",
+    ];
+    let visible = |s: &State| {
+        s.hits
+            .iter()
+            .filter_map(|h| {
+                if let Op::SelectTheme(id) = h.op {
+                    Some(id)
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    use_state(|s| {
+        let themes: Vec<_> = space_theme::available().collect();
+        s.options.sample_catalog = IDS
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| Theme {
+                id,
+                name: id,
+                ..*themes[i % themes.len()]
+            })
+            .collect();
+        s.perform(Op::ThemePage(0));
+        assert_eq!(visible(s), IDS[0..4]);
+        assert!(s.settings_key(VK_RIGHT, 0, false));
+        assert_eq!(s.options.find_selected, 1);
+        assert!(s.settings_key(VK_DOWN, 0, false));
+        assert_eq!(s.options.find_selected, 3);
+        assert!(s.settings_key(VK_NEXT, 0, false));
+        assert_eq!(visible(s), IDS[4..8]);
+    });
+    capture(h, "launch-catalog-page-2");
+    use_state(|s| {
+        s.perform(Op::ThemePage(2));
+        assert_eq!(visible(s), IDS[8..11]);
+    });
+    let selected = use_state(|s| s.theme.clone()).unwrap();
+    // Both keyboard and pointer paging are visits. Moving the highlight
+    // within the first page must not add a stop or change the active theme.
+    for (button, highlight) in [(1, 7), (1, 3), (2, 7), (2, 8)] {
+        unsafe {
+            SendMessageW(h, WM_XBUTTONDOWN, button << 16, 0);
+            SendMessageW(h, WM_XBUTTONUP, button << 16, 0);
+        }
+        use_state(|s| {
+            assert_eq!(s.options.find_selected, highlight);
+            let start = highlight / THEMES_PER_PAGE * THEMES_PER_PAGE;
+            assert_eq!(
+                visible(s),
+                IDS[start..(start + THEMES_PER_PAGE).min(IDS.len())]
+            );
+            assert_eq!(s.theme, selected);
+        });
+    }
+    use_state(|s| {
+        s.gallery_step(THEMES_PER_PAGE as isize);
+        assert_eq!(s.options.find_selected, 10);
+        assert!(s.settings_key(VK_PRIOR, 0, false));
+        assert_eq!(visible(s), IDS[4..8]);
+        s.options.find = "样本 10".into();
+        s.options.find_selected = 0;
+        s.arrange(false);
+        assert_eq!(visible(s), ["样本 10"]);
+        s.options.sample_catalog.clear();
+        s.perform(Op::ClearThemeSearch);
+        assert_eq!(
+            visible(s),
+            space_theme::available().map(|t| t.id).collect::<Vec<_>>()
+        );
+        println!("PASS gallery with 11 temporary entries, 3 pages, keyboard and side buttons, filtering and return");
+    });
+}

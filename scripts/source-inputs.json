@@ -1,0 +1,66 @@
+{
+  "sqlite-amalgamation-3530400.zip": {
+    "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip",
+    "sha256": "1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d"
+  },
+  "sqlite-src-3530400.zip": {
+    "url": "https://www.sqlite.org/2026/sqlite-src-3530400.zip",
+    "sha256": "d18fa15aec74d8c17e1463f861095adc01b5ad190256acb4f91d22f0368d232b"
+  },
+  "mingw-w64-zstd-1.6.0-1.src.tar.zst": {
+    "url": "https://mirror.msys2.org/mingw/sources/mingw-w64-zstd-1.6.0-1.src.tar.zst",
+    "sha256": "cbb7c46ed61864321b58e272f7330d8c9926d19697d79398d24c91c05e8d459d"
+  },
+  "three-0.180.0.tgz": {
+    "url": "https://registry.npmjs.org/three/-/three-0.180.0.tgz",
+    "sha256": "ad66d724565ee29a2467277fa84daa5ed0211d6b8d446e9ef29f6bae0cd14144"
+  },
+  "chart.js-4.5.1.tar.gz": {
+    "url": "https://codeload.github.com/chartjs/Chart.js/tar.gz/refs/tags/v4.5.1",
+    "sha256": "bf6b417b41f3323ec10da186c115725072da9bb59a50921b3b473802dcd8e436"
+  },
+  "kurkle-color-0.3.2.tgz": {
+    "url": "https://registry.npmjs.org/@kurkle/color/-/color-0.3.2.tgz",
+    "sha256": "af9eaac0ecbb472fe2093d2a4525629f96541f4e6422c031d9c86d4dc8fc7511"
+  },
+  "iro-5.5.2.tar.gz": {
+    "url": "https://codeload.github.com/jaames/iro.js/tar.gz/9f0ae6c8dc22fd819885731966357f06fa0b4943",
+    "sha256": "5f88586fbdabb5d7c1b57f8a0031bf72c475fb8a58e2c0a55f33af7e4d0eac5c"
+  },
+  "chroma-3.3.0.tgz": {
+    "url": "https://registry.npmjs.org/chroma-js/-/chroma-js-3.3.0.tgz",
+    "sha256": "ce3a782abcbade3846a4b769329dbcfe95b60ca8cbb18f479c2b0441396dd06f"
+  },
+  "linkedom-0.18.12.tgz": {
+    "url": "https://registry.npmjs.org/linkedom/-/linkedom-0.18.12.tgz",
+    "sha256": "b15cc6324234cd73785619b01a86fd7ada68277f2ec0c571dc0de94d477f750d"
+  },
+  "quickjs-ng-0.18.0.tar.gz": {
+    "url": "https://codeload.github.com/quickjs-ng/quickjs/tar.gz/refs/tags/v0.18.0",
+    "sha256": "28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd"
+  },
+  "iro-core-1.2.1.tgz": {
+    "url": "https://registry.npmjs.org/@irojs/iro-core/-/iro-core-1.2.1.tgz",
+    "sha256": "889a248a696e7771270436f7412aca2b00ce2e79ed14cbb728776a639c359533"
+  },
+  "preact-10.0.0.tgz": {
+    "url": "https://registry.npmjs.org/preact/-/preact-10.0.0.tgz",
+    "sha256": "f3fc0516f9fcb4ce50beef351600e3d00d38fcf1419682ac8ad8ee31050af277"
+  },
+  "emoji/twemoji.json.zst": {
+    "url": "https://raw.githubusercontent.com/mosheng1/QcClip/dff0f507b13b2c8b505b09362cdbf540e446621c/assets/data/emoji/twemoji.json.zst",
+    "sha256": "6d8beafad9f7686e14e7a93536d1cca7670209d524748661489461d59f632403"
+  },
+  "emoji/emoji-test.txt": {
+    "url": "https://raw.githubusercontent.com/mosheng1/QcClip/dff0f507b13b2c8b505b09362cdbf540e446621c/assets/data/emoji/emoji-test.txt",
+    "sha256": "40dd67ee87e7d952283bcfa4fd7c7ed8faec3a26f7c6a06102ad8191c3ba7d78"
+  },
+  "emoji/annotations-zh.xml": {
+    "url": "https://raw.githubusercontent.com/mosheng1/QcClip/dff0f507b13b2c8b505b09362cdbf540e446621c/assets/data/emoji/annotations-zh.xml",
+    "sha256": "fb455028d73433516bc297bc1ca53df365c6444b4b68ac7f127e07fb1912c273"
+  },
+  "symbols/UnicodeData.txt": {
+    "url": "https://raw.githubusercontent.com/mosheng1/QcClip/dff0f507b13b2c8b505b09362cdbf540e446621c/assets/data/symbols/UnicodeData.txt",
+    "sha256": "3aae8abc990bce29aad6bccd4412ba4bbc394134cba64ad8fd8c3487282ae836"
+  }
+}

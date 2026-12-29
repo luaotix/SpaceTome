@@ -1,0 +1,710 @@
+//! One authenticated local client at a time. Clipboard data has its own file,
+//! connection and queue. Never block activity writes or expose it to Jilu HTTP.
+use crate::paths;
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, types::Value, Connection, OptionalExtension};
+use space_core::clip::*;
+use space_transport as ipc;
+use std::{
+    fs,
+    os::windows::io::AsHandle,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::io::AsyncReadExt;
+
+pub async fn serve(
+    profile: PathBuf,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+    maintenance: retention::Maintenance,
+) {
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
+    let host = space_storage::install::Module::SpaceTome.companion(&me);
+    let mut listener = ipc::Listener::new(&profile, ipc::Pipe::SpaceClip);
+    loop {
+        let mut pipe = tokio::select! {
+            _=stop.changed()=>break,
+            pipe=listener.accept()=>pipe,
+        };
+        if space_platform::pipe::verify_client(pipe.as_handle(), &host).is_err() {
+            continue;
+        }
+        let _active = maintenance.foreground_request();
+        let read = tokio::time::timeout(Duration::from_secs(10), ipc::clip_read(&mut pipe));
+        let raw = tokio::select! {
+            _=stop.changed()=>break,
+            result=read=>match result{Ok(Ok(raw))=>raw,_=>continue},
+        };
+        let root = profile.clone();
+        let writer = maintenance.clone();
+        let reply = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+            let (cmd, parts) = decode::<Command>(&raw)?;
+            drop(raw);
+            let (answer, blobs) = writer.apply(&root, cmd, parts)?;
+            encode(&answer, &blobs)
+        })
+        .await;
+        let Ok(answer) = reply else { continue };
+        let buf = answer.unwrap_or_else(|_| encode(&Reply::Failed, &vec![]).unwrap_or_default());
+        let _ = tokio::time::timeout(Duration::from_secs(8), async {
+            ipc::clip_write(&mut pipe, &buf).await?;
+            pipe.read_u8().await?;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await;
+    }
+}
+
+pub(crate) mod backup;
+mod collection;
+mod packed;
+pub(crate) mod retention;
+
+struct Archive {
+    db: Connection,
+    profile: Option<PathBuf>,
+    import_failed: bool,
+    index_failed: bool,
+}
+impl Archive {
+    fn open(profile: &Path) -> Result<Self> {
+        let dir = paths::at(profile, &["Data", "SpaceData"])?;
+        let file = paths::database(&dir, "SpaceData.Clipboard.db")?;
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let path = dir.join(format!("SpaceData.Clipboard.db{suffix}"));
+            if fs::symlink_metadata(&path).is_ok() {
+                space_platform::check_file(&path)?;
+            }
+        }
+        if !file.try_exists()? && space_storage::bundle::active(profile)? {
+            ensure!(
+                space_storage::config::read(&profile.join(LABEL_INDEX))?.is_none(),
+                "剪藏原库缺失，已停止新建，请检查备份"
+            );
+        }
+        let mut archive = Self::new(Connection::open(file)?)?;
+        archive.profile = Some(profile.to_owned());
+        archive.sync_collection();
+        Ok(archive)
+    }
+    fn new(mut db: Connection) -> Result<Self> {
+        // Reserve the writer before any read in save/update. A deferred
+        // read cannot reliably upgrade while a cleanup batch commits in WAL.
+        // Allow one large item to finish, within the client's 12 s deadline.
+        db.busy_timeout(Duration::from_secs(8))?;
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
+        )?;
+        let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        ensure!(
+            matches!(version, 1 | 2)
+                || (version == 0
+                    && db.query_row("SELECT count(*) FROM sqlite_master", [], |r| r
+                        .get::<_, i64>(0))?
+                        == 0),
+            "剪藏数据库版本不匹配"
+        );
+        if version < 2 {
+            let t = db.transaction()?;
+            if version == 0 {
+                t.execute_batch(include_str!("clip.sql"))?;
+            }
+            t.execute_batch(include_str!("clip/collection.sql"))?;
+            t.commit()?;
+        }
+        let _: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+        Ok(Self {
+            db,
+            profile: None,
+            import_failed: false,
+            index_failed: false,
+        })
+    }
+    fn apply(&mut self, cmd: Command, parts: Parts) -> Result<(Reply, Parts)> {
+        match cmd {
+            Command::ReloadLimits => anyhow::bail!("清理设置由服务处理"),
+            Command::Save {
+                entry,
+                digest,
+                slot,
+            } => Ok((
+                Reply::Saved(self.save(entry, &digest, slot, parts)?),
+                vec![],
+            )),
+            Command::Read(pick) => self.read(pick),
+            Command::List(q) => {
+                if self.import_failed && q.shelf.collection() {
+                    self.sync_collection();
+                } else if self.index_failed {
+                    self.refresh_index();
+                }
+                self.list(q)
+            }
+            Command::Selection(q, ends) => self.selection(q, ends),
+            Command::Update(edit) => {
+                let collection = matches!(
+                    &edit,
+                    Edit::Label(..)
+                        | Edit::DropLabel(_)
+                        | Edit::Phrase { .. }
+                        | Edit::Tag(..)
+                        | Edit::Star(..)
+                        | Edit::Mark(..)
+                ) || matches!(&edit,Edit::Remove(_,s) if s.collection());
+                ensure!(!self.import_failed || !collection, "旧文匣读取失败");
+                let t = self
+                    .db
+                    .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                let mut result = 0;
+                let purge = matches!(
+                    edit,
+                    Edit::Slot(..)
+                        | Edit::Remove(..)
+                        | Edit::Star(_, false)
+                        | Edit::Group(_, _, false)
+                        | Edit::DropGroup(_)
+                );
+                match edit {
+                    Edit::Star(id, on) => collection::star(&t, id, on)?,
+                    Edit::Remove(ids, shelf) => collection::remove(&t, &ids, &shelf)?,
+                    Edit::Used(id) => Self::used(&t, &[id])?,
+                    Edit::UsedMany(ids) => Self::used(&t, &ids)?,
+                    Edit::Mark(id, on) => {
+                        ensure!(
+                            t.execute(
+                                "UPDATE favorite_meta SET important=?2 WHERE item=?1",
+                                params![id, on]
+                            )? == 1
+                        );
+                    }
+                    Edit::Label(id, name) => result = collection::label(&t, id, &name)?,
+                    Edit::DropLabel(id) => {
+                        t.execute("DELETE FROM favorite_labels WHERE id=?", [id])?;
+                    }
+                    Edit::Tag(id, key, on) => {
+                        if on {
+                            t.execute(
+                                "INSERT OR IGNORE INTO favorite_links VALUES(?1,?2)",
+                                params![id, key],
+                            )?;
+                        } else {
+                            t.execute(
+                                "DELETE FROM favorite_links WHERE item=?1 AND label=?2",
+                                params![id, key],
+                            )?;
+                        }
+                    }
+                    Edit::Phrase { id, text, labels } => {
+                        result = collection::phrase(&t, id, &text, &labels)?
+                    }
+                    Edit::Rename(id, s) => {
+                        let s = s.trim();
+                        ensure!(!s.is_empty() && s.chars().count() <= 120);
+                        t.execute("UPDATE items SET title=?2 WHERE id=?1", params![id, s])?;
+                    }
+                    Edit::Group(id, group, add) => {
+                        if add {
+                            t.execute(
+                                "INSERT OR IGNORE INTO members(item,tag) VALUES(?1,?2)",
+                                params![id, group],
+                            )?;
+                        } else {
+                            t.execute(
+                                "DELETE FROM members WHERE item=?1 AND tag=?2",
+                                params![id, group],
+                            )?;
+                        }
+                    }
+                    Edit::Create(s) => {
+                        let s = s.trim();
+                        ensure!(!s.is_empty() && s.chars().count() <= 36);
+                        t.execute("INSERT INTO tags(name) VALUES(?)", [s])?;
+                        result = t.last_insert_rowid();
+                    }
+                    Edit::DropGroup(id) => {
+                        t.execute("DELETE FROM tags WHERE id=?", [id])?;
+                    }
+                    Edit::Slot(slot, id) => Self::assign(&t, slot, id)?,
+                }
+                // Slot-only copies live exactly as long as their final reference.
+                if purge {
+                    Self::purge(&t)?
+                }
+                t.commit()?;
+                if collection {
+                    self.refresh_index();
+                }
+                Ok((Reply::Saved(result), vec![]))
+            }
+        }
+    }
+    fn used(t: &Connection, ids: &[i64]) -> Result<()> {
+        let mut stmt = t.prepare(
+            "UPDATE items SET uses=uses+1,last_use=unixepoch('subsec')*1000 WHERE id=?1",
+        )?;
+        for id in ids {
+            stmt.execute([id])?;
+        }
+        Ok(())
+    }
+    fn assign(t: &Connection, slot: u8, id: i64) -> Result<()> {
+        ensure!((1..=3).contains(&slot));
+        t.execute("DELETE FROM slots WHERE position=?", [slot])?;
+        if id != 0 {
+            t.execute(
+                "INSERT INTO slots(position,item) VALUES(?1,?2)",
+                params![slot, id],
+            )?;
+        }
+        Ok(())
+    }
+    fn purge(t: &Connection) -> Result<()> {
+        let mut stmt=t.prepare("SELECT id FROM items WHERE recent=0 AND starred=0 AND id NOT IN(SELECT item FROM slots) AND id NOT IN(SELECT item FROM members)")?;
+        let ids = stmt
+            .query_map([], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for id in ids {
+            t.execute("DELETE FROM finder WHERE rowid=?", [id])?;
+            t.execute("DELETE FROM items WHERE id=?", [id])?;
+        }
+        Ok(())
+    }
+    fn save(&mut self, e: Entry, digest: &[u8; 32], slot: u8, mut parts: Parts) -> Result<i64> {
+        ensure!(
+            slot <= 3
+                && e.body.len() <= MAX_TEXT
+                && e.source.len() <= 1024
+                && e.title.len() <= 1024
+                && e.link.len() <= 32768
+        );
+        let thumb = if parts.first().is_some_and(|x| x.0 == "@thumb") {
+            parts.remove(0).1
+        } else {
+            vec![]
+        };
+        ensure!(thumb.len() <= MAX_THUMB && !parts.is_empty() && parts.len() <= MAX_FORMATS);
+        let raw_size: usize = parts.iter().map(|v| v.1.len()).sum();
+        ensure!(raw_size > 0 && raw_size <= MAX_CONTENT);
+        // File lists are searchable text in the existing v2 schema. The format
+        // marker distinguishes them from manually copied path strings.
+        let files = parts.iter().any(|(n, _)| n == FILE_PATHS);
+        ensure!(files == (e.kind == Kind::Files) && (!files || parts.len() == 1));
+        let stored_kind = if files { Kind::Text } else { e.kind };
+        if e.kind == Kind::Image {
+            packed::compress(&mut parts);
+        }
+        let size: usize = parts.iter().map(|v| v.1.len()).sum();
+        let t = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let existing: Option<i64> = t
+            .query_row("SELECT id FROM items WHERE digest=?", [digest], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        let recent = if slot == 0 {
+            t.query_row("SELECT coalesce(max(recent),0)+1 FROM items", [], |r| {
+                r.get::<_, i64>(0)
+            })?
+        } else {
+            0
+        };
+        let id = if let Some(id) = existing {
+            if slot == 0 {
+                t.execute(
+                    // A browser can flush delayed formats as its clipboard owner
+                    // exits. An identical ownerless echo must not erase the
+                    // original source or count as another user copy.
+                    "UPDATE items SET recent=?1,stamp=?2,source=?3,copies=copies+1
+                     WHERE id=?4 AND NOT (?3='未知来源' AND recent=?1-1 AND recent>0 AND source<>'未知来源')",
+                    params![recent, e.stamp, e.source, id],
+                )?;
+            }
+            id
+        } else {
+            t.execute("INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![digest,e.stamp,e.source,stored_kind as u8,e.title,e.link,e.width,e.height,size,thumb,recent])?;
+            let id = t.last_insert_rowid();
+            t.execute(
+                "INSERT INTO finder(rowid,body) VALUES(?1,?2)",
+                params![id, e.body],
+            )?;
+            for (index, (name, data)) in parts.into_iter().enumerate() {
+                ensure!(!name.is_empty() && !name.contains('\0') && !data.is_empty());
+                t.execute(
+                    "INSERT INTO formats(item,position,name,bytes) VALUES(?1,?2,?3,?4)",
+                    params![id, index, name, data],
+                )?;
+            }
+            id
+        };
+        if slot > 0 {
+            Self::assign(&t, slot, id)?;
+            Self::purge(&t)?;
+        }
+        t.commit()?;
+        Ok(id)
+    }
+    fn pick(&self, pick: Pick) -> Result<Option<i64>> {
+        let (sql, id) = match pick {
+            Pick::Id(id) => ("SELECT id FROM items WHERE id=?", id),
+            Pick::Rank(n @ 1..=10) => (
+                "SELECT id FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 1 OFFSET ?",
+                i64::from(n) - 1,
+            ),
+            Pick::Slot(n @ 1..=3) => ("SELECT item FROM slots WHERE position=?", i64::from(n)),
+            _ => return Ok(None),
+        };
+        Ok(self.db.query_row(sql, [id], |r| r.get(0)).optional()?)
+    }
+    fn meta(&self, id: i64) -> Result<Entry> {
+        let mut e=self.db.query_row("SELECT stamp,source,kind,title,link,width,height,copies,uses,starred,bytes FROM items WHERE id=?",[id],|r|Ok(Entry{
+            id,stamp:r.get(0)?,source:r.get(1)?,kind:match r.get::<_,u8>(2)? {1=>Kind::Rich,2=>Kind::Link,3=>Kind::Image,_=>Kind::Text},
+            title:r.get(3)?,link:r.get(4)?,width:r.get(5)?,height:r.get(6)?,copies:r.get(7)?,uses:r.get(8)?,star:r.get(9)?,bytes:r.get(10)?, ..Default::default()
+        }))?;
+        if e.kind == Kind::Text
+            && self
+                .db
+                .prepare_cached("SELECT 1 FROM formats WHERE item=? AND name=?")?
+                .exists(params![id, FILE_PATHS])?
+        {
+            e.kind = Kind::Files;
+        }
+        if e.star {
+            (e.important, e.manual) = self.db.query_row(
+                "SELECT important,manual FROM favorite_meta WHERE item=?",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if e.manual && e.source == "我的收藏" {
+                e.source = "文匣".into();
+            }
+            e.labels = self
+                .db
+                .prepare_cached("SELECT label FROM favorite_links WHERE item=? ORDER BY label")?
+                .query_map([id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        e.groups = self
+            .db
+            .prepare_cached("SELECT tag FROM members WHERE item=? ORDER BY tag")?
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        e.slots = self
+            .db
+            .prepare_cached("SELECT position FROM slots WHERE item=? ORDER BY position")?
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(e)
+    }
+    fn read(&self, pick: Pick) -> Result<(Reply, Parts)> {
+        let Some(id) = self.pick(pick)? else {
+            return Ok((Reply::Empty, vec![]));
+        };
+        let mut e = self.meta(id)?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT name,bytes FROM formats WHERE item=? ORDER BY position")?;
+        let mut rows = stmt.query([id])?;
+        let mut n = 0;
+        let mut parts = vec![];
+        while let Some(r) = rows.next()? {
+            let b = r.get_ref(1)?.as_blob()?;
+            ensure!(parts.len() < MAX_FORMATS);
+            let part = packed::read(r.get(0)?, b, MAX_CONTENT - n)?;
+            n += part.1.len();
+            parts.push(part);
+        }
+        e.body = self
+            .db
+            .query_row("SELECT body FROM finder WHERE rowid=?", [id], |r| r.get(0))?;
+        Ok((Reply::Item(e), parts))
+    }
+    fn filter(q: &Query) -> Result<(String, Vec<Value>, &'static str)> {
+        let mut args = Vec::<Value>::new();
+        let mut cond = match q.shelf {
+            Shelf::History => "recent>0".to_owned(),
+            Shelf::Favorites => "starred=1".to_owned(),
+            Shelf::Important => {
+                "id IN (SELECT item FROM favorite_meta WHERE important=1)".to_owned()
+            }
+            Shelf::Untagged => {
+                "starred=1 AND id NOT IN(SELECT item FROM favorite_links)".to_owned()
+            }
+            Shelf::Label(key) => {
+                args.push(key.into());
+                "id IN (SELECT item FROM favorite_links WHERE label=?)".to_owned()
+            }
+            Shelf::Slots => "id IN (SELECT item FROM slots)".to_owned(),
+            Shelf::Group(group) => {
+                args.push(group.into());
+                "id IN (SELECT item FROM members WHERE tag=?)".to_owned()
+            }
+        };
+        if let Some(kind) = q.kind {
+            cond.push_str(match kind {
+                Kind::Text => " AND kind IN (0,1) AND NOT EXISTS (SELECT 1 FROM formats WHERE item=items.id AND name='@file-paths-v1')",
+                Kind::Files => " AND kind=0 AND EXISTS (SELECT 1 FROM formats WHERE item=items.id AND name='@file-paths-v1')",
+                // A copied picture often carries a web address as an extra format.
+                // Keep that URL searchable without adding the picture to the link tab.
+                Kind::Link => " AND kind=2",
+                Kind::Image => " AND kind=3",
+                Kind::Rich => " AND kind=1",
+            });
+        }
+        let term = q.term.trim();
+        ensure!(term.chars().count() <= 512);
+        // A saved phrase can be found by a combination of body and tag
+        // words. Keep exact whitespace for regular history searches.
+        let tokens: Vec<&str> = if q.shelf.collection() && term.split_whitespace().count() <= 16 {
+            term.split_whitespace().collect()
+        } else if term.is_empty() {
+            vec![]
+        } else {
+            vec![term]
+        };
+        for term in tokens {
+            let search = if term.chars().count() >= 3 {
+                args.push(format!("\"{}\"", term.replace('"', "\"\"")).into());
+                "finder MATCH ?"
+            } else {
+                args.push(term.to_owned().into());
+                "instr(lower(body),lower(?))>0"
+            };
+            cond.push_str(&format!(" AND (id IN(SELECT rowid FROM finder WHERE {search}) OR instr(lower(title),lower(?))>0 OR instr(lower(source),lower(?))>0 OR instr(lower(link),lower(?))>0 OR id IN(SELECT item FROM members JOIN tags ON tags.id=tag WHERE instr(lower(name),lower(?))>0) OR id IN(SELECT item FROM favorite_links JOIN favorite_labels ON favorite_labels.id=label WHERE instr(lower(name),lower(?))>0))"));
+            args.extend(std::iter::repeat_n(Value::Text(term.to_owned()), 5));
+        }
+        let order = if q.shelf == Shelf::Slots {
+            "(SELECT min(position) FROM slots WHERE item=items.id)"
+        } else if q.shelf.collection() {
+            "(SELECT position FROM favorite_meta WHERE item=items.id) DESC,id DESC"
+        } else {
+            "recent DESC,stamp DESC,id DESC"
+        };
+        Ok((cond, args, order))
+    }
+    fn selection(&self, q: Query, ends: Option<(i64, i64)>) -> Result<(Reply, Parts)> {
+        let (cond, args, order) = Self::filter(&q)?;
+        let mut stmt = self.db.prepare(&format!(
+            "SELECT id FROM items WHERE {cond} ORDER BY {order}"
+        ))?;
+        let mut ids: Vec<i64> = stmt
+            .query_map(rusqlite::params_from_iter(&args), |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if let Some((a, b)) = ends {
+            let first = ids.iter().position(|i| *i == a).context("选择已变化")?;
+            let last = ids.iter().position(|i| *i == b).context("选择已变化")?;
+            ids.truncate(first.max(last) + 1);
+            ids.drain(..first.min(last));
+        }
+        Ok((Reply::Selected(ids), vec![]))
+    }
+    fn list(&self, q: Query) -> Result<(Reply, Parts)> {
+        let mut page = Page {
+            import_failed: self.import_failed,
+            index_failed: self.index_failed,
+            storage_bytes: self.db.query_row(
+                "SELECT page_count*page_size FROM pragma_page_count,pragma_page_size",
+                [],
+                |r| r.get(0),
+            )?,
+            labels: collection::labels(&self.db)?,
+            ..Page::default()
+        };
+        (page.important,page.untagged)=self.db.query_row(
+            "SELECT (SELECT count(*) FROM favorite_meta WHERE important=1),(SELECT count(*) FROM favorite_meta WHERE item NOT IN(SELECT item FROM favorite_links))",[],
+            |r|Ok((r.get(0)?,r.get(1)?)))?;
+        let mut parts = vec![];
+        (page.history,page.stars)=self.db.query_row("SELECT (SELECT count(*) FROM items WHERE recent>0),(SELECT count(*) FROM items WHERE starred=1)",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        page.groups=self.db.prepare("SELECT id,name,(SELECT count(*) FROM members WHERE tag=tags.id) FROM tags ORDER BY id")?.query_map([],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        let top = self
+            .db
+            .prepare_cached("SELECT id FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 10")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        for n in 1..=3 {
+            page.slots[n - 1] = self.pick(Pick::Slot(n as u8))?.unwrap_or_default();
+        }
+        let (cond, mut args, order) = Self::filter(&q)?;
+        page.total = self.db.query_row(
+            &format!("SELECT count(*) FROM items WHERE {cond}"),
+            rusqlite::params_from_iter(&args),
+            |r| r.get(0),
+        )?;
+        let mut s = self.db.prepare(&format!(
+            "SELECT id,thumb FROM items WHERE {cond} ORDER BY {order} LIMIT {PAGE} OFFSET ?"
+        ))?;
+        args.push(i64::try_from(q.offset)?.into());
+        let mut rows = s.query(rusqlite::params_from_iter(&args))?;
+        while let Some(r) = rows.next()? {
+            let id = r.get(0)?;
+            let mut item = self.meta(id)?;
+            item.rank = top.iter().position(|i| *i == id).map_or(0, |n| n as u8 + 1);
+            let thumb = r.get_ref(1)?.as_blob()?;
+            if !thumb.is_empty() && thumb.len() <= MAX_THUMB {
+                parts.push((id.to_string(), thumb.to_vec()));
+            }
+            page.items.push(item);
+        }
+        Ok((Reply::Page(page), parts))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> Archive {
+        Archive::new(Connection::open_in_memory().unwrap()).unwrap()
+    }
+    fn save(a: &mut Archive, k: u8, slot: u8) -> i64 {
+        a.save(
+            Entry {
+                body: format!("星空剪贴板 %_ 测试 {k}"),
+                source: "demo".into(),
+                ..Default::default()
+            },
+            &[k; 32],
+            slot,
+            vec![
+                ("CF_UNICODETEXT".into(), vec![k, 0]),
+                ("HTML Format".into(), vec![3, 4, 0]),
+            ],
+        )
+        .unwrap()
+    }
+    #[test]
+    fn image_url_is_searchable_without_duplicating_the_link_tab() {
+        let mut archive = fixture();
+        for (kind, n) in [(Kind::Image, 1), (Kind::Link, 2)] {
+            archive
+                .save(
+                    Entry {
+                        kind,
+                        link: "https://example.org/image".into(),
+                        ..Default::default()
+                    },
+                    &[n; 32],
+                    0,
+                    vec![("CF_UNICODETEXT".into(), vec![n, 0])],
+                )
+                .unwrap();
+        }
+        for (kind, count) in [(None, 2), (Some(Kind::Image), 1), (Some(Kind::Link), 1)] {
+            let (Reply::Page(page), _) = archive
+                .list(Query {
+                    term: "example.org".into(),
+                    kind,
+                    ..Default::default()
+                })
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(page.total, count);
+            assert!(page
+                .items
+                .iter()
+                .all(|e| kind.is_none() || kind == Some(e.kind)));
+        }
+    }
+    #[test]
+    fn owner_shutdown_preserves_the_copy_source() {
+        let mut a = fixture();
+        let id = save(&mut a, 1, 0);
+        a.save(
+            Entry {
+                source: "未知来源".into(),
+                ..Default::default()
+            },
+            &[1; 32],
+            0,
+            vec![("CF_UNICODETEXT".into(), vec![1, 0])],
+        )
+        .unwrap();
+        let item = a.meta(id).unwrap();
+        assert_eq!((item.source.as_str(), item.copies), ("demo", 1));
+        save(&mut a, 1, 0);
+        assert_eq!(a.meta(id).unwrap().copies, 2);
+    }
+    #[test]
+    fn search_preserves_html_and_order() {
+        let mut a = fixture();
+        let first = save(&mut a, 1, 0);
+        for i in 2..=13 {
+            save(&mut a, i, 0);
+        }
+        assert_eq!(a.pick(Pick::Rank(10)).unwrap(), Some(4));
+        assert_eq!(save(&mut a, 1, 0), first);
+        for (s, n) in [
+            ("剪贴板", 13),
+            ("星空", 13),
+            ("%_", 13),
+            ("dem", 13),
+            ("ABC", 0),
+            ("测试 13", 1),
+        ] {
+            let (Reply::Page(p), _) = a
+                .list(Query {
+                    term: s.into(),
+                    ..Default::default()
+                })
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(p.total, n);
+        }
+        let (Reply::Item(item), formats) = a.read(Pick::Rank(1)).unwrap() else {
+            panic!()
+        };
+        assert_eq!((item.copies, item.id), (2, first));
+        assert_eq!(formats[1].1, [3, 4, 0]);
+    }
+    #[test]
+    fn slots_and_groups_survive_changes() {
+        let mut a = fixture();
+        let id = save(&mut a, 1, 0);
+        let slot = save(&mut a, 2, 2);
+        assert_eq!(a.pick(Pick::Rank(1)).unwrap(), Some(id));
+        for edit in [
+            Edit::Create("素材".into()),
+            Edit::Group(id, 1, true),
+            Edit::Star(id, true),
+            Edit::Slot(1, id),
+            Edit::Used(id),
+        ] {
+            a.apply(Command::Update(edit), vec![]).unwrap();
+        }
+        let (Reply::Page(p), _) = a
+            .list(Query {
+                term: "素材".into(),
+                ..Default::default()
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (p.history, p.stars, p.total, p.slots),
+            (1, 1, 1, [id, slot, 0])
+        );
+        a.apply(
+            Command::Update(Edit::Remove(vec![id], Shelf::History)),
+            vec![],
+        )
+        .unwrap();
+        assert!(a.meta(id).unwrap().star);
+        assert!(a.meta(id).unwrap().groups.is_empty());
+        a.apply(
+            Command::Update(Edit::Remove(vec![id], Shelf::Favorites)),
+            vec![],
+        )
+        .unwrap();
+        assert!(a.pick(Pick::Rank(1)).unwrap().is_none());
+        assert_eq!(a.pick(Pick::Slot(1)).unwrap(), Some(id));
+        a.apply(Command::Update(Edit::Slot(1, 0)), vec![]).unwrap();
+        assert_eq!(a.pick(Pick::Id(id)).unwrap(), None);
+        assert_eq!(a.pick(Pick::Slot(2)).unwrap(), Some(slot));
+    }
+}

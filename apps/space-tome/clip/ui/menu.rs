@@ -1,0 +1,411 @@
+//! An anchored command list, inside the clip client. No TrackPopupMenu,
+//! launcher zoom, modal message loop or second focus owner.
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum KindOfMenu {
+    Item,
+    Selection,
+    Slots,
+    Groups,
+    Label(u32),
+    Group(i64),
+}
+#[derive(Clone, Copy)]
+pub(super) enum Command {
+    Run(Op),
+    Task(Prompt),
+    Slot(u8),
+    Tag(u32),
+    Group(i64),
+    Parent,
+}
+pub(super) struct Row {
+    pub command: Command,
+    pub label: String,
+    pub icon: &'static str,
+    pub hint: String,
+    pub divider: bool,
+    pub checked: bool,
+}
+impl Row {
+    fn new(label: &str, icon: &'static str, command: Command) -> Self {
+        Self {
+            label: label.into(),
+            icon,
+            command,
+            hint: String::new(),
+            divider: false,
+            checked: false,
+        }
+    }
+    fn op(label: &str, icon: &'static str, op: Op) -> Self {
+        Self::new(label, icon, Command::Run(op))
+    }
+    fn key(mut self, s: &str) -> Self {
+        self.hint = s.into();
+        self
+    }
+    fn split(mut self) -> Self {
+        self.divider = true;
+        self
+    }
+    fn marked(mut self, on: bool) -> Self {
+        self.checked = on;
+        self
+    }
+    pub fn destructive(&self) -> bool {
+        matches!(
+            self.command,
+            Command::Run(Op::Delete)
+                | Command::Task(Prompt::RemoveGroup(_) | Prompt::RemoveLabel(_))
+        )
+    }
+    pub fn branch(&self) -> bool {
+        matches!(
+            self.command,
+            Command::Run(Op::Groups | Op::Tags | Op::SlotList)
+        )
+    }
+}
+pub(super) struct Actions {
+    pub kind: KindOfMenu,
+    pub rows: Vec<Row>,
+    pub top: usize,
+    pub focus: Option<usize>,
+    pub anchor: (i32, i32),
+    pub item: i64,
+    pub parent: Option<usize>,
+}
+impl Actions {
+    pub fn row_height(s: &State) -> i32 {
+        (s.style.ui + 20).max(35)
+    }
+    pub fn capacity(&self, s: &State) -> usize {
+        (((s.h - 196) / Self::row_height(s)).max(1) as usize).min(self.rows.len())
+    }
+    pub fn bounds(&self, s: &State) -> B {
+        let n = self.capacity(s);
+        let w = if self.kind == KindOfMenu::Groups {
+            300
+        } else {
+            264
+        } + (s.style.ui - 16).max(0) * 8;
+        let h = n as i32 * Self::row_height(s) + 16 + if n < self.rows.len() { 40 } else { 0 };
+        s.history_layout().menu(self.anchor, w, h)
+    }
+}
+impl State {
+    fn actions(&self, kind: KindOfMenu, parent: Option<usize>) -> Vec<Row> {
+        use KindOfMenu::*;
+        let mut rows = vec![];
+        if parent.is_some() {
+            rows.push(Row::new("返回操作", "\u{e72b}", Command::Parent));
+        }
+        match kind {
+            Label(id) => {
+                rows.push(Row::new(
+                    "重命名标签",
+                    "\u{e70f}",
+                    Command::Task(Prompt::Label(id)),
+                ));
+                rows.push(
+                    Row::new(
+                        "移除标签",
+                        "\u{e74d}",
+                        Command::Task(Prompt::RemoveLabel(id)),
+                    )
+                    .split(),
+                );
+            }
+            Group(id) => {
+                rows.push(Row::op("查看分组", "\u{e8b7}", Op::Group(id)));
+                rows.push(
+                    Row::new(
+                        "移除分组",
+                        "\u{e74d}",
+                        Command::Task(Prompt::RemoveGroup(id)),
+                    )
+                    .split(),
+                );
+            }
+            Selection => {
+                rows.push(Row::op("批量粘贴", "\u{e77f}", Op::Paste).key("Enter"));
+                let (images, known) = self.batch_images();
+                if !images {
+                    rows.push(Row::op("合并复制文字", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
+                }
+                if images || !known {
+                    rows.push(Row::op("导出所选图片", "\u{e896}", Op::Export));
+                }
+                rows.push(
+                    Row::op(self.remove_text().0, "\u{e74d}", Op::Delete)
+                        .split()
+                        .key("Delete"),
+                );
+            }
+            _ => {
+                let Some(e) = self.item() else {
+                    return Vec::new();
+                };
+                let fav = self.history.query.shelf.collection();
+                if kind == Slots {
+                    for pos in 1..=3 {
+                        let bound = e.slots.contains(&pos);
+                        let name = if bound {
+                            format!("清空位置 {pos}")
+                        } else {
+                            format!("存入位置 {pos}")
+                        };
+                        let hint = if bound {
+                            "已存入"
+                        } else if self.history.page.slots[pos as usize - 1] != 0 {
+                            "替换"
+                        } else {
+                            "空闲"
+                        };
+                        let mut r = Row::new(&name, "\u{e8f1}", Command::Slot(pos))
+                            .key(hint)
+                            .marked(bound);
+                        r.divider = pos == 1 && parent.is_some();
+                        rows.push(r);
+                    }
+                } else if kind == Groups {
+                    let mut add = if fav {
+                        Row::op("新建标签", "\u{e710}", Op::NewLabel)
+                    } else {
+                        Row::op("新建分组", "\u{e710}", Op::NewGroup)
+                    };
+                    add.divider = parent.is_some();
+                    rows.push(add);
+                    if fav {
+                        for (key, name, _) in &self.history.page.labels {
+                            rows.push(
+                                Row::new(name, "\u{e8ec}", Command::Tag(*key))
+                                    .marked(e.labels.contains(key)),
+                            );
+                        }
+                    } else {
+                        for (id, name, _) in &self.history.page.groups {
+                            rows.push(
+                                Row::new(name, "\u{e8b7}", Command::Group(*id))
+                                    .marked(e.groups.contains(id)),
+                            );
+                        }
+                    }
+                } else {
+                    rows.push(Row::op("粘贴", "\u{e77f}", Op::Paste).key("Enter"));
+                    rows.push(Row::op("复制", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
+                    if e.kind == Kind::Image {
+                        rows.push(Row::op("导出图片", "\u{e896}", Op::Export));
+                    }
+                    if fav {
+                        rows.push(
+                            Row::op(
+                                if e.important {
+                                    "取消重点"
+                                } else {
+                                    "设为重点"
+                                },
+                                "\u{e735}",
+                                Op::Mark,
+                            )
+                            .split(),
+                        );
+                        rows.push(Row::op("收藏标签", "\u{e8ec}", Op::Tags));
+                    } else {
+                        rows.push(
+                            Row::op(
+                                if e.star {
+                                    "取消收藏"
+                                } else {
+                                    "收藏到文匣"
+                                },
+                                "\u{e734}",
+                                Op::Star,
+                            )
+                            .split(),
+                        );
+                        rows.push(Row::op("设置分组", "\u{e8b7}", Op::Groups));
+                    }
+                    rows.push(Row::op("独立存储", "\u{e8f1}", Op::SlotList));
+                    if fav && e.kind != Kind::Image {
+                        rows.push(
+                            Row::op(
+                                if e.manual {
+                                    "编辑短语"
+                                } else {
+                                    "另存为短语"
+                                },
+                                "\u{e70f}",
+                                Op::EditPhrase,
+                            )
+                            .key("Ctrl + E"),
+                        );
+                    }
+                    if !e.manual {
+                        rows.push(Row::op("修改标题", "\u{e70f}", Op::Rename).key("F2"));
+                    }
+                    rows.push(
+                        Row::op(self.remove_text().0, "\u{e74d}", Op::Delete)
+                            .split()
+                            .key("Delete"),
+                    );
+                }
+            }
+        }
+        rows
+    }
+
+    pub(super) fn open_menu(
+        &mut self,
+        kind: KindOfMenu,
+        anchor: (i32, i32),
+        parent: Option<usize>,
+    ) {
+        if self.editor.prompt.is_some() || self.settings || self.busy || self.editor.writing {
+            return;
+        }
+        let rows = self.actions(kind, parent);
+        if rows.is_empty() {
+            return;
+        }
+        unsafe {
+            SetFocus(self.hwnd());
+        }
+        self.hot = None;
+        self.hint.cancel(self.hwnd(), HINT);
+        self.menu = Some(Actions {
+            kind,
+            rows,
+            anchor,
+            parent,
+            focus: None,
+            top: 0,
+            item: self.history.selected,
+        });
+        self.layout();
+    }
+    pub(super) fn menu_from_button(&mut self, op: Op) {
+        let anchor = self
+            .hits
+            .iter()
+            .find(|(_, item)| *item == op)
+            .map_or((self.w - 45, 132), |(r, _)| (r.0 + r.2, r.1 + r.3 + 3));
+        let kind = match op {
+            Op::Groups | Op::Tags => KindOfMenu::Groups,
+            Op::SlotList => KindOfMenu::Slots,
+            _ => KindOfMenu::Item,
+        };
+        self.open_menu(kind, anchor, None);
+    }
+    pub(super) fn dismiss_menu(&mut self) {
+        if self.menu.take().is_some() {
+            self.hot = None;
+            self.hint.cancel(self.hwnd(), HINT);
+            self.layout();
+        }
+    }
+    fn parent_menu(&mut self) {
+        let Some(m) = self.menu.as_ref() else { return };
+        if let Some(i) = m.parent {
+            self.open_menu(KindOfMenu::Item, m.anchor, None);
+            if let Some(m) = self.menu.as_mut() {
+                m.focus = Some(i);
+            }
+        } else {
+            self.dismiss_menu();
+        }
+    }
+    pub(super) fn choose_command(&mut self, i: usize) {
+        let Some(m) = self.menu.as_ref() else { return };
+        let Some(row) = m.rows.get(i) else { return };
+        let command = row.command;
+        let target = m.item;
+        let anchor = m.anchor;
+        if row.branch() {
+            let kind = if matches!(command, Command::Run(Op::SlotList)) {
+                KindOfMenu::Slots
+            } else {
+                KindOfMenu::Groups
+            };
+            self.open_menu(kind, anchor, Some(i));
+            return;
+        }
+        if matches!(command, Command::Parent) {
+            self.parent_menu();
+            return;
+        }
+        self.dismiss_menu();
+        match command {
+            Command::Run(op) => self.run(op),
+            Command::Task(p) => self.prompt(p),
+            Command::Slot(pos) => {
+                let stored = self.history.page.slots[pos as usize - 1];
+                let id = if stored == target { 0 } else { target };
+                if stored != 0 {
+                    self.prompt(Prompt::Slot(pos, id))
+                } else {
+                    self.update(Edit::Slot(pos, id))
+                }
+            }
+            Command::Tag(key) => {
+                if let Some(e) = self.item().filter(|e| e.id == target) {
+                    self.update(Edit::Tag(e.id, key, !e.labels.contains(&key)));
+                }
+            }
+            Command::Group(g) => {
+                if let Some(e) = self.item().filter(|e| e.id == target) {
+                    self.update(Edit::Group(e.id, g, !e.groups.contains(&g)));
+                }
+            }
+            Command::Parent => {}
+        }
+    }
+    pub(super) fn menu_step(&mut self, step: isize) {
+        let Some(m) = self.menu.as_ref() else { return };
+        let n = m.capacity(self);
+        let end = m.rows.len().saturating_sub(n);
+        let current = m.top;
+        let m = self.menu.as_mut().unwrap();
+        m.top = current.saturating_add_signed(step).min(end);
+        m.focus = None;
+        self.hot = None;
+        self.invalidate();
+    }
+    pub(super) fn menu_key(&mut self, vk: u16) {
+        let Some(m) = self.menu.as_ref() else { return };
+        let n = m.rows.len();
+        let count = m.capacity(self);
+        let focus = m.focus.or_else(|| {
+            if let Some(Op::MenuItem(i)) = self.hot {
+                Some(i)
+            } else {
+                None
+            }
+        });
+        let next = match vk {
+            VK_ESCAPE | VK_LEFT => return self.parent_menu(),
+            VK_RETURN | VK_SPACE | VK_RIGHT => {
+                if let Some(i) = focus {
+                    if vk != VK_RIGHT || m.rows.get(i).is_some_and(Row::branch) {
+                        self.choose_command(i);
+                    }
+                }
+                return;
+            }
+            VK_UP => (focus.unwrap_or(0) + n - 1) % n,
+            VK_DOWN | VK_TAB => focus.map_or(m.top, |i| (i + 1) % n),
+            VK_HOME => 0,
+            VK_END => n - 1,
+            VK_PRIOR => focus.unwrap_or(m.top).saturating_sub(count),
+            VK_NEXT => (focus.unwrap_or(m.top) + count).min(n - 1),
+            _ => return,
+        };
+        let m = self.menu.as_mut().unwrap();
+        m.focus = Some(next);
+        m.top = m.top.min(next).max((next + 1).saturating_sub(count));
+        self.hot = None;
+        self.invalidate();
+    }
+}

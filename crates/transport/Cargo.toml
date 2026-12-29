@@ -1,0 +1,17 @@
+[package]
+name = "space-transport"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+space-platform.workspace = true
+space-protocol.workspace = true
+space-storage.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+windows-sys.workspace = true

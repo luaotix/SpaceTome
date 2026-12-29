@@ -1,0 +1,23 @@
+# Standalone so the shell component has no workspace dependencies or panic unwinding.
+[workspace]
+
+[package]
+name = "space-monitor-layout"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+
+[lib]
+path = "tap.rs"
+crate-type = ["cdylib"]
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+strip = "symbols"
+
+[profile.diagnostic]
+inherits = "release"
+debug = "full"
+strip = "none"

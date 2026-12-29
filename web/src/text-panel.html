@@ -1,0 +1,407 @@
+<section id="panel-text" class="source-panel tx-panel" role="tabpanel" aria-labelledby="tab-text" hidden>
+  <header class="tx-page-heading">
+    <div class="page-identity"><span class="page-emblem"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-text"/></svg></span><div><p class="tx-eyebrow">03 / WORDS</p><h1>文字输入</h1><p class="tx-intro">输入字数、输入效率与每天的表达节律。</p></div></div>
+    <span id="text-status" class="source-status">等待获取</span>
+  </header>
+  <p id="text-message" class="notice warning" role="status" hidden></p>
+
+  <section id="text-overview" class="tx-overview" data-page-section aria-label="文字输入总览">
+    <article class="tx-today-card">
+      <div class="tx-hero-top"><span class="tx-card-label">今日输入</span><span class="tx-source-tag">清风输入法</span></div>
+      <p class="tx-hero-number"><strong id="text-today"><!--reading:chars-->—</strong><span>字符</span></p>
+      <p id="text-today-caption" class="tx-hero-caption"></p>
+      <div class="tx-hero-bottom"><span class="tx-status-dot" aria-hidden="true"></span><span>按已保存的输入字符计数</span></div>
+      <span class="tx-letter-art" aria-hidden="true">字</span>
+    </article>
+    <article class="tx-summary-card">
+      <p class="tx-card-label">累计表达</p>
+      <p class="tx-total-number"><strong id="text-total"><!--reading:totalChars-->—</strong><span>字符</span></p>
+      <p id="text-coverage" class="tx-caption">等待获取数据</p>
+      <div class="tx-secondary-metrics">
+        <div><span>今日输入次数</span><strong id="text-commits"><!--reading:commits-->—</strong><small>次</small></div>
+        <div><span>有记录的日子</span><strong id="text-record-days">—</strong><small>天</small></div>
+      </div>
+    </article>
+    <div class="tx-source-meta"><span id="text-imported"></span><span id="text-saved"></span></div>
+  </section>
+
+  <div class="tx-period-grid" aria-label="输入量与持续记录">
+    <article><span>本周</span><strong id="text-week-total">—</strong><small id="text-week-range">周日起算</small></article>
+    <article><span>本月</span><strong id="text-month-total">—</strong><small>已保存的输入字符</small></article>
+    <article>
+      <span>活跃日日均</span><strong id="text-daily-average">—</strong><small id="text-streak">连续记录 — 天</small>
+    </article>
+    <article><span>最高日</span><strong id="text-max-day">—</strong><small id="text-max-date">近 90 天</small></article>
+  </div>
+  <div class="tx-speed-grid" aria-label="输入速度">
+    <article>
+      <span>今日速度</span>
+      <p>
+        <strong id="text-today-speed">—</strong><small>字 / 分钟</small>
+      </p>
+      <span>今日已保存的活跃输入</span>
+    </article>
+    <article>
+      <span>平均速度</span>
+      <p>
+        <strong id="text-overall-speed">—</strong><small>字 / 分钟</small>
+      </p>
+      <span>近 90 天 · 合并字数与活跃时长</span>
+    </article>
+    <article>
+      <span>历史最快</span>
+      <p>
+        <strong id="text-history-speed">—</strong><small>字 / 分钟</small>
+      </p>
+      <span>清风保存的历史纪录</span>
+    </article>
+  </div>
+  <p id="text-summary-note" class="tx-summary-note"></p>
+  <section id="text-words" class="chapter tx-section" data-page-section aria-label="词云"></section>
+  <template id="word-cloud-template">
+    <div class="tx-section-head chapter-head word-header">
+      <div class="chapter-copy"><span class="chapter-icon"><svg class="icon" aria-hidden="true"><use href="#icon-text"/></svg></span>
+<div>
+<h3 class="word-heading" data-word-role="heading">词云</h3>
+<p class="tx-caption word-caption">
+  <span data-word-role="period-dates"></span><span data-word-role="status" role="status">清风词频</span>
+</p>
+</div>
+</div>
+      <div class="word-metrics">
+        <div title="所选时段用过多少种汉字，每个字只计一次"><span>用字种数</span><strong data-word-role="char-kinds">—</strong></div>
+        <div><span>词语总次数</span><strong data-word-role="hits">—</strong></div>
+        <div><span>不同词语</span><strong data-word-role="kinds">—</strong></div>
+      </div>
+    </div>
+    <div class="word-toolbar" role="group" aria-label="词云和排行筛选">
+      <div class="range-picker word-ranges" data-word-role="ranges" role="group" aria-label="词云和词频排行的时间范围">
+        <button type="button" data-word-range="day" aria-pressed="true">当天</button><button type="button" data-word-range="7" aria-pressed="false">近 7 天</button><button type="button" data-word-range="30" aria-pressed="false">近 30 天</button><button type="button" data-word-range="all" aria-pressed="false">累计</button>
+      </div>
+      <div class="word-date-controls">
+        <label data-word-role="date-label">截至</label>
+        <div class="tx-detail-day word-date">
+          <button data-word-role="prev" type="button" aria-label="截止日期前移一天">‹</button><input data-word-role="date" type="date" aria-label="词云和排行的截止日期"><button data-word-role="next" type="button" aria-label="截止日期后移一天">›</button>
+        </div>
+        <button class="word-today" data-word-role="today" type="button" disabled>今天</button>
+      </div>
+      <div class="word-filters" role="group" aria-label="词语筛选">
+        <label class="word-common"><input type="checkbox" data-word-role="common" checked>隐藏常用词</label>
+        <button type="button" class="word-filter-button" data-word-role="dictionary" aria-haspopup="dialog">屏蔽部分词库</button>
+        <dialog class="word-filter-dialog" data-word-role="filter-dialog" aria-label="屏蔽部分词库">
+          <h3>屏蔽部分词库</h3>
+          <p>勾选本机词库后，词云和排行会隐藏完整匹配的词条，累计数据保持不变。</p>
+          <div data-word-role="filter-items" class="word-filter-items"></div>
+          <p data-word-role="filter-note" role="status"></p>
+          <div class="word-filter-actions">
+            <button type="button" data-word-role="filter-cancel">取消</button>
+            <button type="button" data-word-role="filter-save">应用</button>
+          </div>
+        </dialog>
+      </div>
+    </div>
+    <div class="word-layout">
+      <div class="word-atlas">
+        <div class="word-tools">
+          <fieldset class="word-shapes" data-word-role="shapes"><legend class="tx-sr-only">词云轮廓</legend></fieldset>
+          <button data-word-role="options-toggle" type="button" class="word-options-toggle" aria-expanded="false">排版设置</button>
+        </div>
+        <div data-word-role="options" class="word-options" hidden>
+          <label>配色<select data-word-role="palette">
+              <option value="tonal">主题渐层</option>
+              <option value="multi">主题多色</option>
+              <option value="ink">单色墨印</option>
+            </select>
+          </label>
+          <label>字体<select data-word-role="font">
+              <option value="ui">界面字体</option>
+              <option value="serif">宋体</option>
+            </select>
+          </label>
+          <label>文字方向<select data-word-role="angle">
+              <option value="orthogonal">横竖混排</option>
+              <option value="flat">全部横排</option>
+              <option value="tilt">轻微倾斜</option>
+              <option value="mixed">多角度</option>
+            </select>
+          </label>
+          <label>词距<select data-word-role="spacing">
+              <option value="tight">紧密</option>
+              <option value="normal">适中</option>
+              <option value="loose">宽松</option>
+            </select>
+          </label>
+          <label>词数上限<select data-word-role="limit"></select></label>
+          <button class="word-reset" data-word-role="reset" type="button">恢复默认</button>
+        </div>
+        <div data-word-role="plot" class="word-plot" role="group" aria-label="按出现次数绘制的词云"></div>
+        <div class="word-legend"><span class="word-readout" data-word-role="readout" aria-live="polite"></span><span class="word-plotted" data-word-role="plotted"></span></div>
+      </div>
+      <div class="word-index">
+        <div class="word-index-head">
+          <h4>词频排行</h4>
+          <label><span class="tx-sr-only">在当前排行中查词</span><input type="search" data-word-role="search" placeholder="查词" autocomplete="off"></label>
+        </div>
+        <ol class="word-ranking" data-word-role="ranking" tabindex="0" aria-label="词频排行列表"></ol>
+        <div class="word-pager"><span class="word-pages" data-word-role="pages" role="status"></span></div>
+      </div>
+    </div>
+  </template>
+  <section id="text-trends" class="chapter tx-section" data-page-section aria-labelledby="text-trend-heading">
+    <div class="tx-section-head chapter-head"><div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-trend"/></svg></span>
+<div>
+<h3 id="text-trend-heading">每日趋势</h3>
+<p id="text-period" class="tx-caption">
+</p>
+</div>
+</div>
+<div class="tx-chart-controls">
+<select id="text-trend-metric" aria-label="每日趋势指标">
+<option value="totalChars">输入字符</option>
+<option value="speed">输入速度</option>
+<option value="avgCodeLen">平均码长</option>
+<option value="firstRate">首选率</option>
+</select>
+<div class="range-picker" role="group" aria-label="文字趋势范围">
+<button data-source-range="text" data-days="7" aria-pressed="false">近 7 天</button><button data-source-range="text" data-days="30" aria-pressed="true">近 30 天</button><button data-source-range="text" data-days="all" aria-pressed="false">全部</button>
+</div>
+</div>
+</div>
+    <div class="tx-trend-plot">
+      <canvas id="text-chart" role="img" aria-label="每日输入统计趋势"></canvas>
+    </div>
+    <p id="text-chart-note" class="tx-chart-note">
+    </p>
+  </section>
+  <section id="text-calendar" class="chapter tx-section" data-page-section aria-labelledby="text-calendar-heading">
+    <div class="tx-section-head chapter-head"><div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-calendar"/></svg></span>
+<div>
+<h3 id="text-calendar-heading">输入日历</h3>
+<p id="text-calendar-caption" class="tx-caption">
+</p>
+</div>
+</div>
+<div class="tx-calendar-controls">
+<button id="text-month-prev" type="button" aria-label="上个月">‹</button><input id="text-calendar-month" type="month" aria-label="日历月份"><button id="text-month-next" type="button" aria-label="下个月">›</button>
+</div>
+</div>
+    <div class="tx-calendar-layout">
+      <div>
+        <div class="tx-weekday-labels" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div id="text-calendar-grid" class="tx-calendar-grid" role="group" aria-label="每天的输入量">
+        </div>
+        <p class="tx-chart-note">颜色越深，输入越多；— 为没有记录，空白为尚未到来的日期。</p>
+      </div>
+      <aside class="tx-calendar-detail">
+        <p class="tx-eyebrow">所选日期</p>
+        <h4 id="text-calendar-selected">
+        </h4>
+        <strong id="text-calendar-chars">—</strong><span>输入字符</span>
+        <dl id="text-calendar-facts">
+        </dl>
+        <button id="text-calendar-open" type="button">查看当天时段 →</button><button id="word-calendar-open" type="button">查看当天词云 →</button>
+      </aside>
+    </div>
+  </section>
+  <section id="text-rhythm" class="chapter tx-section" data-page-section aria-labelledby="text-rhythm-heading">
+    <div class="tx-section-head chapter-head"><div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-rhythm"/></svg></span>
+<div>
+<h3 id="text-rhythm-heading">时段分布</h3>
+<p id="text-rhythm-caption" class="tx-caption">
+</p>
+</div>
+</div>
+<div class="range-picker" role="group" aria-label="时段视图">
+<button data-hour-mode="day" aria-pressed="false">单日对照</button><button data-hour-mode="average" aria-pressed="true">清风平均一天</button>
+</div>
+</div>
+    <div class="tx-hour-controls">
+      <label>查看日期 <input id="text-hour-date" type="date"></label>
+      <div id="text-average-controls">
+        <label>历史范围 <select id="text-hour-range">
+            <option value="all">全部历史</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天</option>
+            <option value="90">近 90 天</option>
+          </select>
+        </label><label>日期类型 <select id="text-hour-type">
+            <option value="all">全部日期</option>
+            <option value="work">周一至周五</option>
+            <option value="rest">周六、周日</option>
+          </select>
+        </label><label class="tx-include-today"><input id="text-hour-today" type="checkbox">平均值含今天</label>
+      </div>
+    </div>
+    <div class="tx-rhythm-summary">
+      <span id="text-hour-coverage"></span><span id="text-hour-peak"></span><span>有清风输入的时段 <strong id="text-active-hours">—</strong> / 24</span>
+    </div>
+    <p id="text-hours-note" class="tx-hour-insight"></p>
+    <div class="tx-rhythm-plot">
+      <canvas id="text-hours-chart" role="img" aria-label="清风字符、实体键击和鼠标点击的逐小时分布"></canvas>
+    </div>
+    <p id="text-hour-readout" class="chart-readout" aria-live="polite" hidden></p>
+    <section class="lf-feature lf-weekly" aria-labelledby="text-week-heading" data-lieflat-template="F10">
+      <div class="lf-heading">
+        <div>
+          <h3 id="text-week-heading">每周节律</h3>
+          <p id="text-week-caption" class="lf-caption">
+          </p>
+        </div>
+        <button type="button" class="chart-replay" data-chart-replay="text-week-chart" title="重播图表动画" aria-label="重播每周输入时段动画">↻</button>
+      </div>
+      <div class="lf-scroll"><svg id="text-week-chart" viewBox="0 0 1000 318" aria-labelledby="text-week-heading"></svg></div>
+      <p id="text-week-readout" class="chart-readout" aria-live="polite">悬停查看时段，点击固定并查看对应日期。</p>
+      <div id="text-week-selection" class="lf-day-selection" hidden>
+        <span id="text-week-selection-label"></span>
+        <div id="text-week-days">
+        </div>
+        <button id="text-week-clear" type="button" class="lf-clear">清除选择</button>
+      </div>
+      <p class="lf-source">清风输入法 · 圆面积表示有记录日的平均字符数；空心小点为 0，短横为无记录，虚线环标出峰值。范围与上方历史平均筛选一致，默认不含今天。</p>
+    </section>
+  </section>
+  <section id="text-efficiency" class="chapter tx-section" data-page-section aria-labelledby="text-efficiency-heading">
+    <div class="tx-section-head chapter-head"><div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-efficiency"/></svg></span>
+<div>
+<h3 id="text-efficiency-heading">输入效率</h3>
+<p id="text-efficiency-caption" class="tx-caption">
+</p>
+</div>
+</div>
+</div>
+    <div id="text-analysis-scope" class="tx-analysis-scope" role="group" aria-labelledby="text-scope-label">
+      <div class="tx-scope-title"><strong id="text-scope-label">统计范围</strong><span>输入效率与字符构成共用</span></div>
+      <div class="tx-detail-controls">
+        <label class="tx-scope-select"><span class="tx-sr-only">输入效率与字符构成的统计范围</span>
+          <select id="text-detail-scope">
+            <option value="day">单日</option>
+            <option value="week">本周</option>
+            <option value="month">本月</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天</option>
+            <option value="90">近 90 天</option>
+            <option value="total">全部记录</option>
+          </select>
+        </label>
+        <div id="text-detail-day" class="tx-detail-day">
+          <button id="text-detail-prev" type="button" aria-label="统计范围前一天" title="前一天">‹</button><input id="text-detail-date" type="date" aria-label="输入效率与字符构成的统计日期"><button id="text-detail-next" type="button" aria-label="统计范围后一天" title="后一天">›</button>
+        </div>
+        <button id="text-detail-today" class="quiet-button" type="button">今天</button>
+      </div>
+      <p id="text-detail-caption" class="tx-caption" aria-live="polite"></p>
+    </div>
+    <div class="tx-efficiency-metrics">
+      <div>
+        <span>平均码长</span><strong id="text-code-average">—</strong><small id="text-code-sample"></small>
+      </div>
+      <div>
+        <span>首选率</span><strong id="text-first-rate">—</strong><small id="text-candidate-sample"></small>
+      </div>
+      <div>
+        <span>范围内速度</span><strong id="text-range-speed">—</strong><small id="text-active-time"></small>
+      </div>
+      <div>
+        <span>输入次数</span><strong id="text-range-commits">—</strong><small id="text-chars-per-commit"></small>
+      </div>
+    </div>
+    <div class="tx-chart-pair">
+      <article>
+        <h4>码长分布</h4>
+        <p class="tx-caption">按候选输入次数统计，6 码及以上合并</p>
+        <div class="tx-distribution-plot">
+          <canvas id="text-code-chart" role="img" aria-label="一至六码以上的编码长度分布"></canvas>
+        </div>
+        <p id="text-code-readout" class="chart-readout" aria-live="polite">
+        </p>
+      </article>
+      <article>
+        <h4>候选选择位置</h4>
+        <p class="tx-caption">首选至第五候选及以上，单独观察选重</p>
+        <div class="tx-distribution-plot">
+          <canvas id="text-candidate-chart" role="img" aria-label="候选选择位置分布"></canvas>
+        </div>
+        <p id="text-candidate-readout" class="chart-readout" aria-live="polite">
+        </p>
+      </article>
+    </div>
+    <details class="tx-methods">
+      <summary>速度与效率的计算口径</summary>
+      <p id="text-speed-method">
+      </p>
+      <p>平均码长 = 编码总长度 ÷ 有编码的输入次数；首选率 = 首候选选择次数 ÷ 全部候选选择次数，均按样本加权。它们不等于每个字符的按键数，也不与全部输入次数混用。</p>
+    </details>
+  </section>
+  <section id="text-composition" class="chapter tx-section" data-page-section aria-labelledby="text-detail-heading">
+    <div class="tx-section-head chapter-head">
+      <div class="chapter-copy"><span class="chapter-icon"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-pie"/></svg></span><div><h3 id="text-detail-heading">字符构成</h3><p id="text-composition-caption" class="tx-caption"></p></div></div>
+      <button type="button" class="quiet-button" data-text-filter>调整范围 ↑</button>
+    </div>
+    <div class="tx-composition-grid">
+      <div class="tx-donut-wrap">
+        <div class="tx-donut-plot">
+          <canvas id="text-composition-chart" role="img" aria-label="中文、英文、标点与其他字符占比"></canvas>
+        </div>
+        <div class="tx-donut-center" aria-hidden="true">
+          <span>输入合计</span><strong id="text-composition-total">—</strong><span>字符</span>
+        </div>
+      </div>
+      <div class="tx-categories" aria-label="字符分类明细">
+        <div class="tx-category" data-category="chinese">
+          <div class="tx-category-label">
+            <i aria-hidden="true"></i><span>中文</span><span id="text-chinese-share" class="tx-category-share">—</span>
+          </div>
+          <div class="tx-category-value">
+            <strong id="text-chinese">—</strong><span>字符</span>
+          </div>
+          <div class="tx-category-track" aria-hidden="true">
+            <span id="text-chinese-bar"></span>
+          </div>
+        </div>
+        <div class="tx-category" data-category="english">
+          <div class="tx-category-label">
+            <i aria-hidden="true"></i><span>英文</span><span id="text-english-share" class="tx-category-share">—</span>
+          </div>
+          <div class="tx-category-value">
+            <strong id="text-english">—</strong><span>字符</span>
+          </div>
+          <div class="tx-category-track" aria-hidden="true">
+            <span id="text-english-bar"></span>
+          </div>
+        </div>
+        <div class="tx-category" data-category="punct">
+          <div class="tx-category-label">
+            <i aria-hidden="true"></i><span>标点</span><span id="text-punct-share" class="tx-category-share">—</span>
+          </div>
+          <div class="tx-category-value">
+            <strong id="text-punct">—</strong><span>字符</span>
+          </div>
+          <div class="tx-category-track" aria-hidden="true">
+            <span id="text-punct-bar"></span>
+          </div>
+        </div>
+        <div class="tx-category" data-category="other">
+          <div class="tx-category-label">
+            <i aria-hidden="true"></i><span>其他</span><span id="text-other-share" class="tx-category-share">—</span>
+          </div>
+          <div class="tx-category-value">
+            <strong id="text-other">—</strong><span>字符</span>
+          </div>
+          <div class="tx-category-track" aria-hidden="true">
+            <span id="text-other-bar"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tx-subsection">
+      <h4>输入来源</h4>
+      <p id="text-source-caption" class="tx-caption">
+      </p>
+      <div class="tx-source-plot">
+        <canvas id="text-source-chart" role="img" aria-label="按输入来源分类的字符数"></canvas>
+      </div>
+    </div>
+  </section>
+  <p class="tx-data-footnote">数据来自清风本地保存的统计；刷新不会强制输入法落盘，因此可能略晚于清风即时界面。历史小时分布与其余原始统计一起保留。</p>
+</section>

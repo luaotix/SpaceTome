@@ -1,0 +1,99 @@
+/* Theme 01: Dawn (晨光) — Paper carries the atmosphere; mineral pigments carry data. */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* 1. Surface Hierarchy */
+  --bg-canvas: #f7f5ef;
+  --bg-surface: #fffefa;
+  --bg-inset: #f1f2ed;
+  --bg-elevated: #fffefa;
+  --bg-hover: #e6ebf5;
+  --bg-glass: #fffefaf5;
+
+  /* 2. Ink Hierarchy */
+  --ink-primary: #222c3b;
+  --ink-secondary: #4d5b6b;
+  --ink-muted: #626d78;
+  --ink-inverse: #ffffff;
+
+  /* 3. Borders & Focus */
+  --border-subtle: #d6d9d5;
+  --border-strong: #8693a2;
+  --focus-ring: #3157b7;
+  --shadow-card: 0 5px 26px #35466a06;
+  --shadow-popover: 0 18px 60px #343e721a, 0 3px 10px #343e7208;
+
+  /* 4. Semantic & Data Colors */
+  --accent: #3157b7;
+  --accent-soft: #e9eef9;
+  --accent-ink: #24438f;
+  --accent-2: #b24f40;
+  --left: #3157b7;
+  --left-soft: #e9eef9;
+  --left-ink: #24438f;
+  --right: #b24f40;
+  --right-soft: #f7eae4;
+  --right-ink: #943e32;
+  --status-ok: #177969;
+  --status-warn: #a26a15;
+  --status-error: #b24f40;
+  --chart-1: #3157b7;
+  --chart-2: #b24f40;
+  --chart-3: #177969;
+  --chart-4: #7952a5;
+  --chart-5: #a26a15;
+  --chart-6: #247b9a;
+  --chart-7: #aa4274;
+  --chart-8: #61752e;
+  --chart-9: #596a91;
+  --chart-10: #865d46;
+  --chart-neutral: #687585;
+  --category-english: var(--chart-3);
+  --chart-grid: #d8ddd9;
+  --tooltip-bg: #222c3b;
+  --tooltip-ink: #f7f5ef;
+
+  /* 6. Typography & Geometry */
+  --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-display: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+  --font-num: 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei', monospace;
+  --radius-control: 9px;
+  --radius-card: 18px;
+  --radius-panel: 18px;
+
+  /* Legacy Aliases & Theme Specifics */
+  --paper: var(--bg-canvas);
+  --page: var(--bg-canvas);
+  --card: var(--bg-surface);
+  --surface: var(--bg-surface);
+  --surface-raised: var(--bg-inset);
+  --ink: var(--ink-primary);
+  --secondary: var(--ink-secondary);
+  --muted: var(--ink-muted);
+  --line: var(--border-subtle);
+  --soft-left: var(--left-soft);
+  --soft-right: var(--right-soft);
+  --rail: #243b70;
+  --lime: #e0e8fd;
+  --font: var(--font-ui);
+  --numbers: var(--font-num);
+  --radius: 18px;
+  --control: #eeefea;
+  --hover: var(--bg-hover);
+  --halo: #f0dfbb;
+  --glass: var(--bg-glass);
+  --tooltip: var(--tooltip-bg);
+  --nav-bg: #fffefaf5;
+  --nav-ink: #25334a;
+  --nav-muted: #5d6979;
+  --nav-line: #cdd4d8;
+  --nav-hover: #eef0ed;
+  --nav-active: #e6ecf8;
+  --nav-active-ink: #24438f;
+  --nav-shadow: 0 16px 44px #263b5815, 0 3px 12px #263b580b;
+  --control-edge: var(--border-strong);
+  --dawn-gold: #9a6b24;
+  --dawn-serif: var(--font-display);
+  --dawn-art-ink: var(--accent);
+}

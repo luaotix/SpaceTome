@@ -1,0 +1,466 @@
+use super::*;
+use crate::clip::{collection, Archive};
+use rusqlite::params;
+use space_core::clip::Entry;
+
+fn add(a: &mut Archive, k: u8, n: usize) -> Result<i64> {
+    a.save(
+        Entry {
+            body: format!("needle{k:03}"),
+            stamp: 400 - i64::from(k),
+            ..Default::default()
+        },
+        &[k; 32],
+        0,
+        vec![
+            ("@thumb".into(), vec![9]),
+            ("CF_UNICODETEXT".into(), vec![1, 0]),
+            ("HTML Format".into(), vec![k; n - 3]),
+        ],
+    )
+}
+fn new() -> Result<Archive> {
+    Archive::new(Connection::open_in_memory()?)
+}
+fn ids(db: &Connection) -> Result<Vec<i64>> {
+    Ok(db
+        .prepare("SELECT id FROM items ORDER BY id")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+fn sweep(a: &mut Archive, high: u64, amount: u64) -> Result<usize> {
+    drain(&mut a.db, Class::Text, high, amount, &mut None, || Ok(true))
+}
+
+#[test]
+fn inclusive_high_threshold_overshoot_and_recopied_order() -> Result<()> {
+    let mut a = new()?;
+    for k in 1..=9 {
+        add(&mut a, k, 10)?;
+    }
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 90);
+    assert_eq!(sweep(&mut a, 100, 20)?, 0);
+    add(&mut a, 10, 10)?;
+    add(&mut a, 1, 10)?; // Re-copy: its id and stamp stay old; its actual rank is now first.
+    assert_eq!(sweep(&mut a, 100, 20)?, 2);
+    assert_eq!(ids(&a.db)?, [1, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 80);
+    assert!(!a
+        .db
+        .prepare("SELECT 1 FROM finder WHERE finder MATCH 'needle002'")?
+        .exists([])?);
+    assert!(!a
+        .db
+        .prepare("SELECT 1 FROM formats WHERE item IN (2,3)")?
+        .exists([])?);
+    assert!(!a.db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+    add(&mut a, 11, 19)?;
+    assert_eq!(sweep(&mut a, 100, 20)?, 0);
+    add(&mut a, 12, 46)?;
+    // Overshooting the high mark cannot silently increase this sweep.
+    for remaining in [125, 105, 85] {
+        assert_eq!(sweep(&mut a, 100, 20)?, 2);
+        assert_eq!(ordinary_bytes(&a.db, Class::Text)?, remaining);
+    }
+    assert_eq!(ids(&a.db)?, [1, 10, 11, 12]);
+    assert_eq!(sweep(&mut a, 100, 20)?, 0);
+    Ok(())
+}
+
+#[test]
+fn one_unit_short_keeps_the_next_two_unit_image_and_all_newer_items() -> Result<()> {
+    let mut a = new()?;
+    for (key, n) in [(1, 100), (2, 99), (3, 2), (4, 1), (5, 822)] {
+        add(&mut a, key, n * 1024)?;
+    }
+    assert_eq!(sweep(&mut a, 1024 * 1024, 200 * 1024)?, 2);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 825 * 1024);
+    assert_eq!(ids(&a.db)?, [3, 4, 5]);
+    assert_eq!(sweep(&mut a, 1024 * 1024, 200 * 1024)?, 0);
+    assert!(a
+        .db
+        .prepare("SELECT 1 FROM finder WHERE finder MATCH 'needle003'")?
+        .exists([])?);
+    // The oldest item alone can also exceed the remaining allowance.
+    assert_eq!(sweep(&mut a, 800 * 1024, 1024)?, 0);
+    assert_eq!(ids(&a.db)?, [3, 4, 5]);
+    Ok(())
+}
+
+#[test]
+fn new_copies_between_slices_do_not_expand_the_allowance() -> Result<()> {
+    let mut a = new()?;
+    for k in 1..=200 {
+        add(&mut a, k, 10)?;
+    }
+    let mut active = None;
+    let mut once = true;
+    assert_eq!(
+        drain(&mut a.db, Class::Text, 2000, 1500, &mut active, || Ok(
+            std::mem::take(&mut once)
+        ))?,
+        128
+    );
+    assert_eq!(active.unwrap().remaining, 220);
+    add(&mut a, 201, 1000)?;
+    assert_eq!(
+        drain(&mut a.db, Class::Text, 2000, 1500, &mut active, || Ok(true))?,
+        22
+    );
+    assert!(active.is_none());
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 1500);
+    assert_eq!(ids(&a.db)?.last(), Some(&201));
+    Ok(())
+}
+
+#[test]
+fn foreground_save_can_wait_for_an_already_running_cleanup_writer() -> Result<()> {
+    let dir = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("foreground.db");
+    let mut a = Archive::new(Connection::open(&path)?)?;
+    add(&mut a, 1, 16)?;
+    let mut worker = db::open(&path, true, false)?;
+    let tx = worker.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM finder WHERE rowid=1", [])?;
+    tx.execute("DELETE FROM items WHERE id=1", [])?;
+    std::thread::scope(|scope| -> Result<()> {
+        let copy = scope.spawn(|| add(&mut a, 2, 16));
+        std::thread::sleep(Duration::from_millis(100));
+        tx.commit()?;
+        assert_eq!(copy.join().unwrap()?, 2);
+        Ok(())
+    })?;
+    assert_eq!(ids(&a.db)?, [2]);
+    Ok(())
+}
+
+#[test]
+fn fixed_positions_favorites_and_groups_never_consume_the_ordinary_budget() -> Result<()> {
+    let mut a = new()?;
+    for k in 1..=5 {
+        add(&mut a, k, 160)?;
+    }
+    for n in 1..=3 {
+        Archive::assign(&a.db, n, i64::from(n))?;
+    }
+    collection::star(&a.db, 4, true)?;
+    a.db.execute_batch("INSERT INTO tags VALUES(1,'protected'); INSERT INTO members VALUES(5,1);")?;
+    add(&mut a, 6, 50)?;
+    assert_eq!(sweep(&mut a, 100, 20)?, 0);
+    add(&mut a, 7, 60)?;
+    assert_eq!(sweep(&mut a, 100, 50)?, 1);
+    assert_eq!(ids(&a.db)?, [1, 2, 3, 4, 5, 7]);
+    for (table, count) in [
+        ("slots", 3),
+        ("members", 1),
+        ("favorite_meta", 1),
+        ("formats", 12),
+        ("finder", 6),
+    ] {
+        assert_eq!(
+            a.db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))?,
+            count
+        );
+    }
+    Archive::assign(&a.db, 2, 0)?;
+    assert_eq!(sweep(&mut a, 200, 160)?, 1);
+    assert_eq!(ids(&a.db)?, [1, 3, 4, 5, 7]);
+    Ok(())
+}
+
+#[test]
+fn change_between_batches_is_not_deleted_or_counted_twice() -> Result<()> {
+    let folder = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join("worker.db");
+    let mut a = Archive::new(Connection::open(&path)?)?;
+    for k in 1..=200 {
+        add(&mut a, k, 10)?;
+    }
+    let mut worker = db::open(&path, true, false)?;
+    let mut active = None;
+    let mut again = true;
+    let n = drain(&mut worker, Class::Text, 2000, 1500, &mut active, || {
+        Ok(std::mem::take(&mut again))
+    })?;
+    assert!(active.is_some());
+    assert_eq!(n, 128);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 720);
+    collection::star(&a.db, 129, true)?;
+    // Running below the high threshold still finishes an interrupted sweep.
+    let n = drain(&mut worker, Class::Text, 2000, 1500, &mut active, || {
+        Ok(true)
+    })?;
+    assert!(active.is_none());
+    assert_eq!(n, 21);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 500);
+    assert!(a
+        .db
+        .prepare("SELECT 1 FROM items WHERE id=129 AND starred=1")?
+        .exists([])?);
+    // During an uninterrupted sweep, item 279 becomes protected after the first batch.
+    for k in 1..=150 {
+        let id = 150 + k;
+        a.db.execute(
+            "INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent)
+            VALUES(randomblob(32),0,'',0,'','',0,0,10,x'',?1)",
+            params![id + 50],
+        )?;
+        let row = a.db.last_insert_rowid();
+        a.db.execute("INSERT INTO finder(rowid,body) VALUES(?1,'row')", [row])?;
+        a.db.execute(
+            "INSERT INTO formats VALUES(?1,0,'text',zeroblob(10))",
+            [row],
+        )?;
+    }
+    let mut visits = 0;
+    let count = drain(&mut worker, Class::Text, 2000, 1500, &mut active, || {
+        visits += 1;
+        if visits == 2 {
+            Archive::assign(&a.db, 1, 279)?;
+        }
+        Ok(true)
+    })?;
+    assert_eq!(count, 149);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 500);
+    assert!(a
+        .db
+        .prepare("SELECT 1 FROM items WHERE id=279")?
+        .exists([])?);
+    Ok(())
+}
+
+#[test]
+fn invalid_index_rolls_back_the_whole_current_batch() -> Result<()> {
+    let mut a = new()?;
+    for k in 1..=5 {
+        add(&mut a, k, 20)?;
+    }
+    a.db.execute("DELETE FROM finder WHERE rowid=2", [])?;
+    assert!(sweep(&mut a, 100, 60).is_err());
+    assert_eq!(ids(&a.db)?, [1, 2, 3, 4, 5]);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 100);
+    assert!(a
+        .db
+        .prepare("SELECT 1 FROM finder WHERE rowid=1")?
+        .exists([])?);
+    Ok(())
+}
+
+#[test]
+fn disabled_unreadable_or_unconverted_policy_never_authorises_deletion() -> Result<()> {
+    let dir = crate::test_output::root().join(crate::random_id()?);
+    let old = dir.join("Config/SpaceTome");
+    std::fs::create_dir_all(&old)?;
+    assert_eq!(rule(&dir)?, None);
+    bundle::consolidate(&dir)?;
+    let initial = rule(&dir)?.unwrap()[0];
+    let off = Cleanup {
+        enabled: false,
+        ..initial
+    };
+    let policy = Policy::load(&dir)?.set_limits(&dir, [off, off])?;
+    assert_eq!(rule(&dir)?, None);
+    assert!(policy
+        .set_limits(
+            &dir,
+            [
+                Cleanup {
+                    limit_mib: 0,
+                    ..initial
+                },
+                initial
+            ]
+        )
+        .is_err());
+    let file = dir.join("Config").join(bundle::POLICY);
+    space_storage::config::write(&file,br#"{"stats":true,"wenxia":true,"history":false,"settings":true,"notes":true,"cleanup":{"enabled":true,"limit_mib":256,"amount_mib":999}}"#)?;
+    assert!(rule(&dir).is_err());
+    Ok(())
+}
+
+#[test]
+fn idle_reclamation_and_interruption_keep_the_same_remaining_contents() -> Result<()> {
+    let folder = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join("test-compact.db");
+    let mut a = Archive::new(Connection::open(&path)?)?;
+    for n in 1..=4 {
+        add(&mut a, n, 5 * MIB as usize)?;
+    }
+    assert_eq!(sweep(&mut a, 20 * MIB, 10 * MIB)?, 2);
+    let worker = db::open(&path, true, false)?;
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    assert!(!compact(&worker, &folder, move || calls
+        .fetch_add(1, Ordering::Relaxed)
+        > 0)?);
+    assert_eq!(ids(&a.db)?, [3, 4]);
+    let before = std::fs::metadata(&path)?.len();
+    assert!(compact(&worker, &folder, || false)?);
+    assert!(std::fs::metadata(&path)?.len() < before);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 10 * MIB);
+    assert_eq!(
+        a.db.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))?,
+        "ok"
+    );
+    Ok(())
+}
+
+#[test]
+fn images_and_text_never_spend_each_others_allowance() -> Result<()> {
+    let mut a = new()?;
+    for k in 1..=8 {
+        add(&mut a, k, 10)?;
+    }
+    a.db.execute("UPDATE items SET kind=3 WHERE id IN (2,4,6,8)", [])?;
+    a.db.execute("UPDATE items SET kind=2 WHERE id=3", [])?;
+    assert_eq!(sweep(&mut a, 50, 20)?, 0);
+    assert_eq!(
+        drain(&mut a.db, Class::Image, 40, 19, &mut None, || Ok(true))?,
+        1
+    );
+    assert_eq!(ids(&a.db)?, [1, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(sweep(&mut a, 40, 20)?, 2);
+    assert_eq!(ids(&a.db)?, [4, 5, 6, 7, 8]);
+    Ok(())
+}
+
+#[test]
+fn counters_match_full_scan_with_overlapping_protection_and_rollbacks() -> Result<()> {
+    let mut a = new()?;
+    add(&mut a, 1, 10)?;
+    budget::install(&mut a.db)?;
+    let check = |db: &Connection| -> Result<()> {
+        assert_eq!(
+            budget::totals(db)?,
+            [
+                ordinary_bytes(db, Class::Image)?,
+                ordinary_bytes(db, Class::Text)?
+            ]
+        );
+        Ok(())
+    };
+    check(&a.db)?;
+    for k in 2..=6 {
+        add(&mut a, k, usize::from(k) * 10)?;
+    }
+    add(&mut a, 1, 10)?;
+    a.db.execute_batch(
+        "UPDATE items SET kind=3 WHERE id IN(1,3); INSERT INTO tags VALUES(1,'x'),(2,'y');",
+    )?;
+    check(&a.db)?;
+    collection::star(&a.db, 1, true)?;
+    Archive::assign(&a.db, 1, 1)?;
+    Archive::assign(&a.db, 2, 1)?;
+    collection::star(&a.db, 1, false)?;
+    check(&a.db)?;
+    Archive::assign(&a.db, 1, 2)?;
+    Archive::assign(&a.db, 2, 2)?;
+    check(&a.db)?;
+    for sql in [
+        "INSERT INTO members VALUES(2,1),(3,1),(3,2)",
+        "INSERT OR IGNORE INTO members VALUES(3,2)",
+        "DELETE FROM slots WHERE position=1",
+        "DELETE FROM tags WHERE id=1",
+        "DELETE FROM tags WHERE id=2",
+        "DELETE FROM slots",
+        "UPDATE items SET recent=0 WHERE id=2",
+        "UPDATE items SET recent=9,bytes=40 WHERE id=2",
+        "BEGIN; DELETE FROM items WHERE id=1; UPDATE items SET starred=1 WHERE id=2",
+        "ROLLBACK",
+    ] {
+        a.db.execute_batch(sql)?;
+        check(&a.db)?;
+    }
+    assert_eq!(sweep(&mut a, 100, 70)?, 1);
+    check(&a.db)?;
+    assert_eq!(
+        a.db.query_row(
+            "SELECT count(*) FROM main.sqlite_schema WHERE name IN ('usage_bytes','billable')",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn policy_changes_recheck_existing_bytes_and_cancel_pending_work() -> Result<()> {
+    let root = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(root.join("Config/SpaceTome"))?;
+    bundle::consolidate(&root)?;
+    let mut a = new()?;
+    add(&mut a, 1, 10)?;
+    a.db.execute("UPDATE items SET kind=3,bytes=?1", [300 * MIB])?;
+    let service = Maintenance::default();
+    service.lock()?.store = Some(a);
+    let initial = Policy::load(&root)?;
+    let check = |expected| -> Result<()> {
+        service.apply(&root, super::super::Command::ReloadLimits, vec![])?;
+        assert_eq!(service.lock()?.needed()?, expected);
+        assert_eq!(
+            service
+                .queue
+                .take(Instant::now() + Duration::from_secs(120)),
+            expected
+        );
+        Ok(())
+    };
+    check(false)?;
+    let low = Cleanup {
+        enabled: true,
+        limit_mib: 256,
+        amount_mib: 128,
+    };
+    let policy = initial.set_limits(&root, [low, low])?;
+    check(true)?;
+    service.apply(&root, super::super::Command::ReloadLimits, vec![])?;
+    policy.set_limits(&root, initial.limits())?;
+    check(false)?;
+    Ok(())
+}
+
+#[test]
+fn commit_crosses_limit_and_protecting_the_item_cancels_it() -> Result<()> {
+    use space_core::clip::{Command, Edit};
+    let root = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(root.join("Config/SpaceTome"))?;
+    bundle::consolidate(&root)?;
+    let mut a = new()?;
+    add(&mut a, 1, 10)?;
+    // Synthetic lengths keep this boundary test small.
+    a.db.execute("UPDATE items SET bytes=?1", [512 * MIB - 11])?;
+    let service = Maintenance::default();
+    service.lock()?.store = Some(a);
+    service.apply(&root, Command::ReloadLimits, vec![])?;
+    let later = Instant::now() + Duration::from_secs(65);
+    assert!(!service.queue.take(later));
+    let save = || Command::Save {
+        entry: Entry {
+            body: "passed".into(),
+            ..Default::default()
+        },
+        digest: [7; 32],
+        slot: 0,
+    };
+    for _ in 0..2 {
+        service.apply(
+            &root,
+            save(),
+            vec![("CF_UNICODETEXT".into(), vec![1, 0, 2, 0, 3, 0, 4, 0, 0, 0])],
+        )?;
+        assert_eq!(service.lock()?.counts()?, [0, 512 * MIB]);
+    }
+    assert!(service.queue.take(later));
+    service.apply(&root, Command::Update(Edit::Slot(1, 2)), vec![])?;
+    assert!(!service.queue.take(later));
+    service.apply(&root, Command::Update(Edit::Slot(1, 0)), vec![])?;
+    service.apply(&root, Command::Update(Edit::Star(2, true)), vec![])?;
+    assert!(!service.queue.take(later));
+    service.apply(&root, Command::Update(Edit::Star(2, false)), vec![])?;
+    assert!(service.queue.take(later));
+    Ok(())
+}

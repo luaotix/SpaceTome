@@ -1,0 +1,140 @@
+@layer base, shell, components, domain, theme;
+
+/* Global cascade order, 7+3 typography scale, spacing/radii primitives,
+ * and fallback semantic tokens with backward-compatible aliases. */
+@layer base {
+  :root {
+    color-scheme: light;
+
+    /* 7+3 Typography Scale:
+     * 7 standard readable steps (--text-caption 12px floor for Chinese prose)
+     * + 3 special opt-in steps (--text-micro, --text-hero, --text-display). */
+    --text-micro: 11px;
+    --text-caption: 12px;
+    --text-label: 13px;
+    --text-body: 14px;
+    --text-title-sm: 16px;
+    --text-title-md: 20px;
+    --text-title-lg: clamp(26px, 2.5vw, 34px);
+    --text-metric: clamp(30px, 3vw, 40px);
+    --text-hero: clamp(46px, 4.8vw, 60px);
+    --text-display: clamp(64px, 6vw, 80px);
+
+    /* Spacing & Radii Primitives */
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+    --space-7: 32px;
+    --space-8: 48px;
+    --radius-control: 8px;
+    --radius-card: 16px;
+    --radius-panel: 20px;
+    --ease-out: cubic-bezier(.2, .8, .2, 1);
+    --section-gap: 48px;
+
+    /* 1. Surface Hierarchy */
+    --bg-canvas: #f5f4ef;
+    --bg-surface: #fff;
+    --bg-inset: #fafbf8;
+    --bg-elevated: #fff;
+    --bg-hover: #e8eee1;
+    --bg-glass: #f8faf3ed;
+
+    /* 2. Ink Hierarchy */
+    --ink-primary: #22342e;
+    --ink-secondary: #55665d;
+    --ink-muted: #748078;
+    --ink-inverse: #fff;
+
+    /* 3. Borders & Focus */
+    --border-subtle: #e0e5dc;
+    --border-strong: #b6c2b4;
+    --focus-ring: #218572;
+    --shadow-card: 0 4px 18px #263a2606;
+    --shadow-popover: 0 16px 46px #182f2620, 0 3px 10px #182f260c;
+
+    /* 4. Semantic & Data Colors */
+    --accent: #218572;
+    --accent-soft: #e5f1e9;
+    --accent-ink: #146653;
+    --accent-2: #dc8055;
+    --left: #218572;
+    --left-soft: #e5f1e9;
+    --left-ink: #146653;
+    --right: #dc8055;
+    --right-soft: #fbecdf;
+    --right-ink: #b35b33;
+    --status-ok: #218572;
+    --status-warn: #b7792b;
+    --status-error: #b24f40;
+    --chart-1: #218572;
+    --chart-2: #dc8055;
+    --chart-3: #a9bf72;
+    --chart-4: #5b9d88;
+    --chart-5: #b5c598;
+    --chart-6: #d8a474;
+    --chart-7: #719767;
+    --chart-8: #c0a178;
+    --chart-9: #859c83;
+    --chart-10: #748b68;
+    --chart-neutral: #a7b5a8;
+    --category-english: #d6ad61;
+    --chart-grid: #e8ede5;
+    --tooltip-bg: #192b25;
+    --tooltip-ink: #f4f7ef;
+
+    /* 6. Typography & Geometry */
+    --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    --font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    --font-num: 'Bahnschrift', 'Segoe UI', sans-serif;
+    --font-mono: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei', monospace;
+
+    /* Backward-compatible variable aliases consumed by legacy stylesheets */
+    --paper: var(--bg-canvas);
+    --page: var(--bg-canvas);
+    --card: var(--bg-surface);
+    --surface: var(--bg-surface);
+    --surface-raised: var(--bg-inset);
+    --ink: var(--ink-primary);
+    --secondary: var(--ink-secondary);
+    --muted: var(--ink-muted);
+    --line: var(--border-subtle);
+    --soft-left: var(--left-soft);
+    --soft-right: var(--right-soft);
+    --rail: #192b25;
+    --lime: #d6edaa;
+    --font: var(--font-ui);
+    --numbers: var(--font-num);
+    --radius: var(--radius-panel);
+    --panel-radius: 22px;
+    --tooltip: var(--tooltip-bg);
+    --control: #f0f3eb;
+    --hover: var(--bg-hover);
+    --halo: #dce5d4;
+    --glass: var(--bg-glass);
+    --nav-bg: #233e32ed;
+    --nav-ink: #edf6e8;
+    --nav-muted: #b4c9b9;
+    --nav-line: #c9e5cd22;
+    --nav-hover: #ffffff0c;
+    --nav-active: #d6edaa;
+    --nav-active-ink: #244031;
+    --nav-shadow: 0 16px 50px #182f2626, 0 2px 8px #182f2610;
+    --section-wash: color-mix(in srgb, var(--accent) 4%, var(--bg-surface));
+  }
+
+  @media (max-width: 800px) {
+    :root {
+      --section-gap: 40px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    :root {
+      --section-gap: 34px;
+    }
+  }
+}

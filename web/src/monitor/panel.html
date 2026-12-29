@@ -1,0 +1,161 @@
+<section id="panel-monitor" class="source-panel mon" role="tabpanel" aria-labelledby="tab-monitor" hidden>
+  <header class="page-title-block">
+    <div class="page-identity">
+      <span class="page-emblem" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><use href="#icon-monitor"/></svg></span>
+      <div><p class="page-kicker">05 / SpaceMonitor</p><h1>机况</h1></div>
+    </div>
+    <div class="mon-actions">
+      <span id="mon-status" class="mon-status" role="status">正在读取本机记录…</span>
+    </div>
+  </header>
+  <div class="notice warning" id="mon-message" role="status" hidden></div>
+  <section id="monitor-overview" data-page-section aria-label="历史流量">
+    <div class="mon-totals" id="mon-totals"></div>
+    <div class="mon-grid" id="mon-grid" hidden>
+      <section class="mon-card mon-history" aria-labelledby="mon-title">
+        <header class="mon-line">
+          <h2 id="mon-title">历史流量</h2>
+          <div class="mon-tabs" role="group" aria-label="历史流量视图">
+            <button type="button" data-mode="list" aria-pressed="true">列表视图</button>
+            <button type="button" data-mode="calendar" aria-pressed="false">日历视图</button>
+          </div>
+        </header>
+        <div class="mon-line mon-filters">
+          <div id="mon-periods" class="mon-actions">
+            <select id="mon-period" aria-label="统计方式">
+              <option value="day">日视图</option><option value="week">周视图</option>
+              <option value="month">月视图</option><option value="quarter">季度视图</option><option value="year">年视图</option>
+            </select>
+            <select id="mon-sort" aria-label="排序方式">
+              <option value="date">最近优先</option><option value="total">总流量最高</option>
+              <option value="down">下载最多</option><option value="up">上传最多</option>
+            </select>
+            <button id="mon-reset" hidden type="button"></button>
+          </div>
+          <div class="mon-actions" id="mon-month-nav" hidden>
+            <button id="mon-before" type="button" aria-label="上个月">‹</button>
+            <select id="mon-year" aria-label="选择年份"></select>
+            <select id="mon-month" aria-label="选择月份"></select>
+            <button id="mon-after" type="button" aria-label="下个月">›</button>
+          </div>
+          <select id="mon-scale" aria-label="图表显示比例">
+            <option value="log">对数比例</option><option value="linear">线性比例</option>
+          </select>
+        </div>
+        <div id="mon-list">
+          <div class="mon-row mon-columns"><span>日期</span><span>上传</span><span>下载</span><span>总流量</span><span>图表</span></div>
+          <div id="mon-rows"></div>
+          <div class="mon-line mon-pager">
+            <span id="mon-count"></span>
+            <div class="mon-actions">
+              <button type="button" id="mon-first" aria-label="首页">«</button>
+              <button type="button" id="mon-prev" aria-label="上一页">‹</button>
+              <select id="mon-page" aria-label="跳页"></select>
+              <button type="button" id="mon-next" aria-label="下一页">›</button>
+              <button type="button" id="mon-last" aria-label="末页">»</button>
+            </div>
+          </div>
+        </div>
+        <div id="mon-calendar" hidden>
+          <div class="mon-week" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+          <div id="mon-dates"></div>
+          <div class="mon-line mon-pager" id="mon-month-sum"></div>
+        </div>
+        <div class="mon-line mon-legend">
+          <span>日均流量</span><span><i></i>低于 10 GB</span><span><i></i>10 至 100 GB</span><span><i></i>100 GB 及以上</span>
+        </div>
+      </section>
+      <section class="mon-card mon-day" aria-labelledby="mon-date">
+        <header class="mon-line">
+          <h2 id="mon-date">当日详情</h2><button type="button" id="mon-today">今天</button>
+        </header>
+        <div id="mon-focus"></div>
+        <div class="mon-line mon-compare">
+          <h3>分时对照</h3>
+          <div class="mon-actions">
+            <select id="mon-measure" aria-label="分时指标"><option value="traffic">流量</option></select>
+            <select id="mon-series" aria-label="活动对照">
+              <option value="keys">按键数</option><option value="chars">打字数</option>
+            </select>
+          </div>
+        </div>
+        <div id="mon-hours"></div>
+        <p id="mon-caption"></p>
+        <div id="mon-activity" class="mon-actions">
+          <button type="button" data-jump="keyboard-overview"></button>
+          <button type="button" data-jump="text-overview"></button>
+        </div>
+        <button id="mon-detail-link" type="button">查看当天硬件与网速 ↓</button>
+      </section>
+    </div>
+  </section>
+  <section id="monitor-apps" class="mon-card" data-page-section aria-labelledby="net-title" hidden>
+    <header class="mon-line">
+      <h2 id="net-title">应用流量</h2>
+      <div class="mon-actions">
+        <select id="net-period" aria-label="应用流量统计周期">
+          <option value="day">按日</option><option value="week">按周</option><option value="month">按月</option>
+          <option value="quarter">按季度</option><option value="year">按年</option>
+        </select>
+        <button type="button" id="net-prev" aria-label="上一时段">‹</button>
+        <strong id="net-range"></strong>
+        <button type="button" id="net-next" aria-label="下一时段">›</button>
+        <button type="button" id="net-today">今天</button>
+      </div>
+    </header>
+    <p id="net-status" role="status"></p>
+    <div id="net-content" hidden>
+      <div class="net-ranking">
+        <div class="mon-line">
+          <div class="mon-tabs" role="group" aria-label="进程类别">
+            <button type="button" id="net-normal" aria-pressed="true">应用排行</button>
+            <button type="button" id="net-relay" aria-pressed="false">代理转发</button>
+          </div>
+          <select id="net-sort" aria-label="应用流量排序">
+            <option value="down">下载最多</option><option value="up">上传最多</option><option value="total">总量最高</option>
+          </select>
+        </div>
+        <div class="net-head net-row mon-columns"><span id="net-scope">应用</span><span>下载</span><span>上传</span></div>
+        <button id="net-total" class="net-row" type="button" aria-pressed="false"></button>
+        <div id="net-rows"></div>
+      </div>
+      <section class="net-trend" aria-labelledby="net-app">
+        <div class="mon-line"><h3 id="net-app"></h3><button type="button" id="net-clear" hidden>显示完整排行</button></div>
+        <div id="net-sum"></div>
+        <div id="net-plot" role="group" aria-label="应用流量分布，选择时段筛选排行"></div>
+        <p id="net-readout"></p>
+      </section>
+    </div>
+    <p id="net-note">按可读取的进程统计，包含本机通信。代理进程和已识别的虚拟网卡单列，可能相互重叠。整机流量以所选网卡为准。</p>
+  </section>
+  <section id="monitor-hardware" class="mon-card" data-page-section aria-labelledby="mon-hw-title" hidden>
+    <header class="mon-line">
+      <h2 id="mon-hw-title">硬件与网速</h2>
+      <div class="mon-actions"><span id="mon-coverage"></span><button type="button" id="mon-return">返回历史流量 ↑</button></div>
+    </header>
+    <div id="mon-hardware"></div>
+    <p id="mon-sources"></p>
+  </section>
+  <section id="monitor-compare" class="mon-card" data-page-section aria-labelledby="mon-compare-title" hidden>
+    <header class="mon-line">
+      <h2 id="mon-compare-title">流量与输入活动</h2>
+      <div class="mon-actions">
+        <select id="mon-x" aria-label="输入指标">
+          <option value="keys">按键数</option><option value="chars">打字数</option>
+        </select>
+        <select id="mon-y" aria-label="流量指标">
+          <option value="total">总流量</option><option value="down">下载</option><option value="up">上传</option>
+        </select>
+        <select id="mon-range" aria-label="对照日期范围">
+          <option value="30">近 30 天</option><option value="90">近 90 天</option><option value="365">近一年</option><option value="0" selected>全部日期</option>
+        </select>
+      </div>
+    </header>
+    <p id="mon-summary">正在准备按天对照…</p>
+    <div class="mon-correlation" id="mon-match" hidden>
+      <div class="mon-plot"><canvas id="mon-scatter" role="img" aria-label="每日输入量与流量散点图"></canvas></div>
+      <div id="mon-outliers"></div>
+    </div>
+  </section>
+  <footer class="mon-foot" id="mon-foot"></footer>
+</section>

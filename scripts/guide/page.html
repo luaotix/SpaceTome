@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>$title · 主机使用读本</title>
+<link rel="icon" href="$ico">
+<style>$css</style></head>
+<body id="top">
+<a class="skip" href="#reading">跳到正文</a>
+<div class="shell">
+<aside>
+<a class="brand" href="#top">$logo<span>SpaceTome<small>$brand</small></span></a>
+<button class="menubtn supplement" aria-label="展开目录" aria-expanded="false" aria-controls="nav">$menu_icon 目录</button>
+<div id="nav"><div class="navtitle">本篇目录</div><nav aria-label="章节">$nav</nav>
+<div class="utilities">
+<a href="$source_url" target="_blank" rel="noopener">$notes_icon Markdown 原稿</a>
+<button class="supplement" id="print">$print_icon 打印</button>
+</div></div>
+</aside>
+<main id="reading">
+<header><div class="eyebrow"><span>产品架构读本</span><span>$edition</span><time datetime="$iso_date">$date</time></div>
+<h1>$heading</h1>
+<p class="lead">$lead</p>
+<div class="jump"><a href="#bar">音乐预览为什么特殊 $right_icon</a><a href="#idle">空闲时在做什么 $right_icon</a><a href="#switches">哪些可以暂停 $right_icon</a></div></header>
+$chapters
+<footer><span>SpaceTome · $brand</span><a href="#top">回到开头 $top_icon</a></footer></main></div>
+<script>$js</script></body></html>

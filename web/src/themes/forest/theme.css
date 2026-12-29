@@ -1,0 +1,124 @@
+/* Theme 02: Forest (森屿) — Light paper, enamel accents and a small writing machine. */
+:root[data-theme='forest'] {
+  color-scheme: light;
+
+  /* 1. Surface Hierarchy */
+  --bg-canvas: #f3f5ef;
+  --bg-surface: #fffef9;
+  --bg-inset: #edf1e9;
+  --bg-elevated: #fffef9;
+  --bg-hover: #e6eee4;
+  --bg-glass: #fffef9f5;
+
+  /* 2. Ink Hierarchy */
+  --ink-primary: #283b32;
+  --ink-secondary: #4e6156;
+  --ink-muted: #5f6e67;
+  --ink-inverse: #fffef9;
+
+  /* 3. Borders & Focus */
+  --border-subtle: #d4ddd2;
+  --border-strong: #8a9d8b;
+  --focus-ring: #24634d;
+  --brass: #b49a62;
+  --paper-edge: #dadccb;
+  --paper-fibres: url("data:image/svg+xml,%3Csvg width='121' height='113' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath stroke='%23536d52' opacity='.08' fill='none' stroke-width='.65' d='M4 7l2 1m27 4h1m61 3l-3 1m-14 11l-2 -1M48 56h2m48 39l1 -1M20 28l2 -1m-5 47h1m33 5l-3 1m32 16h2M9 55h1m33 -25l1 1m17 -22l2 -1M107 73l-1 1m-76 23l2 1M88 51l2 -1m-23 9l-1 1m-31 7h1M8 108l2 -1m54 1h2M106 38l1 1M48 91l2 -1M28 43l1 1m39 -4l2 -1M112 9h1M84 72l1 1'/%3E%3C/svg%3E");
+  --paper-shadow: inset 0 1px 0 #fff, 0 1px 0 #fffef9, 0 2px 0 #c9d2c188, 0 6px 13px -7px #233e2f1a;
+  --paper-stock: linear-gradient(116deg, #fff 0%, transparent 32%, #ebdfbb0d 100%), var(--bg-surface);
+  --shadow-card: var(--paper-shadow);
+  --shadow-popover: inset 0 1px 0 #fff, 0 2px 0 #eeeede, 0 3px 1px #a4ae9699, 0 16px 40px -7px #263d343b;
+
+  /* 4. Semantic & Data Colors */
+  --accent: #24634d;
+  --accent-soft: #e8f1e8;
+  --accent-ink: #1d513e;
+  --accent-2: #a34461;
+  --left: #24634d;
+  --left-soft: #e8f1e8;
+  --left-ink: #1d513e;
+  --right: #a34461;
+  --right-soft: #f6eaf0;
+  --right-ink: #8c3450;
+  --status-ok: #24634d;
+  --status-warn: #96601b;
+  --status-error: #a34461;
+  --chart-1: #24634d;
+  --chart-2: #a34461;
+  --chart-3: #96601b;
+  --chart-4: #2d778b;
+  --chart-5: #755994;
+  --chart-6: #a45635;
+  --chart-7: #4e6da0;
+  --chart-8: #66772e;
+  --chart-9: #a24680;
+  --chart-10: #5c7870;
+  --chart-neutral: #6c7970;
+  --category-english: var(--chart-3);
+  --chart-grid: #dbe2d7;
+  --plot-grid: var(--chart-grid);
+  --plot-stroke: 2.5;
+  --plot-label-padding: 18;
+  --section-keyboard: var(--chart-1);
+  --section-text: var(--chart-4);
+  --section-space: var(--chart-3);
+  --section-writing: var(--chart-2);
+  --tooltip-bg: #283b32;
+  --tooltip-ink: #f3f5ef;
+
+  /* 5. Page furniture, typesetting and chart options */
+  --desk-glyph: inline;
+  --base-glyph: none;
+  --glyph-inlay: var(--right);
+  --section-ink: var(--accent);
+  --binding: #829c8359;
+  --hour-axis-step: 2;
+  --code-chart-ink: var(--section-text);
+  --candidate-chart-ink: var(--chart-3);
+  --word-link-rank: 1;
+  --wr-plot-inset: 70;
+  --reading-blue: color-mix(in srgb, var(--section-text) 7%, var(--card));
+  --reading-line: color-mix(in srgb, var(--line) 70%, transparent);
+
+  /* 6. Typography & Geometry */
+  --font-ui: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei', sans-serif;
+  --font-num: 'Bahnschrift', 'Segoe UI', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Consolas', 'Microsoft YaHei', monospace;
+  --radius-control: 7px;
+  --radius-card: 14px;
+  --radius-panel: 16px;
+
+  /* Legacy Aliases & Theme Specifics */
+  --paper: var(--bg-canvas);
+  --page: var(--bg-canvas);
+  --card: var(--bg-surface);
+  --surface: var(--bg-surface);
+  --surface-raised: var(--bg-inset);
+  --ink: var(--ink-primary);
+  --secondary: var(--ink-secondary);
+  --muted: var(--ink-muted);
+  --line: var(--border-subtle);
+  --soft-left: var(--left-soft);
+  --soft-right: var(--right-soft);
+  --rail: #294d3c;
+  --lime: #e4edce;
+  --control: #edf0e6;
+  --hover: var(--bg-hover);
+  --halo: #d8e6cf;
+  --glass: var(--bg-glass);
+  --tooltip: var(--tooltip-bg);
+  --nav-bg: #fffef9f7;
+  --nav-ink: #2c4435;
+  --nav-muted: #607166;
+  --nav-line: #d5dfd2;
+  --nav-hover: #edf2e7;
+  --nav-active: #e2eddc;
+  --nav-active-ink: #20543d;
+  --nav-shadow: var(--shadow-popover);
+  --control-edge: var(--border-strong);
+  --radius: 14px;
+  --panel-radius: 16px;
+  --font: var(--font-ui);
+  --numbers: var(--font-num);
+  --forest-mono: var(--font-mono);
+}
