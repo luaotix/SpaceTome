@@ -27,7 +27,7 @@ pnpm.cmd --dir web run test:chrome
 
 Chrome 联测通过 `--profile` 指定已启动的测试实例，仅接受 `.artifacts` 下的隔离路径。测试核对端口、进程和资料标识后会执行刷新。请勿使用日用资料。
 
-[Vite 配置](vite.config.mjs)生成 `dist/Desktop/index.html` 和 `dist/Desktop/assets/`，另为服务端无脚本渲染生成 `dist/Desktop/Render/` 与 `dist/Desktop/src/`。[打包脚本](../scripts/pack.py)把开发试用版放在 `SpaceData.exe` 旁的 `web/`，安装交付时由[安装映射](../scripts/portable.py)单独放到 `Modules/Jilu/`。开发版缺少同目录网页时会向上查找 `web/dist/Desktop/index.html`。
+[Vite 配置](vite.config.mjs)生成 `dist/Desktop/index.html` 和 `dist/Desktop/assets/`，另为服务端无脚本渲染生成 `dist/Desktop/Render/` 与 `dist/Desktop/src/`。[打包脚本](../scripts/pack.py)暂存网页到 `SpaceData.exe` 旁的 `web/`，安装交付时由[安装映射](../scripts/portable.py)单独放到 `Modules/Jilu/`。开发版缺少同目录网页时会向上查找 `web/dist/Desktop/index.html`。
 
 ## 使用与数据范围
 
@@ -42,13 +42,13 @@ Chrome 联测通过 `--profile` 指定已启动的测试实例，仅接受 `.art
 
 ## 外部来源与独立副本
 
-下表路径相对于当前资料根目录。日用版使用带安装标记的 `Profile`，试用版使用程序旁的 `Trial`，开发联测使用显式 `--profile` 指定的隔离目录。键鼠来自键迹 SpaceInput，快捷键来自键控 SpaceKeys，均由主程序提交汇总，接口里的 `keystats` 是沿用的来源名，无需另启 KeyStats。未配置外部来源时可继续查看已迁入的记录。复制 SQLite 文件时应使用一致的备份，避免漏掉 WAL 中已提交的事务。
+下表路径相对于当前资料根目录。日用版使用带安装标记的 `Profile`，开发联测使用显式 `--profile` 指定的隔离目录。键鼠来自键迹 SpaceInput，快捷键来自键控 SpaceKeys，均由主程序提交汇总，接口里的 `keystats` 是沿用的来源名，无需另启 KeyStats。未配置外部来源时可继续查看已迁入的记录。复制 SQLite 文件时应使用一致的备份，避免漏掉 WAL 中已提交的事务。
 
 | 操作 | 所用资料 | 行为 |
 | --- | --- | --- |
 | 打开交互页、按 F5 或点击「刷新」 | `Sources/WindInput/data/stats/YYYY-MM.toml` 和同目录的 `meta.toml` | 支持版本 1 月报。按内容摘要比较文件，保留修改日和历史日期。解析失败保留上次入库结果。 |
 | 清风显示设置 | `Sources/WindInput/data/` 和 `Sources/WindInput/` 下的 `config.toml`、`schemas/*.schema.toml` | 后者优先，仅提取速度系数与方案名。缺少系数时速度留空。设置文件不进原件备份。 |
-| 按 F5 或点击「刷新」 | 清风目录内的 `extension-data/daily-wordcloud/words.sqlite3` | 已关联清风的日用版检查待处理批次编号，有积压时先调用扩展分词。迹录只同步 `daily_words`，保留来源中整日缺失的历史。失败时使用原副本。试用版不会启动扩展。 |
+| 按 F5 或点击「刷新」 | 清风目录内的 `extension-data/daily-wordcloud/words.sqlite3` | 已关联清风的日用版检查待处理批次编号，有积压时先调用扩展分词。迹录只同步 `daily_words`，保留来源中整日缺失的历史。失败时使用原副本。使用隔离资料的独立开发进程不会启动扩展。 |
 | 屏蔽部分词库 | `Sources/WindInput/data/<方案>/dicts/*.dict.yaml` 及方案的用户词库 | 打开时列举，默认不选，勾选后仅在本机过滤词云与排行。已选词库不可用时隐藏词语。 |
 | 读取词云 | `Data/SpaceData/WindInput/SpaceData.Words.db` | 独立 JLWC v1 副本，按截至指定日期的单日、近 7 天、近 30 天和全部历史查询。 |
 | 点击「补充新应用图标」 | `Sources/Icons/<应用标识>.png` | 使用已记录的应用标识，去除首尾空白并转小写。例如 `editor.exe.png`。接受不超过 64 KiB、宽高均不超过 64 像素、8 位非隔行静态 PNG。已有图标保持不变，未找到时显示缩写。 |
@@ -57,7 +57,7 @@ Chrome 联测通过 `--profile` 指定已启动的测试实例，仅接受 `.art
 
 ## 可选的本地来源配置
 
-需要改用指定目录时，在资料根目录下使用 UTF-8 文件 `Config/SpaceData/Sources.json`。下例是虚构的本地路径。试用版只接受试用目录内的来源，开发版测试只读取对应隔离区内的来源。三个字段都可以省略，服务在下一次对应的刷新中读取新设置。[路径检查](../apps/space-data/paths.rs)对来源及图标映射都生效。
+需要改用指定目录时，在资料根目录下使用 UTF-8 文件 `Config/SpaceData/Sources.json`。下例是虚构的本地路径。开发联测只接受指定隔离区内的来源。三个字段都可以省略，服务在下一次对应的刷新中读取新设置。[路径检查](../apps/space-data/paths.rs)对来源及图标映射都生效。
 
 ```json
 {
@@ -77,6 +77,6 @@ Chrome 联测通过 `--profile` 指定已启动的测试实例，仅接受 `.art
 
 ## 仅更新迹录
 
-网页与数据接口保持兼容时，主机可以单独构建 `web/dist/Desktop/` 并运行上面的前端测试。交付完整目录，包括首页、哈希资源、无脚本渲染器和源文件。核对设备标识、保留旧版目录，将新目录整体切换到 `Modules/Jilu/` 后刷新页面。先保存浏览器里的写作草稿。旧版打开的标签页可能仍请求已更名的资源，更新后需重新载入。
+网页与数据接口保持兼容时，主机可以单独构建 `web/dist/Desktop/` 并运行上面的前端测试。交付完整目录，包括首页、哈希资源、无脚本渲染器和源文件。核对设备标识、保留原目录，将新目录整体切换到 `Modules/Jilu/` 后刷新页面。先保存浏览器里的写作草稿。更新前打开的标签页可能仍请求已更名的资源，更新后需重新载入。
 
 页面刷新无需重启键迹、机况或 SpaceData。首页暂时缺失时返回 HTTP 503，补回后在同一地址重试。验证用 `./build.ps1 -TestMonitor` 的隔离窗口站，禁止移走正在使用的主机网页做故障测试。

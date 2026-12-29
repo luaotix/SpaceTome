@@ -8,7 +8,6 @@ mod service;
 mod shortcuts;
 mod space_input;
 
-mod editor;
 mod frame;
 mod hooks;
 mod host;

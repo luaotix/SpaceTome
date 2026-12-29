@@ -20,7 +20,7 @@ TREES = {"apps", "crates", "web", "scripts", "tests", "vendor", "docs"}
 REQUIRED = TOP | {"scripts/source_bundle.py", "scripts/source-inputs.json",
                   "scripts/device_snapshot.py", "scripts/guide/example.json"}
 EXTENSIONS = set("rs toml lock ps1 py js cjs mjs ts json yaml md txt ahk cs css html sql "
-                 "svg png webp ico manifest nuspec tsv".split())
+                 "svg webp ico manifest nuspec tsv".split())
 BINARY = {"apps/space-tome/clip/catalog/glyphs.bin"}
 # Configuration, dictionary and statistical exports may have ordinary source
 # extensions. Require review even if someone forcibly stages an ignored file.

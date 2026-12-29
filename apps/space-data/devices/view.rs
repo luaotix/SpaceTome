@@ -1031,8 +1031,8 @@ fn quarantine(c: &Connection) -> Result<Vec<Value>> {
     let mut rows = q.query([])?;
     while let Some(r) = rows.next()? {
         let summary: Value = serde_json::from_str(&r.get::<_, String>(4)?)?;
-        list.push(json!({"row":r.get::<_,i64>(0)?,"kind":KB,"label":"旧版峰值","day":r.get::<_,String>(1)?,
-           "owner":r.get::<_,String>(2)?,"reason":"旧版峰值不明","digest":r.get::<_,String>(3)?,
+        list.push(json!({"row":r.get::<_,i64>(0)?,"kind":KB,"label":"历史峰值","day":r.get::<_,String>(1)?,
+           "owner":r.get::<_,String>(2)?,"reason":"历史峰值不明","digest":r.get::<_,String>(3)?,
            "data":metrics(KB,&summary),"countsIncluded":true}));
     }
     Ok(list)

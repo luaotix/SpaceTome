@@ -64,7 +64,7 @@ const backspaceNames = { BackspaceUpper: 'F14', BackspaceLeft: 'F15', BackspaceR
 export const backspaceKeys = ['Backspace', ...Object.keys(backspaceNames)];
 export function backspaceRule() {
   return layouts.custom?.allocation
-    ? '历史普通退格按本机配置分摊，单独记录的键位直接计入，旧版未归位标签按本机配置处理。'
+    ? '历史普通退格按本机配置分摊，单独记录的键位直接计入，未标明位置的记录按本机配置处理。'
     : '只显示有位置记录的退格。没有位置的次数单列在配列外按键中。';
 }
 for (const key of Object.keys(backspaceNames)) alias(key, key.toUpperCase());

@@ -1,4 +1,5 @@
-// Rebuild only when the illustration or symbols change. All three PNGs ship in the exe.
+// Rebuild only when the illustration or symbols change. The executable embeds three lossless WebP assets.
+const writeArt=require('../../../scripts/art_webp.cjs')
 const {chromium}=require('../../../web/node_modules/playwright-core')
 const path=require('node:path')
 const glyph={forward:'M9 6l6 6-6 6',
@@ -36,12 +37,12 @@ async function render(){
     await p.addScriptTag({path:path.join(__dirname,'sky.js')})
     for(const day of [true,false]){
       const png=await p.evaluate(day=>{panorama(day);return document.querySelector('#sky').toDataURL().split(',')[1]},day)
-      require('node:fs').writeFileSync(path.join(__dirname,day?'hills.png':'aurora.png'),Buffer.from(png,'base64'))
+      writeArt(path.join(__dirname,day?'hills.webp':'aurora.webp'),Buffer.from(png,'base64'))
     }
     const cells=keys.map(k=>svg(glyph[k],36)).concat(icons.slice(0,3).map(v=>svg('<g stroke="none">'+v+'</g>',36)))
     await p.setViewportSize({width:cells.length*36,height:36})
     await p.setContent('<!doctype html><style>body{margin:0;display:flex;color:#213d36}</style>'+cells.join(''))
-    await p.screenshot({path:path.join(__dirname,'symbols.png'),omitBackground:true})
+    writeArt(path.join(__dirname,'symbols.webp'), await p.screenshot({omitBackground:true}))
   }finally{await browser.close()}
 }
 render().catch(e=>{console.error(e);process.exitCode=1})

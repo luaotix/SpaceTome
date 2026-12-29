@@ -9,6 +9,33 @@ pub use panorama::{Exposure, Framing, Panorama};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Decoded embedded artwork. Only the launcher and layout viewer enable this codec.
+#[cfg(feature = "webp")]
+pub struct Raster {
+    pub width: usize,
+    pub height: usize,
+    pub channels: usize,
+    pub data: Vec<u8>,
+}
+
+#[cfg(feature = "webp")]
+impl Raster {
+    pub fn decode(bytes: &'static [u8]) -> Self {
+        let mut reader =
+            image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).expect("embedded WebP");
+        let (width, height) = reader.dimensions();
+        let channels = if reader.has_alpha() { 4 } else { 3 };
+        let mut data = vec![0; reader.output_buffer_size().expect("artwork dimensions")];
+        reader.read_image(&mut data).expect("artwork pixels");
+        Self {
+            width: width as usize,
+            height: height as usize,
+            channels,
+            data,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Material {
     Solid,
@@ -580,10 +607,10 @@ impl Art {
         static FJORD: std::sync::OnceLock<Panorama> = std::sync::OnceLock::new();
         match self {
             Self::Lake => {
-                Some(LAKE.get_or_init(|| Panorama::load(include_bytes!("senyu.png"), self)))
+                Some(LAKE.get_or_init(|| Panorama::load(include_bytes!("senyu.webp"), self)))
             }
             Self::Aurora => {
-                Some(FJORD.get_or_init(|| Panorama::load(include_bytes!("nord.png"), self)))
+                Some(FJORD.get_or_init(|| Panorama::load(include_bytes!("nord.webp"), self)))
             }
             _ => None,
         }

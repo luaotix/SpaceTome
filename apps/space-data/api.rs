@@ -120,7 +120,6 @@ async fn asset(web: &Path, name: &str) -> Result<Response> {
         Some("css") => "text/css; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
         Some("webp") => "image/webp",
-        Some("png") => "image/png",
         Some("md" | "txt") => "text/plain; charset=utf-8",
         _ => return Ok(Status::NOT_FOUND.into_response()),
     };

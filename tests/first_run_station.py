@@ -1,4 +1,4 @@
-"""First launch and program-only upgrade. No existing profile or desktop input."""
+"""One archive, first launch and upgrade. No existing profile or desktop input."""
 from contextlib import closing, contextmanager
 from pathlib import Path
 from zipfile import ZipFile
@@ -17,7 +17,7 @@ from pairs_station import ARTIFACTS, ROOT, _api, _check, _launch, begin, edition
 from daily_station import server, stage_programs
 from SpaceData.packed import decode
 from devices import MAIN, write_day, writing
-from portable import APP, MARKER, REQUEST, programs
+from portable import APP, MARKER, REQUEST, RECEIPT, TICKET, programs
 from transfer_station import contain_test_processes
 
 HOST, PANEL = "SpaceTome.Host", "SpaceTome.Launcher"
@@ -34,14 +34,14 @@ def stage(work, packages):
         for name in editions.EXES:
             assert (release / name).read_bytes() == (editions.BIN / name).read_bytes()
         required = {APP + name: path for name, path in programs(release, "Desktop").items()}
-    for name, fresh in [(OLD, True), (NEW, False)]:
+    for name in (OLD, NEW):
         target = work / name
         if packages:
-            archive = Path(packages[1 if fresh else 2])
+            archive = Path(packages[1])
             assert archive.resolve() == archive and archive.parent == ROOT / ".artifacts/packages"
             with ZipFile(archive) as z:
                 paths = set(z.namelist())
-                extras = {APP + "使用说明.txt", APP + REQUEST} if fresh else {APP + "程序更新说明.txt"}
+                extras = {APP + "使用说明.txt", APP + REQUEST}
                 assert paths == required.keys() | extras | {APP + "Modules/SHA256SUMS.txt"}
                 assert len({p.casefold() for p in paths}) == len(z.namelist())
                 for member in paths:
@@ -49,20 +49,24 @@ def stage(work, packages):
                     assert (target / member).resolve().is_relative_to(target / "SpaceTome")
                     parts = member.casefold().split("/")
                     assert not {"profile", "config", "backups", "trial", "settings", "runtime"} & set(parts)
-                    assert not member.lower().endswith((".db", ".settings", ".jilu", ".sqlite", ".dmp"))
+                    assert not member.lower().endswith((".db", ".settings", ".jilu", ".sqlite", ".dmp", ".png"))
+                    assert "/compat/" not in member
                 for member, path in required.items():
                     assert z.read(member) == path.read_bytes()
-                if fresh:
-                    assert z.read(APP + REQUEST) == MARKER
-                    guide = z.read(APP + "使用说明.txt").decode("utf-8-sig")
-                    assert "Shift＋空格" in guide and "Ctrl＋空格" not in guide
+                assert z.read(APP + REQUEST) == TICKET
+                guide = z.read(APP + "使用说明.txt").decode("utf-8-sig")
+                assert "Shift＋空格" in guide and "完整 Profile" in guide
+                assert "Ctrl＋空格" not in guide
+                for room in ("home", "keyboard", "space", "text", "writing"):
+                    assert z.read(APP + f"Modules/Jilu/assets/themes/steampunk/art/{room}.webp")[8:12] == b"WEBP"
+                host = z.read(APP + "SpaceTome.exe")
+                for phrase in ("显示练习窗口", "在这里试试空格快捷键", "恢复示例"):
+                    assert all(phrase.encode(enc) not in host for enc in ("utf8", "utf-16-le"))
                 z.extractall(target)
         else:
             root = target / "SpaceTome"
             stage_programs(root)
-            if fresh:
-                (root / REQUEST).parent.mkdir()
-                (root / REQUEST).write_bytes(MARKER)
+            (root / REQUEST).write_bytes(TICKET)
 
 
 def wait(test, label, timeout=16):
@@ -131,6 +135,8 @@ def launch(root, fresh, *flags):
     try:
         host, panel, client = wait(ready, "daily host, panel, statistics and monitor")
         assert bool(visible(panel)) == fresh
+        assert not visible(host) and not get_child(host, 11)
+        assert (root / RECEIPT).read_bytes() == TICKET and not (root / REQUEST).exists()
         assert not (root / "FirstRun").exists() and not (root / "Trial").exists()
         assert not (profile / "Config").exists()
         assert (profile / ".space-rust-daily-v1").read_bytes() == MARKER
@@ -155,11 +161,17 @@ def exercise():
     os.environ["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
     old, new = (work / n / "SpaceTome" for n in (OLD, NEW))
     original, updated = old / "Profile", new / "Profile"
+    loose = work / "不完整目录"
+    loose.mkdir()
+    shutil.copyfile(old / "SpaceTome.exe", loose / "SpaceTome.exe")
+    reject(loose, "完整解压")
+    reject(loose, "不支持", "--desktop")
+    reject(old, "不支持", "--trial")
+    assert not (loose / "Profile").exists()
     reject(old, "首次使用", "--daily")
-    reject(new, "缺少 Profile")
     assert not original.exists() and not updated.exists()
-    assert (old / REQUEST).read_bytes() == MARKER
-    print("PASS no initialization by --daily or an update package")
+    assert (old / REQUEST).read_bytes() == (new / REQUEST).read_bytes() == TICKET
+    print("PASS no initialization by --daily or an incomplete installation")
     with launch(old, True) as (host, client):
         initial = decode(original)
         assert MODE not in initial and "SpaceData/Sources.json" not in initial
@@ -186,16 +198,32 @@ def exercise():
                 for p in folder.rglob("*") if p.is_file()}
     before = contents(original)
     assert contents(updated) == before
-    with launch(new, False, "--daily") as (_, client):
+    marker = updated / ".space-rust-daily-v1"
+    marker.write_bytes(b"incomplete")
+    reject(new, "Profile")
+    assert (new / REQUEST).read_bytes() == TICKET and marker.read_bytes() == b"incomplete"
+    marker.write_bytes(MARKER)
+    assert contents(updated) == before
+    (updated / MAIN).rename(updated / "saved.db")
+    reject(new, "Profile", "--daily")
+    assert not (updated / MAIN).exists() and (new / REQUEST).read_bytes() == TICKET
+    (updated / MAIN).write_bytes(b"broken database")
+    reject(new, "Profile")
+    assert (updated / MAIN).read_bytes() == b"broken database" and (new / REQUEST).read_bytes() == TICKET
+    (updated / MAIN).unlink()
+    (updated / "saved.db").rename(updated / MAIN)
+    assert contents(updated) == before
+    with launch(new, False) as (_, client):
         assert writing(client)["words"] == 271
         assert decode(updated)[MODE] == modes
         assert (updated / note).read_bytes() == b"synthetic document\n"
+    with launch(new, False, "--daily") as (_, client):
+        assert writing(client)["words"] == 271
     assert identity(updated) == device and contents(original) == before
-    print("PASS program-only upgrade preserves identity, activity, settings and notes")
+    print("PASS one package preserves identity, activity, settings and notes on upgrade")
 
-    (old / REQUEST).parent.mkdir()
-    (old / REQUEST).write_bytes(MARKER)
-    reject(old, "已有 Profile")
+    (old / REQUEST).write_bytes(TICKET)
+    reject(old, "Profile")
     assert contents(original) == before
     (updated / MAIN).rename(updated / "saved.db")
     reject(new, "迹录主库")
@@ -212,7 +240,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 2:
         exercise()
     else:
-        assert len(sys.argv) == 1 or (len(sys.argv) == 5 and sys.argv[1] == "--packages")
+        assert len(sys.argv) == 1 or (len(sys.argv) == 4 and sys.argv[1] == "--packages")
         work = ARTIFACTS / ("pairs-first-" + uuid.uuid4().hex)
         work.mkdir()
         stage(work, sys.argv[2:])

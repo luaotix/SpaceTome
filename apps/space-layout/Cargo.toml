@@ -11,8 +11,7 @@ name = "SpaceLayout"
 path = "main.rs"
 
 [dependencies]
-space-theme.workspace = true
-png.workspace = true
+space-theme = { workspace = true, features = ["webp"] }
 serde_json.workspace = true
 space-layout-core.workspace = true
 space-core.workspace = true

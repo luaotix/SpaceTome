@@ -245,15 +245,12 @@ export function createExhibit() {
       next.alt = '';
       next.setAttribute('aria-hidden', 'true');
       next.decoding = 'async';
-      for (const path of ['./art/' + station + '.webp', './art/compat/' + station + '.png']) {
-        if (ticket !== cameraChange || !enabled || !showing) return;
-        next.src = '/assets/themes/steampunk/' + path.slice(2);
-        try {
-          await next.decode();
-          break;
-        } catch {
-          // The already-running host can still have its former PNG-only asset allowlist.
-        }
+      next.src = '/assets/themes/steampunk/art/' + station + '.webp';
+      try {
+        await next.decode();
+      } catch {
+        // Keep the interactive exhibit available if the backdrop cannot load.
+        next.removeAttribute('src');
       }
     }
     if (!enabled || !showing || page !== station || ticket !== cameraChange) return;

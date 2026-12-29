@@ -914,7 +914,6 @@ dependencies = [
 name = "space-layout"
 version = "0.9.1"
 dependencies = [
- "png",
  "serde_json",
  "space-core",
  "space-layout-core",
@@ -1024,7 +1023,7 @@ dependencies = [
 name = "space-theme"
 version = "0.9.1"
 dependencies = [
- "png",
+ "image-webp",
  "serde",
  "serde_json",
 ]

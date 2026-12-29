@@ -215,7 +215,7 @@ impl<S: Surface> PageLayout<'_, S> {
                 Some(Name(Naming::NewGroup)) => "新建分组",
                 Some(Pin) => "切换窗口置顶",
                 Some(Menu(Tools::Themes)) if u.inherit => "跟随 SpaceTome",
-                _ if !u.desktop => "隔离试用 · 只操作示例窗口",
+                _ if !u.desktop => "独立示例 · 只操作示例窗口",
                 _ if u.page == Page::Edit => "Enter 保存，Esc 取消",
                 _ => "双击窗口行编辑",
             }

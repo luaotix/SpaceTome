@@ -130,20 +130,12 @@ pub(super) fn symbol(c: &Canvas, index: usize, area: Box2, paper: u32) {
     }
     static DATA: OnceLock<Vec<u8>> = OnceLock::new();
     let src = DATA.get_or_init(|| {
-        let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("art.png")))
-            .read_info()
-            .expect("panel art");
-        let mut data = vec![0; ICON_SIZE * ICON_SIZE * ICON_COUNT * 4];
-        let frame = reader.next_frame(&mut data).expect("panel symbols");
+        let image = space_theme::Raster::decode(include_bytes!("art.webp"));
         assert_eq!(
-            (
-                frame.width as usize,
-                frame.height as usize,
-                frame.color_type
-            ),
-            (ICON_SIZE * ICON_COUNT, ICON_SIZE, png::ColorType::Rgba)
+            (image.width, image.height, image.channels),
+            (ICON_SIZE * ICON_COUNT, ICON_SIZE, 4)
         );
-        data
+        image.data
     });
     let mut pixels = Vec::with_capacity(ICON_SIZE * ICON_SIZE);
     let first = index * ICON_SIZE * 4;

@@ -92,7 +92,7 @@ const BINDINGS:&[(&str,&str,&str,&str,&str)]=&[
     ("apps/space-notes/menus.rs", "build.popup show_menu.TrackPopupMenu", "Notes", "", "skin::ui()"),
     ("apps/space-notes/snippets.rs", "run.CreateWindowExW run.CreateWindowExW", "Notes", "", "Module::Notes"),
     ("apps/space-notes/snippets/context.rs", "menu.TrackPopupMenu menu.popup", "Notes", "", "skin::ui()"),
-    ("apps/space-tome/frame.rs", "create.CreateWindowExW create_menu.popup new.CreateWindowExW track.TrackPopupMenu", "Guide+Tools+Host", "", "Module::Tools"),
+    ("apps/space-tome/frame.rs", "create.CreateWindowExW create_menu.popup track.TrackPopupMenu", "Guide+Host", "view.rs", "Module::Guide"),
     ("apps/space-tome/view/notice.rs", "new.CreateWindowExW", "Host", "", "Module::Host"),
     ("apps/space-tome/clip/ui/window.rs", "create.CreateWindowExW create.CreateWindowExW", "Clip", "paint.rs", "Module::Clip"),
     ("apps/space-tome/view/panel.rs", "create_editor.create_view create_view.CreateWindowExW popup.create_view", "Owner", "appearance.rs", "fnrepaint("),

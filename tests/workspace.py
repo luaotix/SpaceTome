@@ -18,8 +18,8 @@ LOCK = ["--offline", "--locked"]
 # Approved direct crates include optional, target-specific, build and test edges.
 # Keep the transitive checks below as well, including Windows through an alias.
 PURE = {
-    # Only the launcher and layout viewer request the optional embedded PNG decoder.
-    "space-theme": {"serde", "serde_json", "png"},
+    # Only the launcher and layout viewer request the optional embedded WebP decoder.
+    "space-theme": {"serde", "serde_json", "image-webp"},
     "space-core": {"anyhow", "chrono", "serde", "serde_json", "sha2"},
     "space-protocol": {"space-core", "sha2"},
     "space-monitor-core": {"anyhow", "chrono", "serde", "serde_json"},
@@ -38,6 +38,7 @@ def check_pure(name, direct, resolved):
 
 
 def check_pure_examples():
+    check_pure("space-theme", {"image-webp"}, {"image-webp", "quick-error", "byteorder-lite"})
     check_pure("space-core", {"serde"}, {"serde", "serde_core"})
     for direct, resolved in [({"new-crate"}, set()), ({"serde"}, {"windows-sys"}),
                              ({"serde"}, {"space-platform"})]:
@@ -80,6 +81,8 @@ def boundaries():
             forbidden.update(LIBS | {"sha2"})
         if name not in {"space-monitor", "space-monitor-win"}:
             forbidden.add("space-monitor-win")
+        if name not in {"space-tome", "space-layout", "space-theme", "space-data"}:
+            forbidden.add("image-webp")
         if name == "space-monitor":
             forbidden.update(["png", "flate2"])
         if name in ("space-core", "space-storage"):

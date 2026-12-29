@@ -1,5 +1,20 @@
 use super::*;
 
+// Exercise the local control without the clipboard, UIA, or SendInput.
+fn apply_in_fixture(edit: HWND, pair: &str) -> Result<()> {
+    let check = || {
+        let name = class(edit);
+        require(
+            own_window(edit)
+                && (name.eq_ignore_ascii_case("RICHEDIT50W")
+                    || (name.eq_ignore_ascii_case("EDIT")
+                        && unsafe { GetWindowLongW(edit, GWL_STYLE) } & 4 != 0)),
+            UNKNOWN,
+        )
+    };
+    Native::Edit(edit).edit(&Pair::parse(pair)?, &check, &|_| Err(UNKNOWN.into()), true)
+}
+
 #[test]
 fn punctuation_preserves_text_and_line_breaks() {
     for text in ["", "甲", "😀\r\n乙", " \n**加粗** \n"] {
@@ -228,17 +243,17 @@ fn private() {
             let sequence =
                 unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
             win.populate("x甲乙y", 1, 3);
-            preview(win.0, "“”").unwrap();
+            apply_in_fixture(win.0, "“”").unwrap();
             assert_eq!(win.content(), "x“甲乙”y");
             if class(win.0) != "Edit" {
                 message(win.0, WM_UNDO, 0, 0).unwrap();
                 assert_eq!(win.content(), "x甲乙y");
                 win.populate("甲😀\r\n第二行", 1, 6);
-                preview(win.0, "【】").unwrap();
+                apply_in_fixture(win.0, "【】").unwrap();
                 assert_eq!(win.content(), "甲【😀\r\n第二】行");
             }
             win.populate(&long, 68_000, 68_000);
-            preview(win.0, "『』").unwrap();
+            apply_in_fixture(win.0, "『』").unwrap();
             assert_eq!(
                 native.query().unwrap(),
                 Selection {

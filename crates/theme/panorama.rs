@@ -20,21 +20,18 @@ pub struct Panorama {
 }
 
 impl Panorama {
-    pub(super) fn load(bytes: &[u8], kind: super::Art) -> Self {
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-        decoder.set_transformations(png::Transformations::EXPAND);
-        let mut reader = decoder.read_info().expect("embedded theme artwork");
-        let mut data = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut data).expect("theme pixels");
-        assert_eq!(info.color_type, png::ColorType::Rgb);
-        let pixels = data[..info.buffer_size()]
+    pub(super) fn load(bytes: &'static [u8], kind: super::Art) -> Self {
+        let image = super::Raster::decode(bytes);
+        assert_eq!(image.channels, 3);
+        let pixels = image
+            .data
             .chunks_exact(3)
             .map(|p| u32::from_be_bytes([0, p[0], p[1], p[2]]))
             .collect();
         Self {
             kind,
-            width: info.width as usize,
-            height: info.height as usize,
+            width: image.width,
+            height: image.height,
             pixels,
         }
     }

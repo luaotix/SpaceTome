@@ -12,7 +12,7 @@ pub const LAYOUT_MODE: &str = "SpaceLayout.Window.Mode";
 #[repr(isize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutMode {
-    Practice = 1,
+    Example = 1,
     Desktop = 2,
 }
 impl LayoutMode {
@@ -20,7 +20,7 @@ impl LayoutMode {
         if desktop {
             Self::Desktop
         } else {
-            Self::Practice
+            Self::Example
         }
     }
 }

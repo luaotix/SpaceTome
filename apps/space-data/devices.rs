@@ -116,6 +116,9 @@ pub(crate) fn activate_pending(c: &mut Connection) -> Result<()> {
     }
     Ok(())
 }
+pub(super) fn check_identity(c: &Connection) -> Result<()> {
+    Workspace::require(c).map(|_| ())
+}
 pub(super) fn enabled(c: &Connection) -> Result<bool> {
     Ok(c.prepare_cached(
         "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='device_workspace'",

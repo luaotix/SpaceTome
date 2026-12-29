@@ -1,4 +1,4 @@
-//! SpaceTome 操作表. Keep the keyboard catalogue in view.rs shared with practice.
+//! SpaceTome 操作表. Keyboard groups follow the action catalogue in view.rs.
 use super::*;
 
 mod overview;

@@ -133,7 +133,7 @@ impl State {
         } else if self.history.load_failed {
             "剪藏暂时不可用，请检查本地数据服务"
         } else if self.history.page.import_failed {
-            "旧版短语导入失败，原文件保留。修复后重新打开文匣"
+            "短语导入失败，原文件保留。修复后重新打开文匣"
         } else if self.history.page.index_failed {
             "收藏已保存，主面板标签索引待更新"
         } else if self.multiple() {

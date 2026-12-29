@@ -1,12 +1,15 @@
-//! The installed host lives at the root, its peers under Modules/<name>. Trials are flat.
+//! The installed host lives at the root, its peers under Modules/<name>. Standalone development binaries share one directory.
 //! Resolve paths from the caller's executable, independent of the working directory.
 use std::{
     io,
     path::{Path, PathBuf},
 };
 
-// The desktop first-use package carries this directory exactly once.
-// Publishing it as Profile consumes the request without a second marker.
+// Both new installs and upgrades consume the same ticket outside Profile.
+// FirstRun exists only while SpaceData is staging a new profile.
+pub const SETUP: &str = "SpaceTome.setup";
+pub const SETUP_STAMP: &[u8] = b"SpaceTome / desktop package v1\n";
+pub const INSTALLED: &str = ".spacetome-installed";
 pub const FIRST_RUN: &str = "FirstRun";
 pub const DAILY_MARKER: &str = ".space-rust-daily-v1";
 pub const DAILY_STAMP: &[u8] = b"SpaceTome / installed Rust workspace v1\n";
@@ -88,8 +91,8 @@ fn named(p: &Path, name: &str) -> bool {
 pub fn root_for(exe: &Path) -> Option<&Path> {
     let dir = exe.parent()?;
     if named(exe, "SpaceTome.exe") {
-        // Even a partial first-use distribution must never fall back to trial.
-        return ["Modules", crate::PROFILE_DIR, FIRST_RUN]
+        // Recognize incomplete installs so the host can report the missing files.
+        return ["Modules", crate::PROFILE_DIR, FIRST_RUN, SETUP, INSTALLED]
             .iter()
             .any(|name| !matches!(dir.join(name).try_exists(), Ok(false)))
             .then_some(dir);
@@ -111,7 +114,7 @@ pub fn root_for(exe: &Path) -> Option<&Path> {
 mod tests {
     use super::*;
     #[test]
-    fn daily_and_trial_modules_only_resolve_their_own_peers() {
+    fn installed_and_standalone_modules_only_resolve_their_own_peers() {
         assert_eq!(product_name("spacemonitor"), Some("SpaceMonitor"));
         assert_eq!(product_name("spacewindlink"), Some("SpaceWindLink"));
         assert!(product_name("spaces").is_none());
@@ -119,7 +122,7 @@ mod tests {
         let temp = std::env::temp_dir().join(format!("SpaceTome-paths-{}", std::process::id()));
         std::fs::create_dir(&temp).unwrap();
         let root = temp.as_path();
-        let trial = root.join("Portable Trial");
+        let standalone = root.join("Development Binaries");
         assert_eq!(Module::SpaceTome.at(root), root.join("SpaceTome.exe"));
         assert!(root_for(&root.join("SpaceTome.exe")).is_none());
         std::fs::create_dir(root.join(FIRST_RUN)).unwrap();
@@ -131,8 +134,8 @@ mod tests {
             for target in Module::ALL {
                 assert_eq!(target.companion(&caller.at(root)), target.at(root));
                 assert_eq!(
-                    target.companion(&trial.join(caller.names().1)),
-                    trial.join(target.names().1)
+                    target.companion(&standalone.join(caller.names().1)),
+                    standalone.join(target.names().1)
                 );
             }
         }

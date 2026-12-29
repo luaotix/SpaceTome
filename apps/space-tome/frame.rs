@@ -21,9 +21,7 @@ const TRAY: u32 = WM_APP + 2;
 pub(crate) const TRAY_MENU: u16 = 193;
 pub(crate) const TOOLS_HELP: u16 = 194;
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
-const REDRAW: u32 = WM_APP + 3;
 pub const RECREATE: u32 = WM_APP + 4;
-pub const SHOW: u16 = 111;
 fn bounded_text(dst: &mut [u16], text: &str) {
     let mut n = 0;
     for c in text.chars() {
@@ -46,7 +44,6 @@ fn tray_text_truncates_before_a_surrogate_pair() {
     assert_eq!(tip[4], 0);
     assert_eq!(crate::commands::title(u16::MAX), "未知操作");
 }
-pub const CANCEL: u32 = WM_APP + 5;
 pub const SESSION: u32 = WM_APP + 6;
 // Independent reasons carried in wParam. The console can remain locked on wake.
 pub const SLEEPING: usize = 1;
@@ -265,11 +262,11 @@ unsafe extern "system" fn help_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             return 0;
         }
         WM_PAINT => {
-            view::paint(h, true, 0);
+            view::paint_guide(h, 0);
             return 0;
         }
         WM_PRINTCLIENT => {
-            view::paint(h, true, wp as HDC);
+            view::paint_guide(h, wp as HDC);
             return 0;
         }
         WM_CLOSE => {
@@ -282,9 +279,9 @@ unsafe extern "system" fn help_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_DPICHANGED => {
             if lp != 0 {
-                resize_area(h, true, Some(*(lp as *const RECT)));
+                resize_area(h, Some(*(lp as *const RECT)));
             } else {
-                resize(h, true);
+                resize(h);
             }
             return 0;
         }
@@ -300,49 +297,6 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             return 0;
         }
         WM_MEASUREITEM | WM_DRAWITEM if wp == 0 && view::panel::menu::handle(msg, lp) => return 1,
-        WM_ERASEBKGND => return 1,
-        WM_PAINT => {
-            view::paint(h, false, 0);
-            return 0;
-        }
-        WM_PRINTCLIENT => {
-            view::paint(h, false, wp as HDC);
-            return 0;
-        }
-        WM_CTLCOLOREDIT => {
-            let p = view::appearance::colors(space_theme::Module::Tools);
-            SetBkColor(wp as HDC, view::rgb(p.field));
-            SetTextColor(wp as HDC, view::rgb(p.ink));
-            SetDCBrushColor(wp as HDC, view::rgb(p.field));
-            return GetStockObject(DC_BRUSH);
-        }
-        WM_MOUSEMOVE | WM_LBUTTONUP => {
-            let s = view::scale(h);
-            let x = (lp as i16 as f64 / s) as i32;
-            let y = ((lp >> 16) as i16 as f64 / s) as i32;
-            let key = view::hit(x, y);
-            if msg == WM_LBUTTONUP {
-                if key != 0 {
-                    queue(key);
-                }
-            } else {
-                MODEL.with(|model| {
-                    if let Ok(mut m) = model.try_borrow_mut() {
-                        if m.hover != key {
-                            m.hover = key;
-                            invalidate(h);
-                        }
-                    }
-                });
-            }
-            return 0;
-        }
-        WM_SETCURSOR if lp as u16 == HTCLIENT as u16 => {
-            if MODEL.with(|m| m.try_borrow().is_ok_and(|m| m.hover != 0)) {
-                SetCursor(LoadCursorW(0, IDC_HAND));
-                return 1;
-            }
-        }
         TRAY => {
             let panel = view::panel::hwnd() != 0;
             match lp as u16 as u32 {
@@ -352,11 +306,7 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 WM_MBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU => queue(TRAY_MENU),
                 WM_LBUTTONUP | NIN_SELECT | NIN_KEYSELECT if panel => view::panel::tray(),
                 WM_LBUTTONDBLCLK if panel => {}
-                WM_LBUTTONDBLCLK => queue(if space_storage::daily_mode() {
-                    HELP_ACTION
-                } else {
-                    SHOW
-                }),
+                WM_LBUTTONDBLCLK => queue(HELP_ACTION),
                 _ => {}
             }
             return 0;
@@ -379,21 +329,9 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
             return 0;
         }
-        WM_CLOSE => {
-            if space_storage::daily_mode() {
-                ShowWindow(h, SW_HIDE);
-            } else {
-                queue(view::EXIT);
-            }
-            return 0;
-        }
-        WM_DPICHANGED => {
-            PostMessageW(h, REDRAW, 0, 0);
-            return 0;
-        }
-        WM_ACTIVATEAPP if wp == 0 => {
-            PostMessageW(h, CANCEL, 0, 0);
-        }
+        // The hidden owner receives shell, power, session and tray messages.
+        // Only the explicit exit command stops the resident process.
+        WM_CLOSE => return 0,
         WM_POWERBROADCAST => {
             match wp as u32 {
                 PBT_APMSUSPEND => {
@@ -430,10 +368,10 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     DefWindowProcW(h, msg, wp, lp)
 }
 const FRAME: u32 = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-unsafe fn resize(hwnd: HWND, card: bool) {
-    resize_area(hwnd, card, None);
+unsafe fn resize(hwnd: HWND) {
+    resize_area(hwnd, None);
 }
-unsafe fn resize_area(hwnd: HWND, card: bool, suggested: Option<RECT>) {
+unsafe fn resize_area(hwnd: HWND, suggested: Option<RECT>) {
     let mut work: RECT = zeroed();
     if SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut work as *mut RECT).cast(), 0) == 0 {
         work.right = GetSystemMetrics(SM_CXSCREEN);
@@ -449,30 +387,21 @@ unsafe fn resize_area(hwnd: HWND, card: bool, suggested: Option<RECT>) {
             work = m.rcWork;
         }
     }
-    let height = if card {
-        view::CARD_HEIGHT
-    } else {
-        view::HEIGHT
-    };
+    let height = view::CARD_HEIGHT;
     let dpi = GetDpiForWindow(hwnd).max(96);
     let mut border: RECT = zeroed();
     AdjustWindowRectExForDpi(&mut border, FRAME, 0, 0, dpi);
     let dx = border.right - border.left;
     let dy = border.bottom - border.top;
-    let gap = if card { 0 } else { 24 };
-    let max_w = (work.right - work.left - dx - gap).max(1);
-    let max_h = (work.bottom - work.top - dy - gap).max(1);
+    let max_w = (work.right - work.left - dx).max(1);
+    let max_h = (work.bottom - work.top - dy).max(1);
     let s = (f64::from(dpi) / 96.)
         .min(f64::from(max_w) / view::WIDTH as f64)
         .min(f64::from(max_h) / height as f64)
-        .max(if card { 0.8 } else { 0.4 });
+        .max(0.8);
     let width = ((s * view::WIDTH as f64).round() as i32).min(max_w) + dx;
     let height = ((s * height as f64).round() as i32).min(max_h) + dy;
-    let x = if card {
-        (work.right - width - 32).max(work.left)
-    } else {
-        work.left + (work.right - work.left - width) / 2
-    };
+    let x = (work.right - width - 32).max(work.left);
     SetWindowPos(
         hwnd,
         0,
@@ -482,14 +411,9 @@ unsafe fn resize_area(hwnd: HWND, card: bool, suggested: Option<RECT>) {
         height,
         SWP_NOZORDER | SWP_NOACTIVATE,
     );
-    if card {
-        set_card_scrollbars(hwnd);
-    }
+    set_card_scrollbars(hwnd);
 }
-use space_platform::{
-    gdi::Object,
-    window::{Icon, Menu, Window, WindowClass},
-};
+use space_platform::window::{Icon, Menu, Window, WindowClass};
 
 struct RegisteredWindow {
     window: Window,
@@ -510,14 +434,18 @@ unsafe fn create(name: &str, title: &str, card: bool) -> Result<RegisteredWindow
     };
     let registered = WindowClass::register(&wc).map_err(|e| e.to_string())?;
     let hwnd = CreateWindowExW(
-        if card { WS_EX_TOPMOST } else { 0 },
+        if card {
+            WS_EX_TOPMOST
+        } else {
+            WS_EX_TOOLWINDOW
+        },
         class.as_ptr(),
         wide(title).as_ptr(),
-        FRAME | if card { 0 } else { WS_MINIMIZEBOX },
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        900,
-        600,
+        if card { FRAME } else { WS_POPUP },
+        0,
+        0,
+        0,
+        0,
         0,
         0,
         instance,
@@ -526,7 +454,9 @@ unsafe fn create(name: &str, title: &str, card: bool) -> Result<RegisteredWindow
     if hwnd == 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }
-    resize(hwnd, card);
+    if card {
+        resize(hwnd);
+    }
     Ok(RegisteredWindow {
         window: Window::from_raw(hwnd),
         _class: registered,
@@ -536,109 +466,32 @@ unsafe fn create(name: &str, title: &str, card: bool) -> Result<RegisteredWindow
 pub struct Frame {
     pub main: HWND,
     pub help: HWND,
-    pub edit: HWND,
     pub notices: view::notice::Popup,
     _windows: [RegisteredWindow; 2],
-    _richedit: space_platform::com::richedit::RichEditLibrary,
-    font: Object,
     icon: Icon,
     tip: Cell<&'static str>,
 }
 impl Frame {
     pub fn new() -> Result<Self, String> {
         unsafe {
-            let richedit = space_platform::com::richedit::RichEditLibrary::load()
-                .ok_or("无法加载 Windows RichEdit。")?;
-            let main_window = create(
-                MAIN,
-                if space_storage::daily_mode() {
-                    "SpaceTome"
-                } else {
-                    "SpaceTome · 隔离试用"
-                },
-                false,
-            )?;
+            // Use an invisible top-level window so TaskbarCreated broadcasts
+            // still arrive after Explorer restarts. It has no controls or UI.
+            let main_window = create(MAIN, "SpaceTome", false)?;
             let main = main_window.window.raw();
             MAIN_HWND.with(|h| h.set(main));
             TASKBAR.with(|n| n.set(RegisterWindowMessageW(wide("TaskbarCreated").as_ptr())));
             let help_window = create(HELP, "SpaceTome 操作表", true)?;
             let help = help_window.window.raw();
-            let edit = CreateWindowExW(
-                0,
-                wide("RichEdit50W").as_ptr(),
-                null(),
-                WS_CHILD
-                    | WS_VISIBLE
-                    | WS_TABSTOP
-                    | WS_VSCROLL
-                    | (ES_MULTILINE | ES_AUTOVSCROLL | ES_NOHIDESEL | ES_WANTRETURN) as u32,
-                0,
-                0,
-                1,
-                1,
+            let me = Self {
                 main,
-                11,
-                GetModuleHandleW(null()),
-                null(),
-            );
-            if edit == 0 {
-                return Err("创建练习输入框失败。".into());
-            }
-            SendMessageW(edit, WM_USER + 89, 1, 0); // EM_SETTEXTMODE, plain text
-            SendMessageW(edit, WM_USER + 53, 0, 32767); // EM_EXLIMITTEXT
-            let mut me = Self {
-                main,
-                edit,
                 help,
                 _windows: [help_window, main_window],
-                _richedit: richedit,
-                font: Object::default(),
                 icon: Icon::from_raw(make_icon()),
                 tip: Cell::new(""),
                 notices: view::notice::Popup::new(),
             };
-            me.fit();
-            me.reset();
             me.tray(NIM_ADD);
             Ok(me)
-        }
-    }
-    pub fn reset(&self) {
-        unsafe {
-            SetWindowTextW(self.edit, wide(view::SAMPLE).as_ptr());
-            let start = view::SAMPLE
-                .split("这段文字")
-                .next()
-                .unwrap()
-                .encode_utf16()
-                .count();
-            SendMessageW(self.edit, EM_SETSEL, start, (start + 4) as isize);
-            SendMessageW(self.edit, EM_EMPTYUNDOBUFFER, 0, 0);
-        }
-    }
-    pub fn fit(&mut self) {
-        unsafe {
-            resize(self.main, false);
-            let s = view::scale(self.main);
-            let r = view::EDIT.rect(s);
-            MoveWindow(
-                self.edit,
-                r.left,
-                r.top,
-                r.right - r.left,
-                r.bottom - r.top,
-                1,
-            );
-            let next = view::font(s, 19, false);
-            SendMessageW(self.edit, WM_SETFONT, next.raw() as usize, 1);
-            self.font = next;
-        }
-    }
-    pub fn open(&self) {
-        unsafe {
-            ShowWindow(self.main, SW_RESTORE);
-            SetForegroundWindow(self.main);
-            SetFocus(self.edit);
         }
     }
     pub fn toggle_help(&self) {
@@ -659,14 +512,13 @@ impl Frame {
                 m.guide_visits.clear();
                 m.guide = page;
             });
-            resize(self.help, true);
+            resize(self.help);
             ShowWindow(self.help, SW_RESTORE);
             SetForegroundWindow(self.help);
             invalidate(self.help);
         }
     }
     pub fn refresh(&self) {
-        invalidate(self.main);
         invalidate(self.help);
         view::panel::refresh();
         self.tray(NIM_MODIFY);
@@ -686,10 +538,8 @@ impl Frame {
             let name = MODEL.with(|m| {
                 if m.borrow().disabled {
                     concat!("SpaceTome ", env!("CARGO_PKG_VERSION"), " · 键控已暂停")
-                } else if m.borrow().desktop {
-                    concat!("SpaceTome ", env!("CARGO_PKG_VERSION"))
                 } else {
-                    "SpaceTome · 隔离试用"
+                    concat!("SpaceTome ", env!("CARGO_PKG_VERSION"))
                 }
             });
             if command == NIM_MODIFY && self.tip.get() == name {
@@ -734,7 +584,6 @@ impl Frame {
         unsafe {
             let menu = Menu::popup();
             for (id, label) in [
-                (SHOW, "显示练习窗口"),
                 (HELP_ACTION, crate::commands::title(HELP_ACTION)),
                 (
                     SPACE_NOTES_ACTION,
@@ -783,30 +632,12 @@ impl Frame {
                 ),
                 (view::RELOAD, "重载快捷键和设置"),
                 (0, ""),
-                (view::HIDE, "隐藏练习窗口"),
-                (
-                    view::EXIT,
-                    if space_storage::daily_mode() {
-                        "退出 SpaceTome"
-                    } else {
-                        "退出 SpaceTome 试用版"
-                    },
-                ),
+                (view::EXIT, "退出 SpaceTome"),
             ] {
-                if (matches!(
+                if matches!(
                     id,
                     crate::commands::PICK_COLOR | crate::commands::COLOR_STUDIO
-                )) || (space_storage::daily_mode() && matches!(id, SHOW | view::HIDE))
-                    || (!space_storage::daily_mode()
-                        && matches!(id, view::SAVE_STATS | view::KEY_PAUSE))
-                    || (matches!(
-                        id,
-                        view::MONITOR
-                            | view::APP_NETWORK
-                            | crate::commands::CLIP
-                            | crate::commands::SNIPPETS
-                    ) && !space_storage::daily_mode())
-                {
+                ) {
                     continue;
                 }
                 let key = u8::try_from(id)
@@ -880,7 +711,6 @@ impl Frame {
     }
     pub fn handle_display_message(&mut self, msg: u32) -> bool {
         match msg {
-            REDRAW => self.fit(),
             RECREATE => self.tray(NIM_ADD),
             _ => return false,
         }

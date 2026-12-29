@@ -1,5 +1,4 @@
-//! Practice mode never starts a global input thread. The installed host and
-//! explicit desktop mode share it while keyboard control or recording is enabled.
+//! The installed host starts the input thread only for keyboard control or recording.
 //! The hook makes only a bounded decision. It posts actions (never raw text or
 //! key history); window inspection and editor automation run after it returns.
 mod health;

@@ -18,14 +18,14 @@ mean 按打字数、按键数分别返回 24 项分时均值。取本地今天�
 
 ## 数据位置与隐私
 
-安装版的资料根目录为安装目录内的 `Profile`。隔离试用使用程序旁的 `Trial`。以下路径都相对于相应资料根目录。
+安装版的资料根目录为安装目录内的 `Profile`。开发联测通过 `--profile` 指定隔离资料目录。以下路径都相对于相应资料根目录。
 
 | 文件或目录 | 内容 |
 | --- | --- |
 | `Data/SpaceData/SpaceData.db` | SQLite v4，设备扩展 v1。设备身份、日统计来源、外来词频、修订与迁移批次、键鼠与应用日统计、小时分布、快捷键、清风、写作、图标、校正依据、已接收批次、本机流量、硬件小时汇总和侧栏设置、声音时段与记录设置、回执区间 |
 | `Data/SpaceData/WindInput/SpaceData.Words.db` | 清风已经分词的词频独立副本 |
 | `Data/SpaceInput/Pending` | 等待服务确认的汇总批次，下一次保存时自动补交 |
-| [个人设置](personal-data.md)的 `SpaceData/Sources.json` 项 | 指定本机清风目录和可选图标映射。解压试用与自动化隔离测试禁止访问日用来源 |
+| [个人设置](personal-data.md)的 `SpaceData/Sources.json` 项 | 指定本机清风目录和可选图标映射。隔离测试禁止访问日用来源 |
 | `Runtime/activity.json`、`Runtime/browser.port` | 网页当前地址、进程及本轮监听标识与下次优先尝试的端口。网页断开时后台仍可记录。同端口恢复后原标签可重新连接，换端口后按空格＋F6 重新打开。未确认的写作保存先核对已保存值，换端口时请保留原标签中的草稿 |
 | `Backups` | 统计快照及清单。合并设置后另有 `SpaceTome.versions.db` 保存按类别选择的个人版本 |
 

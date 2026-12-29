@@ -220,6 +220,9 @@ def main() -> int:
     for name in ("collection-state", "observatory", "ob-detail", "ob-return", "tide", "tide-return"):
         if tpl.count(f'id="{name}"') != 1:
             errors.append(f"stats-template.html should have exactly one #{name}")
+    plates = WEB / "themes" / "steampunk" / "art"
+    if any(plates.rglob("*.png")) or "art/compat/" in (plates.parent / "observatory.js").read_text("utf-8"):
+        errors.append("Observatory backdrops must use only the five WebP plates")
     for page in ("home", "keyboard", "space", "text", "writing"):
         plate = WEB / "themes" / "steampunk" / "art" / f"{page}.webp"
         header = plate.read_bytes()[:12] if plate.is_file() else b""

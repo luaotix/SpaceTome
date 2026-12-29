@@ -389,22 +389,6 @@ impl Drop for Busy {
     }
 }
 
-/// Practice window only. Accept only the creating thread's RichEdit50W or
-/// multiline EDIT. This path never uses the clipboard, UIA, or SendInput.
-pub fn preview(edit: HWND, pair: &str) -> Result<()> {
-    let check = || {
-        let name = class(edit);
-        require(
-            own_window(edit)
-                && (name.eq_ignore_ascii_case("RICHEDIT50W")
-                    || (name.eq_ignore_ascii_case("EDIT")
-                        && unsafe { GetWindowLongW(edit, GWL_STYLE) } & 4 != 0)),
-            UNKNOWN,
-        )
-    };
-    Native::Edit(edit).edit(&Pair::parse(pair)?, &check, &|_| Err(UNKNOWN.into()), true)
-}
-
 /// Wrap one selection on the initiating foreground window. Valid must become
 /// false as soon as a subsequent key, mouse click, suspension or shutdown occurs.
 pub fn wrap(target: HWND, pair: &str, valid: impl Fn() -> bool) -> Result<()> {

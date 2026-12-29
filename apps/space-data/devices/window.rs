@@ -700,7 +700,7 @@ impl<'a> Screen<'a> {
                     self.h,
                     HINT,
                     if problem["countsIncluded"] == true {
-                        "旧版峰值无法分离。已计入可核实的按键次数，未知峰值不按零处理。"
+                        "历史峰值无法按设备拆分。已计入可核实的按键次数，未知峰值不按零处理。"
                     } else if problem["row"].is_number() {
                         "此项尚未计入合计。请查看差异，确认来源后再处理。"
                     } else if k == HIST {

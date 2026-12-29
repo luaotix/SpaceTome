@@ -1,6 +1,6 @@
 # 设计决策与历史索引
 
-这里记录设计取舍、验证方法及其适用范围。版本号查 [Cargo.toml](../Cargo.toml)，产品变化查 [CHANGELOG](../CHANGELOG.md)。
+这里记录设计取舍、验证方法及其适用范围。表中的早期编号用于追溯内部开发过程。公开桌面版从 0.9.1 开始。版本号查 [Cargo.toml](../Cargo.toml)，产品变化查 [CHANGELOG](../CHANGELOG.md)。
 
 ## 已经落地
 

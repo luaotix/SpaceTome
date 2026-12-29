@@ -81,14 +81,10 @@ pub fn notes_window() -> HWND {
     )
 }
 
-pub fn open(tool: Tool, desktop: bool) -> Result<(), String> {
+pub fn open(tool: Tool) -> Result<(), String> {
     use space_storage::install::Module;
     let (cls, module, mode) = if tool == Tool::SpaceLayout {
-        (
-            SPACE_LAYOUT,
-            Module::SpaceLayout,
-            Some(LayoutMode::for_desktop(desktop)),
-        )
+        (SPACE_LAYOUT, Module::SpaceLayout, Some(LayoutMode::Desktop))
     } else {
         (SPACE_NOTES, Module::SpaceNotes, None)
     };
@@ -102,10 +98,7 @@ pub fn open(tool: Tool, desktop: bool) -> Result<(), String> {
                 || GetWindowLongW(window, GWL_STYLE) as u32 & WS_VISIBLE == 0
                 || IsWindowEnabled(window) == 0
             {
-                if desktop {
-                    return Ok(());
-                }
-                return Err("请先打开试用便笺，再翻屏。".into());
+                return Ok(());
             }
             if PostMessageW(
                 window,
@@ -127,11 +120,7 @@ pub fn open(tool: Tool, desktop: bool) -> Result<(), String> {
             space_storage::check_file(&path).map_err(|e| format!("配套程序不可用。{e}"))?;
             let mut proc = Command::new(&path);
             proc.current_dir(path.parent().unwrap());
-            if space_storage::daily_mode() {
-                proc.arg("--daily");
-            } else if desktop && cls == SPACE_LAYOUT {
-                proc.arg("--desktop");
-            }
+            proc.arg("--daily");
             proc.spawn()
                 .map_err(|e| format!("无法启动 {} · {e}", path.display()))?;
         }
@@ -184,19 +173,8 @@ pub fn is_composing(target: HWND) -> bool {
     scan.found
 }
 
-static OWNS_NEXT_LOCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn claim_next(owned: bool) {
-    OWNS_NEXT_LOCK.store(owned, std::sync::atomic::Ordering::Release);
-}
 pub fn other_engine() -> bool {
     unsafe {
-        if !space_storage::isolated_station()
-            && !OWNS_NEXT_LOCK.load(std::sync::atomic::Ordering::Acquire)
-        {
-            if space_platform::process::mutex_present(r"Local\Desktop.Next.Input.Owner") {
-                return true;
-            }
-        }
         let class = wide("AutoHotkey");
         let mut h = 0;
         loop {

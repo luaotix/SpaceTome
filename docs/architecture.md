@@ -4,11 +4,11 @@
 
 从 [main.rs](../apps/space-tome/main.rs) 进入 [host.rs](../apps/space-tome/host.rs) 的 `run`，先看启动模式，再看 `Host::listen` 如何接收消息，`Host::route_message` 如何区分已处理、转交窗口和退出。主程序、便笺、窗序各用独立的 Cargo 包。[SpaceData](../apps/space-data/Cargo.toml) 和 [SpaceMonitor](../apps/space-monitor/Cargo.toml) 各自独立构建，共用[版本和 DPI 资源生成器](../apps/monitor_resources.rs)。两个辅助工具都在 [space-launchers](../apps/space-launchers/Cargo.toml) 中。
 
-日用程序的位置由 [install.rs](../crates/storage/install.rs) 统一解析。模块通过当前可执行文件反推安装根目录，本体位于根目录，其余伙伴程序按 `Modules/模块名/程序.exe` 查找。试用包保留扁平结构。两个模式都不依赖启动时的工作目录。安装包的文件列表由 [portable.py](../scripts/portable.py) 生成，通过[日用联测](../tests/daily_station.py)与[迁移联测](../tests/transfer_station.py)检查。
+日用程序的位置由 [install.rs](../crates/storage/install.rs) 统一解析。模块通过当前可执行文件反推安装根目录，本体位于根目录，其余伙伴程序按 `Modules/模块名/程序.exe` 查找。程序路径与启动时的工作目录无关。安装包的文件列表由 [portable.py](../scripts/portable.py) 生成，通过[日用联测](../tests/daily_station.py)与[迁移联测](../tests/transfer_station.py)检查。
 
 ## 本体和命令
 
-[SpaceTome](../apps/space-tome/main.rs) 负责生命周期、单一托盘、主面板与命令执行。[命令目录](../apps/space-tome/commands.rs)为同一个操作提供固定编号、主面板 ID、名称和检索词。主面板的快捷首页、概览和设置视图共享同一顶层窗口。全局键、托盘和已固定的项目都可以直接调用相应操作。只有练习窗口会回放键帽动作。
+[SpaceTome](../apps/space-tome/main.rs) 负责生命周期、单一托盘、主面板与命令执行。[命令目录](../apps/space-tome/commands.rs)为同一个操作提供固定编号、主面板 ID、名称和检索词。主面板的快捷首页、概览和设置视图共享同一顶层窗口。全局键、托盘和已固定的项目都可以直接调用相应操作。
 
 [快捷键策略](../apps/space-tome/shortcuts.rs)处理默认值、系统热键申请、作用范围和冲突提示。[设置编辑器](../apps/space-tome/view/panel/launcher/shortcuts.rs)负责录入和保存。已注册组合在交换时复用，替换失败就保留原有分配。外部配置已变更但重载失败时，阻止旧配置写回，并保留失败原因直到下一次成功重载。普通系统热键被占用时，重载会记录不可用的组合，保存时才拒绝有冲突的改键。Ctrl、Alt、Shift 等普通组合由本体接收，空格与功能键的组合由键控识别。两种方式使用同一组逻辑动作编号，历史计数无需改号。空格＋F3 沿用旧短语动作编号，进入剪藏的文匣。[剪藏键位](../apps/space-tome/clip/settings.rs)与本体全局组合互查冲突。
 
@@ -25,7 +25,7 @@
 | [space-protocol](../crates/protocol/lib.rs) | 管道命名、长度约束、确认字节和[窗口协议](../crates/protocol/window.rs)。和核心库一样，可以脱离 Win32、Tokio 与 SQLite 做单元测试。 |
 | [space-platform](../crates/platform/lib.rs) | 进程句柄、窗口类、[悬浮提示](../crates/platform/hint.rs)、GDI 和 GDI+ 资源、剪贴板、COM 接口，另负责文件与目录检查、系统随机数、时钟、窗口站识别、管道身份核验和文件夹选择。只依赖 windows-sys。 |
 | [space-theme](../crates/theme/lib.rs) | 主题和模块登记、语义颜色与外观策略解析。本体启用 [artwork](../crates/theme/panorama.rs)，按需解码首页插画，主题预览共用取景规则。原生面板使用[极光](../crates/platform/gdi/light.rs)或[雾带](../crates/platform/gdi/mist.rs)。主题声明可用的动态区域，全局强度与各模块最终外观共同决定启用范围。[首页光影](../crates/theme/panorama/radiance.rs)沿用原画取景，[原生绘制](../crates/platform/gdi/motion.rs)缓存光影范围、底图和被控件遮挡的像素，按窗口管理计时器。窗口显示时从零计时。底边细纹使用稀疏像素，[极光](../crates/theme/panorama/surge.rs)和[雾湖](../crates/theme/panorama/lake.rs)共用波形表，按图分别记忆开场顺序。雾湖在活跃期每 50 毫秒更新，间歇降至每 125 毫秒。[飞鸟与涟漪](../crates/theme/panorama/lake/visitors.rs)只重算各自覆盖的小块区域。局部重绘沿用上次显示的时刻，隐藏时停表。取色网页通过合成层改变两处光影的透明度或位置。[配置与通知](../crates/storage/theme.rs)独立于启动器历史，窗口和菜单在[工作区检查](../tests/boundaries/themes.rs)中登记归属及适配入口。 |
-| [space-storage](../crates/storage/lib.rs) | 安装路径与资料身份、试用隔离和待交付文件。队列只接受确认函数，收到确认后仍核对文件字节才删除。 |
+| [space-storage](../crates/storage/lib.rs) | 安装路径与资料身份、测试隔离和待交付文件。队列只接受确认函数，收到确认后仍核对文件字节才删除。 |
 | [space-transport](../crates/transport/lib.rs) | 供本体、SpaceData 与 SpaceMonitor 使用的 Tokio 管道适配，负责连接、收发、时限和确认。便笺、布局和辅助入口不依赖它。 |
 | [space-layout-core](../crates/layout-core/lib.rs) | 本体与窗序共用的布局配置、窗口匹配、可见边框和工作区计算。 |
 | [space-monitor-core](../crates/monitor-core/lib.rs) | [机况设置和显示快照](../crates/monitor-core/config.rs)、[读数、按小时汇总和父子进程协议](../crates/monitor-core/book.rs)。可脱离 Win32、Tokio 和数据库验证。 |
@@ -33,7 +33,7 @@
 
 快捷键动作目录由[核心库构建脚本](../crates/core/build.rs)生成绑定。便笺的图标和清单仅由[便笺构建脚本](../apps/space-notes/build.rs)链接。SQLite、HTTP 服务和实际事务由 SpaceData 管理。用 `. ./env.ps1` 加载本机工具链后，可以运行 `cargo tree -p space-notes --locked --offline` 核对单个包，也可以运行 `python -B tests/workspace.py --incremental` 在独立副本依次改动便笺源码和资源，检查其他程序是否复用构建结果。
 
-布局主窗口创建时用 `SpaceLayout.Window.Mode` 区分练习和桌面模式，销毁时移除。主程序的 F7 和桌面模式重复启动时，按窗口类、模式属性与可执行文件路径查找，窗口标题可以改变。直接重复启动练习版只检查单实例锁，保留现有示例窗口。便笺的翻页和透明度请求、迁移工具发送的命令及停止时限也使用共享协议。
+布局主窗口创建时用 `SpaceLayout.Window.Mode` 区分独立示例和桌面模式，销毁时移除。主程序的 F7 和桌面模式重复启动时，按窗口类、模式属性与可执行文件路径查找，窗口标题可以改变。独立示例重复启动时只检查单实例锁，保留现有示例窗口。便笺的翻页和透明度请求、迁移工具发送的命令及停止时限也使用共享协议。
 
 [可选的离线诊断工具](diagnostics.md)单独使用 `scripts/symbolize/Cargo.toml` 与自己的锁文件。它解析开发者留存的调试文件。产品入口的依赖树和普通安装包均不包含它。符号构建将精简程序交给与普通构建相同的设备校验、隔离回归和打包流程。
 
@@ -53,8 +53,8 @@
 
 | 进程 | 生命周期与职责 |
 | --- | --- |
-| `SpaceTome.exe` | 主线程管理窗口、托盘、设置和工具入口。启用键控或键迹时，[输入线程](../apps/space-tome/hooks.rs)持有自己的 `Engine`。练习窗口在主线程演示按键，使用单独的状态。 |
-| [SpaceData.exe](../apps/space-data/main.rs) | 主程序的[管理线程](../apps/space-tome/service.rs)负责启动和重启服务，将打开浏览器的请求交给模块运行时处理。日用时常驻，试用时按需启动。服务用 Tokio 接收汇总批次、处理本机 HTTP 请求，主库写入由[单独的 SQLite 线程](../apps/space-data/db.rs)串行执行。 |
+| `SpaceTome.exe` | 主线程管理窗口、托盘、设置和工具入口。启用键控或键迹时，[输入线程](../apps/space-tome/hooks.rs)持有自己的 `Engine`。 |
+| [SpaceData.exe](../apps/space-data/main.rs) | 主程序的[管理线程](../apps/space-tome/service.rs)负责启动和重启服务，将打开浏览器的请求交给模块运行时处理。服务随桌面程序常驻。服务用 Tokio 接收汇总批次、处理本机 HTTP 请求，主库写入由[单独的 SQLite 线程](../apps/space-data/db.rs)串行执行。 |
 | [SpaceMonitor.exe](../apps/space-monitor/worker.rs) | SpaceData 托管的机况进程，接收本体设置，负责提醒、任务栏显示和网络硬件采样。 |
 | [SpaceNotes.exe](../apps/space-notes/main.rs) | 按需打开，也可单独启动。界面线程持有 RichEdit 控件和撤销记录，后台线程处理正文保存、草稿及会话写入。 |
 | [SpaceLayout.exe](../apps/space-layout/main.rs) | 按需打开，也可单独启动。通过窗口消息处理录制、选择和恢复，定时核验移动结果。 |
@@ -92,15 +92,14 @@
 
 | 主程序入口 | 全局快捷键和布局 | 键鼠采集 | 资料位置 |
 | --- | --- | --- | --- |
-| 普通解压目录，无参数 | 练习窗口和两个示例窗口 | 关闭 | 程序旁的 `Trial` |
-| 普通解压目录，`--desktop` | 真实桌面 | 关闭 | 程序旁的 `Trial` |
-| 主机首次使用包，无参数 | 真实桌面，显示主面板 | 启用键迹时采集 | 在 `FirstRun/` 校验空白资料，成功后整体改名为 `Profile/` |
+| 新目录，手动启动，含 `SpaceTome.setup` 且无资料 | 真实桌面，显示主面板 | 启用键迹时采集 | 在 `FirstRun/` 校验空白资料，成功后整体改名为 `Profile/` |
+| 新目录，含 `SpaceTome.setup` 和复制来的完整资料 | 真实桌面 | 启用键迹时采集 | 核对现有 `Profile`，沿用设置、历史和设备身份 |
 | 安装目录，无参数或 `--daily` | 真实桌面 | 启用键迹时采集 | 带专用标记的 `Profile` |
 | 主机安装目录，`--readout-status` | 只读查询机况显示状态并退出 | 关闭 | 仅核对安装标记并连接本安装的机况服务 |
 
-`desktop` 表示可操作真实桌面，`daily_mode()` 决定是否使用日用资料。两者在 `--desktop` 下取值不同。日用模式还会校验根目录本体、模块目录、文件名和资料标记。保留主程序对其他输入进程的冲突检查。
+本体按照可执行文件的位置核对安装目录、模块、文件名和资料标记，保留对其他输入进程的冲突检查。隐藏的顶层窗口接收系统广播、托盘和模块消息，主面板与 F1 速查表按需显示。
 
-主机本体持有桌面实例锁后，只有手动启动的首次使用包可调用 [SpaceData 初始化](../apps/space-data/first_run.rs)。程序依据可执行文件定位根目录，核对模块及唯一的 `FirstRun/desktop.v1`，拒绝旧资料、重定向和残留内容。新建的合并设置为空，迹录使用本机新生成的设备身份，机况从零开始。校验成功后才以不覆盖方式发布目录。更新包、自动启动、辅助程序不会发起初始化。
+本体取得桌面实例锁后，按有无 `Profile` 明确选择[初始化或更新](../apps/space-data/first_run.rs)。SpaceData 再次核对请求、安装状态和资料，拒绝链接、残留临时目录以及重复解压。只有手动启动可以创建空白资料，更新时即使资料在检查期间消失也不会切换到新建流程。一次性请求 `SpaceTome.setup` 消耗后以 `.spacetome-installed` 留在安装根目录。此后资料缺失会停止启动。
 
 [个人资料](personal-data.md)按用途归为剪藏、迹录、设置、便笺。合并后的设置将原来的 `Config/` 路径当成逻辑名称，由 [space-storage](../crates/storage/bundle.rs) 统一做互斥、校验、逐项冲突检查与原子替换。不要直接对逻辑路径做文件操作。读写热键、保存会话和切换主题都无需打开 SQLite。[个人版本任务](../apps/space-data/protection.rs)单独占用一个有结束时间的后台任务，剪藏、迹录、版本库各用独立连接，不占统计写入队列。
 
@@ -112,8 +111,8 @@
 
 ## 主窗口收到消息后查哪里
 
-- **启动与恢复**　[instance.rs](../apps/space-tome/host/instance.rs)处理已有窗口、桌面独占锁和旧版兼容锁。[frame.rs](../apps/space-tome/frame.rs)把锁屏、断开、睡眠和结束会话分别上报。恢复只清除对应原因，手动禁用仍然有效。主窗口在 `restart_input` 里决定是否重新启动输入线程。
-- **托盘和练习键帽**　`Host::handle_command` 处理窗口命令，[practice.rs](../apps/space-tome/host/practice.rs)将点击转换成一次完整的合成手势。练习框里的实际按键使用持续的状态，点击键帽时使用独立状态。
+- **启动与恢复**　[instance.rs](../apps/space-tome/host/instance.rs)查找已有窗口，并取得桌面独占锁。[frame.rs](../apps/space-tome/frame.rs)把锁屏、断开、睡眠和结束会话分别上报。恢复只清除对应原因，手动禁用仍然有效。主窗口在 `restart_input` 里决定是否重新启动输入线程。
+- **托盘和主面板**　[Host::handle_command](../apps/space-tome/host.rs) 分发窗口命令，托盘的创建、恢复和退出清理由 [Frame](../apps/space-tome/frame.rs) 负责。
 - **全局快捷键**　[hooks.rs](../apps/space-tome/hooks.rs) 中的 `route_action` 将普通输出排到输入线程的消息循环。交给主线程的命令、候选选择和选区包裹由 [desktop.rs](../apps/space-tome/host/desktop.rs)分别处理。候选与包裹保留目标窗口和输入序号，过期操作不能发送到新窗口。
 - **切换和重载**　[settings.rs](../apps/space-tome/host/settings.rs)持有设置目录句柄，只在成功读取或写入后更新已确认的模式。快捷键状态机先切换，若保存失败，主程序按上次确认的模式重建输入状态。
 
@@ -179,9 +178,9 @@
 
 ### 机况 SpaceMonitor
 
-SpaceTome 启动 SpaceData，SpaceData 按本机接管状态托管[独立的 SpaceMonitor 进程](../apps/space-monitor/worker.rs)。开发、试用、日用使用相同的程序文件名。Cargo 包使用对应的小写连字符形式。安装映射在 [install.rs](../crates/storage/install.rs) 和 [portable.py](../scripts/portable.py)。
+SpaceTome 启动 SpaceData，SpaceData 按本机接管状态托管[独立的 SpaceMonitor 进程](../apps/space-monitor/worker.rs)。开发和日用使用相同的程序文件名。Cargo 包使用对应的小写连字符形式。安装映射在 [install.rs](../crates/storage/install.rs) 和 [portable.py](../scripts/portable.py)。
 
-[任务栏外观](../crates/monitor-win/appearance/mod.rs)由 SpaceMonitor 独立线程处理，设置保存在机况配置的 `appearance` 字段，旧配置缺省关闭。启用后先判断独立节能规则和任务视图，再用[系统可见性接口](../crates/monitor-win/appearance/shell.rs)区分开始菜单与搜索，最后判断最大化窗口、普通窗口和桌面。[外观逻辑](../crates/monitor-win/glass/)与让位共用一份经过校验的 DLL，应用自定义效果期间维护心跳，只修改任务栏背景和分隔线，失联时释放覆盖。两项功能共用 XAML 连接和修订号，独立检查任务栏线程、维护控制窗口和心跳。外观依据弱引用和元素加载状态识别视觉树重建。只更换程序后仍可能遇到驻留的旧组件，见[任务栏读数验收](development.md#任务栏读数验收)。
+[任务栏外观](../crates/monitor-win/appearance/mod.rs)由 SpaceMonitor 独立线程处理，设置保存在机况配置的 `appearance` 字段，缺省关闭。启用后先判断独立节能规则和任务视图，再用[系统可见性接口](../crates/monitor-win/appearance/shell.rs)区分开始菜单与搜索，最后判断最大化窗口、普通窗口和桌面。[外观逻辑](../crates/monitor-win/glass/)与让位共用一份经过校验的 DLL，应用自定义效果期间维护心跳，只修改任务栏背景和分隔线，失联时释放覆盖。两项功能共用 XAML 连接和修订号，独立检查任务栏线程、维护控制窗口和心跳。外观依据弱引用和元素加载状态识别视觉树重建。只更换程序后仍可能遇到驻留的旧组件，见[任务栏读数验收](development.md#任务栏读数验收)。
 
 [场景事件](../crates/monitor-win/appearance/events.rs)由外观线程接收。启动、配置变化和任务栏重连时立即判断，窗口切换、显隐、最小化、拖动或调整大小结束、桌面切换和节能通知按 75 毫秒合并，最后一次通知后约 350 毫秒复核动画结束状态。取消全局 `EVENT_OBJECT_LOCATIONCHANGE` 订阅，避免在过滤鼠标指针通知前唤醒外观线程。销毁通知只跟踪决定当前场景的窗口、前台窗口和预览窗口。无关工具浮窗显隐及不改变最大化状态和屏幕归属的普通拖动无需重新枚举。应用自行最大化或还原时可能只报告位置变化。枚举时保留普通窗口候选，已有最大化窗口时只需跟踪能证明该场景的窗口。普通和最大化外观不同时，等待循环约每 2 秒核对候选及代表窗口、前台窗口的可见范围。候选出现最大化标记后再检查可见性、最小化、屏幕归属、窗口类别、大小和 DWM 遮蔽。没有变化就继续等，保留原定的连接维护或续期时间。两种外观相同时不为此单独唤醒，约 10 秒后借现有唤醒更新场景标签。预览和系统浮层期间暂停这项检查。正常约 30 秒复核一次场景，某次事件引发的完整判断会重算期限，避免长期遗漏从未入选的窗口。读数隐藏或改变采样间隔不影响场景判断。
 
@@ -197,7 +196,7 @@ SpaceTome 启动 SpaceData，SpaceData 按本机接管状态托管[独立的 Spa
 
 主机日用模式由 [Host](../apps/space-tome/host.rs) 和主面板共用消息循环。[主面板](../apps/space-tome/view/panel/launcher/)在同一进程维护快捷首页、概览和设置三种视图。系统热键唤出主面板或收起前台面板，托盘左键与「概览」入口都显示同一概览。工具命令沿用本体的命令分派。[内嵌设置](../apps/space-tome/view/panel/editor.rs)作为子窗口承载外观和机况。打开设置时保存来源，返回时恢复结果位置、概览页签或[应用网络](../apps/space-tome/view/panel/network.rs)的视图。任务栏读数右键直接进入设置，返回即收起。应用扫描、图标提取和 Everything 查询在后台线程处理，输入线程通过原子变量读取前台面板、编辑状态和已绑定的空格组合。由输入线程接管的空格组合在按下空格或补按修饰键时使用同一套匹配规则。只有还按着、未用于其他操作的空格可以参与匹配，无需设置两键的间隔。若长短组合共用前缀，等第三键或空格松开再决定执行项。单独交给系统注册的热键仍由 Windows 分派。输入线程只投递键位，主面板重新核对当前配置后分派，录入期间只送给当前录入行。面板关闭、输入法组字、翻页和结果变化都会使旧的数字选择失效。
 
-[页面恢复](../apps/space-tome/view/panel/launcher/resume.rs)由面板线程处理。主动收起或失焦时，隐藏现有窗口并保留导航状态，以单调时钟记录收起时刻。再次唤出时检查时限，超时、重启或专用入口直接进入目标页。`launcher.json` 中的 `ResumeSeconds` 仅保存时长，旧配置缺省为 30 秒。恢复状态仅存在于当前进程，原有搜索历史的保存规则不变。
+[页面恢复](../apps/space-tome/view/panel/launcher/resume.rs)由面板线程处理。主动收起或失焦时，隐藏现有窗口并保留导航状态，以单调时钟记录收起时刻。再次唤出时检查时限，超时、重启或专用入口直接进入目标页。`launcher.json` 中的 `ResumeSeconds` 仅保存时长，缺省为 30 秒。恢复状态仅存在于当前进程，原有搜索历史的保存规则不变。
 
 返回设置来源和快速恢复共用一次结果定位。先按页重建，再按项目标识找回选中项，列表缩短时限制到可用位置。Everything 重新发起查询，收到匹配回复后再定位。隐藏时取消旧查询、编号、快捷键录入及删除确认。外观与机况子窗口同步隐藏，暂停后台刷新，保留当前子页和编辑草稿。真正离开页面时才释放干净的编辑器。分派给系统打开的项目可能在启动回执前取走前台，已分派的结果不参与页面恢复。
 
@@ -261,7 +260,7 @@ SpaceData 与 SpaceMonitor 用继承的匿名管道传递初始快照、运行�
 
 [自动让位](../apps/space-monitor/layout/space.rs)参考 [TrafficMonitor PR #2454](https://github.com/zhongyang219/TrafficMonitor/pull/2454) 的通知区外边距方案。[按钮读取](../crates/monitor-win/buttons.rs)只缓存 UIA 矩形，区分最后一个应用底边、TrayNotifyWnd 外框和首个实际托盘按钮。外框会随间距移动，读数底边以实际托盘按钮为准。在主屏右侧竖栏，居中按钮组增长一项时，下沿预计移动半个按钮高度。机况用开始按钮高度估算该位移。余量小于该值时，按当前字号、行距和上下留白提前申请边距。首次估算扣除拥挤状态下的估计空隙（57 DIP）与托盘自身留白。连续两次确认才调整，行数始终按实际按钮边界计算，预留不足时继续补齐缺口。限于开始按钮上方可用高度、任务栏高度的四分之一和 360 个物理像素。首次未申请间距时记录实际托盘按钮与外框的原始偏移，后续比较净位移，允许 3 个物理像素舍入误差。恢复居中且仍能多放一个按钮时归还托盘边距。同一托盘的开始按钮移动或外框按本次申请移动时，若整页仍放得下，最长复用 350 毫秒的定位结果等候实测。尚未让位时先按居中位置估算按钮底边，实测返回后立即使用实测值。预留期间整页高度限制在最低高度加一个物理像素内，避免按钮移除动画使读数上下跳动。托盘、宽度或 DPI 变化时重新测量。[读数事件](../apps/space-monitor/layout/events.rs)仅对已确认的任务栏线程订阅位置变化。前台切换或移动、调整大小结束后约 60 毫秒复核全屏，任务栏及其子窗显隐、重排和移动按 150 毫秒合并。没有相应通知的同一窗口全屏切换，靠显示刷新和已有的维护周期复核，正常最长约 2 秒。首次确认新增预留和刚启动连接时，约 60 毫秒后复测，连接尚未就绪则恢复正常间隔。重排期失效的测量也可在这段限时内提前复核。其他间距调整中约 400 毫秒复测，两类任务栏订阅有效且结果稳定时约 30 秒复核一次。订阅不完整或自动让位依据不全时约 3.75 秒复测。等待测量结果另设 2 秒期限，过期回复丢弃。有让位请求时最迟约 700 毫秒续期，续期本身无需发起新的按钮测量。读数窗口属性 `SpaceMonitor.Probes` 记录测量请求次数，`SpaceMonitor.Frames` 记录实际提交成功次数，两者不含读数。配置字段和 place 编号保持兼容。
 
-[构建脚本](../scripts/layout.py)用[独立 Cargo 工程](../crates/monitor-win/xaml/Cargo.toml)生成无第三方依赖的 cdylib。组件源码修订号和 DLL 的 SHA-256 分开校验。控制端与组件共享修订号，SpaceMonitor 的 PE 段 `.layout` 记录由 64 个十六进制字符表示的 SHA-256 摘要。[交付校验](../scripts/editions.py)读取该段并核对 Cargo 输出目录中的 DLL，试用包清单和主机更新包保留同一文件。运行时只读校验同目录文件，保持句柄到连接完成，缺失或不匹配时提示并退回当前空间。组件在 Explorer 会话期间常驻，控制端检查进程、任务栏所属线程、协议和源码版本。发现不兼容的旧组件时不接管，待下次登录或资源管理器自然重启。
+[构建脚本](../scripts/layout.py)用[独立 Cargo 工程](../crates/monitor-win/xaml/Cargo.toml)生成无第三方依赖的 cdylib。组件源码修订号和 DLL 的 SHA-256 分开校验。控制端与组件共享修订号，SpaceMonitor 的 PE 段 `.layout` 记录由 64 个十六进制字符表示的 SHA-256 摘要。[交付校验](../scripts/editions.py)读取该段并核对 Cargo 输出目录中的 DLL，桌面包保留同一文件。运行时只读校验同目录文件，保持句柄到连接完成，缺失或不匹配时提示并退回当前空间。组件在 Explorer 会话期间常驻，控制端检查进程、任务栏所属线程、协议和源码版本。发现不兼容的旧组件时不接管，待下次登录或资源管理器自然重启。
 
 [后台连接](../crates/monitor-win/xaml/mod.rs)只接受系统 Explorer 的主任务栏。缺少已知 XAML 宿主时跳过连接。单轮最多尝试 256 个候选端点，同一进程、任务栏和宿主连续两轮都未找到后停止搜索。连接中断或第一次未收到界面通知不视为永久不支持。布局申请失败时等待 30 秒，期间按可用空间轮显。
 
@@ -283,7 +282,7 @@ SpaceData 与 SpaceMonitor 用继承的匿名管道传递初始快照、运行�
 
 主面板的[历史汇总](../apps/space-data/devices/view/panel_cache.rs)按服务实例保存。每次读取当天数据和来源修订，跨日、历史修订或来源重置后重算。涉及外来设备时继续使用原有合并查询。缓存不写入数据库。
 
-[本机扩展 v1](../apps/space-data/monitor/schema.sql)随 v4 库备份，未扩展的旧库仍能校验与恢复。`monitor_history` 按来源分开保存日基数、独立版增量和无法分时的字节。`monitor_hours`、`monitor_metrics` 按小时保存新增记录。[应用扩展](../apps/space-data/monitor/application.sql)的 `monitor_app_coverage` 和 `monitor_apps` 随同一小时事务提交，共用批次收据。升级前可以同时缺少两表。已观测的零流量小时只记覆盖时长。`monitor_days` 按日合并，没有有效网卡读数时流量字段为空。`monitor_meta` 保存设置、通知日期、导入校验、独立修订号和最后提交时间。详见[交接步骤](jilu.md#机况)。设备文件和评分口径保持原样。
+[本机扩展 v1](../apps/space-data/monitor/schema.sql)随 v4 库备份，未扩展的旧库仍能校验与恢复。`monitor_history` 按来源分开保存日基数、独立版增量和无法分时的字节。`monitor_hours`、`monitor_metrics` 按小时保存新增记录。[应用扩展](../apps/space-data/monitor/application.sql)的 `monitor_app_coverage` 和 `monitor_apps` 随同一小时事务提交，共用批次收据。已观测的零流量小时只记覆盖时长。`monitor_days` 按日合并，没有有效网卡读数时流量字段为空。`monitor_meta` 保存设置、通知日期、导入校验、独立修订号和最后提交时间。详见[交接步骤](jilu.md#机况)。设备文件和评分口径保持原样。
 
 ### 词云刷新和导出
 
@@ -333,7 +332,7 @@ SpaceData 与 SpaceMonitor 用继承的匿名管道传递初始快照、运行�
 
 ## 程序包与设备初始化
 
-[构建入口](../build.ps1)将程序、网页和许可文件交给[打包脚本](../scripts/pack.py)。[程序包生成器](../scripts/portable.py)只从校验过的版本清单选取文件，将本体和两个辅助工具放在根目录，其余文件按模块放入 `Modules/`。生成更新包时不带 Profile。主机首次使用包另带 `FirstRun/desktop.v1` 请求，用户首次手动启动后由 [SpaceData](../apps/space-data/first_run.rs)建立空白资料。普通打包入口不接受数据库参数。
+[构建入口](../build.ps1)将程序、网页和许可文件交给[打包脚本](../scripts/pack.py)。[程序包生成器](../scripts/portable.py)从校验过的清单中选取文件，将本体和两个辅助工具放在根目录，其余程序按模块放入 `Modules/`。同一份 ZIP 用于安装和更新，仅带一次性请求和使用说明，不含个人资料。普通打包入口不接受数据库参数。
 
 在「新电脑」中确认后，主机把已核对的统计写入新建的临时目录，创建空白个人设置，校验后再以独占方式将目录命名为 `Profile`。新电脑第一次启用时，服务先在事务内生成新的设备编号，再开始记账。机器识别标记只保存在本机。已使用过的资料目录不作分发模板。[快照工具](../scripts/device_snapshot.py)供隔离测试和离线校验使用。
 
@@ -345,12 +344,12 @@ SpaceData 与 SpaceMonitor 用继承的匿名管道传递初始快照、运行�
 
 | 改动 | 优先对照的源码和测试 |
 | --- | --- |
-| 快捷键、F1、练习键帽 | [操作表](../apps/space-tome/view/guide.rs)、[键位分组](../apps/space-tome/view.rs)、[左右空格与模式回放](../tests/shortcuts.rs)、[隔离日用联测](../tests/daily_station.py) |
+| 快捷键和 F1 | [操作表](../apps/space-tome/view/guide.rs)、[视图入口](../apps/space-tome/view.rs)、[左右空格与模式回放](../tests/shortcuts.rs)、[隔离日用联测](../tests/daily_station.py) |
 | 成对标点、便笺编辑、表格 | [选区验证](../tests/pairs_station.py)、[便笺实窗](../tests/space_notes_desktop.py)、[表格与粘贴](../tests/grid_station.py) |
 | 窗序 | [窗序实窗测试](../apps/space-layout/tests.rs)和匹配、配置模块内的单元测试 |
 | 统计入账、写作和网页 | [入账与断线重试](../tests/SpaceData/navigation.py)、[写作冲突与备份](../tests/SpaceData/storage.py)、[增量刷新](../web/tests/incremental.mjs)、[浏览器联测](../tests/SpaceData/chrome.py) |
 | 查询范围和性能 | [查询实现](../apps/space-data/queries.rs)、[合成数据性能对照](../tests/SpaceData/performance.py)，由 `-Performance` 选项启用 |
-| 旧版资料迁移 | [目录与库名迁移](../scripts/migration/space_profile.py)、[历史应用标识](../scripts/migration/names.py)、[离线格式转换](../scripts/migration/convert_profile.py)、[离线副本与 WAL 验证](../tests/SpaceData/frozen.py) |
+| 离线资料转换 | [目录与库名迁移](../scripts/migration/space_profile.py)、[历史应用标识](../scripts/migration/names.py)、[离线格式转换](../scripts/migration/convert_profile.py)、[离线副本与 WAL 验证](../tests/SpaceData/frozen.py) |
 
 ## 声音活动
 
@@ -366,7 +365,7 @@ SpaceData 与 SpaceMonitor 用继承的匿名管道传递初始快照、运行�
 
 [表情与符号](../vendor/qcclip/PICKER.md)取自同一版本的 QcClip，生成后编入本体。表情按需解码可见字形，输入时经过目标窗口和进程核验，沿用键控的 Unicode 输入。工作线程管理两组最近使用的字符。文匣作为剪藏的收藏区，SpaceNotes 的旧日用入口只做转发。手动复制走剪藏自己的发布窗口，避免把取用的内容再录入历史。
 
-[文件列表](../apps/space-tome/clip/files.rs)保存一份路径清单和检索文本，取用时重建 CF_HDROP 及 Unicode 文本，不还原移动操作。图片文件的快照单独保存。[图片存储](../apps/space-data/clip/packed.rs)参照 [QcClip 的无损压缩规则](https://github.com/mosheng1/QcClip/blob/68163743b7f9a6fbd327d832106668656af0954e/src/services/storage/raw_blob.rs)，保留原始编码，4 KiB 以上的图片格式尝试 Zstandard 级别 3。含校验头仍更小时，以带版本前缀的格式名写入同一个 SQLite 库，取用时限制解压长度并校验 SHA-256。已有 PNG 不重写。旧版程序不认识新格式，回退前应保留新版资料及匹配的程序。
+[文件列表](../apps/space-tome/clip/files.rs)保存一份路径清单和检索文本，取用时重建 CF_HDROP 及 Unicode 文本，不还原移动操作。图片文件的快照单独保存。[图片存储](../apps/space-data/clip/packed.rs)参照 [QcClip 的无损压缩规则](https://github.com/mosheng1/QcClip/blob/68163743b7f9a6fbd327d832106668656af0954e/src/services/storage/raw_blob.rs)，保留原始编码，4 KiB 以上的图片格式尝试 Zstandard 级别 3。含校验头仍更小时，以带版本前缀的格式名写入同一个 SQLite 库，取用时限制解压长度并校验 SHA-256。剪贴板中的 PNG 按原编码保留。
 
 [收藏存储](../apps/space-data/clip/collection.rs)将旧文匣的标签编号、顺序、星标和全文一次性导入。迁移标记与导入在同一事务内提交，保留旧文件。合并设置中的标签索引 `SpaceClipTags.json` 只发布编号、名称和条数，启动器保留原有项目标识。剪藏历史、收藏、分组与独立位置分别解除引用，无其他引用后才能回收正文。手写短语变更不会修改独立位置存入时的快照。
 
@@ -382,6 +381,6 @@ SpaceData 与 SpaceMonitor 用继承的匿名管道传递初始快照、运行�
 
 [数据管理](../apps/space-data/inventory.rs)仅在展开总览「本地数据来源」时统计文件。当前 SQLite 未编入 dbstat，主库不超过 64 MiB 时，在单个读事务中串行获取内存快照，按 [SQLite 指针映射](https://www.sqlite.org/fileformat2.html#ptrmap)归集表、索引和溢出页。不支持页映射或超出内存预算时显示总量和记录数，各分类字节数留空。预览和导出仅允许固定查询与列，排除词语、备注、路径及原始载荷。主库变化读取本地完整快照目录。合并设置后额外汇总剪藏、便笺、设置的容量和各类备份版本数，个人版本库的物理大小已包含在备份目录中。
 
-[回执整理](../apps/space-data/receipts.rs)由日用服务启动和原有半小时维护任务触发，每个本地日期至多成功一次。与输入提交共用事务队列，按批次日期保留当日和前一天。排除 Pending 内的 json 及未完成改名文件。归并早期回执时只连接连续的序号，归并与删除、当天标记同事务提交。接收端先查完整摘要，已归档序号因无法验证旧字节而拒绝再次入账，不伪造确认。未被归并的空位仍可补交。恢复或程序回退须同时考虑旧程序不理解 input_retired。
+[回执整理](../apps/space-data/receipts.rs)由日用服务启动和原有半小时维护任务触发，每个本地日期至多成功一次。与输入提交共用事务队列，按批次日期保留当日和前一天。排除 Pending 内的 json 及未完成改名文件。归并早期回执时只连接连续的序号，归并与删除、当天标记同事务提交。接收端先查完整摘要，已归档序号因无法验证旧字节而拒绝再次入账，不伪造确认。未被归并的空位仍可补交。恢复前核对已归档的回执区间。
 
 [离线维护](../apps/space-data/maintenance.rs)只有在明确要求移除截图且已停写并验证备份后才调用。通过有序原图哈希集合的 SHA-256 核对目标，在单个事务中清空 PNG 内容、保留外键、写入移除标记并验证。未登记的图片继续严格核验原始字节摘要。正常启动、网页和定期整理不会触发图片删除。

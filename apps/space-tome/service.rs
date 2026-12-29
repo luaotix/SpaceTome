@@ -331,12 +331,12 @@ impl Service {
             ready: tx.ready.clone(),
         };
         let (updates, events) = mpsc::channel();
-        let daily = space_storage::daily_mode();
+        ensure!(space_storage::daily_mode(), "需要从安装目录启动主程序");
         let binary = space_storage::install::Module::SpaceData.companion(&std::env::current_exe()?);
         let (stop, closing) = tokio::sync::watch::channel(false);
         let worker = thread::Builder::new()
             .name("activity-supervisor".into())
-            .spawn(move || supervise(profile, main, daily, binary, inbox, updates, closing))?;
+            .spawn(move || supervise(profile, main, binary, inbox, updates, closing))?;
         Ok(Self {
             stop,
             tx,
@@ -465,7 +465,6 @@ fn check_recording(
 fn supervise(
     profile: PathBuf,
     main: HWND,
-    daily: bool,
     binary: PathBuf,
     inbox: Inbox,
     updates: mpsc::Sender<(&'static str, bool)>,
@@ -480,7 +479,6 @@ fn supervise(
     };
     let mut child = None::<Arc<Session>>;
     let mut checking = None::<tokio::sync::oneshot::Receiver<()>>;
-    let mut enabled = daily;
     let mut recorder: Option<Checkpoint> = None;
     let mut failures = 0usize;
     let mut retry = Instant::now();
@@ -508,8 +506,8 @@ fn supervise(
         if *closing.borrow() {
             break;
         }
-        if enabled && child.is_none() && (retry <= Instant::now() || request.is_some()) {
-            let result = launch(&binary, &profile, daily);
+        if child.is_none() && (retry <= Instant::now() || request.is_some()) {
+            let result = launch(&binary, &profile);
             failures = (failures + 1).min(5);
             retry = Instant::now() + Duration::from_secs(1 << failures);
             match result {
@@ -552,7 +550,7 @@ fn supervise(
                             return;
                         }
                         let _ = rt.spawn_blocking(move || {
-                            if show(&session, daily, page, &mut guard, &stop).is_err()
+                            if show(&session, page, &mut guard, &stop).is_err()
                                 && !*stop.borrow()
                             {
                                 notify("暂时无法打开迹录网页。请稍后重试，并检查 Chrome 或 Chromium 版 Edge。", true);
@@ -591,7 +589,7 @@ fn supervise(
                 if let (Some(rt), Some(p)) = (module_runtime(), child.as_ref()) {
                     let (session, stop) = (p.clone(), closing.clone());
                     let writer = recorder.clone();
-                    let active = daily && !crate::space_input::paused();
+                    let active = !crate::space_input::paused();
                     rt.spawn_blocking(move || {
                         if *stop.borrow() {
                             return;
@@ -626,7 +624,7 @@ fn supervise(
             }
             _ => {}
         }
-        let timeout = if enabled && child.is_none() {
+        let timeout = if child.is_none() {
             retry.saturating_duration_since(Instant::now()).as_millis() as u32 + 1
         } else {
             INFINITE
@@ -634,10 +632,7 @@ fn supervise(
         match inbox.next(child.as_ref().map(|p| &p.process), timeout) {
             Ok(Request::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Ok(Request::Recorder(next)) => recorder = next,
-            Ok(cmd) => {
-                request = Some(cmd);
-                enabled = true;
-            }
+            Ok(cmd) => request = Some(cmd),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
@@ -657,17 +652,15 @@ fn supervise(
         }
     }
 }
-fn launch(binary: &Path, profile: &Path, daily: bool) -> Result<Child> {
+fn launch(binary: &Path, profile: &Path) -> Result<Child> {
     space_storage::check_file(binary)?;
-    if daily {
-        let file = profile.join("Data/SpaceData/SpaceData.db");
-        space_storage::check_file(&file)?;
-        ensure!(fs::metadata(file)?.len() > 0, "日用库缺失");
-    }
+    let file = profile.join("Data/SpaceData/SpaceData.db");
+    space_storage::check_file(&file)?;
+    ensure!(fs::metadata(file)?.len() > 0, "日用库缺失");
     Ok(Command::new(binary)
         .current_dir(binary.parent().unwrap())
         .creation_flags(0x08000000)
-        .arg(if daily { "--daily" } else { "--trial" })
+        .arg("--daily")
         .arg("--parent")
         .arg(std::process::id().to_string())
         .spawn()?)
@@ -812,13 +805,12 @@ fn only_a_previous_tab_on_the_same_origin_gets_reconnection_time() {
 
 fn show(
     session: &Session,
-    daily: bool,
     page: Page,
     opened: &mut Option<(Endpoint, Instant)>,
     stop: &Closing,
 ) -> Result<()> {
     show_with(session, page, opened, stop, |target| {
-        launch_browser(session, daily, target)
+        launch_browser(session, target)
     })
 }
 
@@ -870,9 +862,9 @@ fn show_with(
     }
 }
 
-fn launch_browser(session: &Session, daily: bool, target: &str) -> Result<()> {
+fn launch_browser(session: &Session, target: &str) -> Result<()> {
     let chrome = chromium_path();
-    let private = !daily || space_storage::isolated_station();
+    let private = space_storage::isolated_station();
     let Some(chrome) = chrome else {
         ensure!(!private, "隔离浏览器不可用");
         let status = unsafe {

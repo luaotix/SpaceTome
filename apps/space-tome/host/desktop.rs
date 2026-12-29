@@ -28,12 +28,12 @@ impl Host {
                 } => self.wrap_selection(target, input_epoch, symbols),
                 Event::Notice(message) => Err(message),
                 Event::KeyboardRefreshed => {
-                    self.status("键盘监听已刷新。");
+                    self.sync_status();
                     Ok(())
                 }
                 Event::Restored(device) => {
                     let message = format!("已重新启用{device}监听，期间的输入可能未计入。");
-                    self.status(&message);
+                    self.sync_status();
                     self.frame.alert(&message, false);
                     Ok(())
                 }
@@ -63,7 +63,6 @@ impl Host {
     ) -> Result<(), String> {
         self.report_selection_result();
         if self.selection_job.is_some() {
-            self.status("上一次包裹操作仍在进行。");
             return Ok(());
         }
         let latest = self.input_epoch.clone();
@@ -102,9 +101,6 @@ impl Host {
                     self.warning(e);
                 }
                 self.warning("发现另一套空格键操作，已自动暂停键控。");
-                if !space_storage::daily_mode() {
-                    self.frame.open();
-                }
             } else if input.finished() {
                 if let Err(reason) = self.restart_input() {
                     self.warning(reason);

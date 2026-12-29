@@ -115,7 +115,10 @@ async fn run() -> Result<()> {
     let base = exe.parent().unwrap();
     let mut args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["--initialize-desktop"] {
-        return first_run::initialize(&exe);
+        return first_run::initialize(&exe, first_run::Mode::New);
+    }
+    if args == ["--upgrade-desktop"] {
+        return first_run::initialize(&exe, first_run::Mode::Upgrade);
     }
     let profile = if args.len() >= 2 && args[0] == "--profile" {
         ensure!(!space_storage::daily_mode(), "隔离启动参数冲突");
@@ -124,10 +127,7 @@ async fn run() -> Result<()> {
         root
     } else {
         ensure!(
-            matches!(
-                args.first().map(String::as_str),
-                Some("--daily" | "--trial")
-            ),
+            args.first().is_some_and(|arg| arg == "--daily"),
             "需指定工作区"
         );
         args.remove(0);

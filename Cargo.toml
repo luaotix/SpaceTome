@@ -20,6 +20,7 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 base64 = "0.22"
 png = "0.18"
+image-webp = "0.2.5"
 clipboard-win = { version = "5.5.1", features = ["monitor"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
 flate2 = "1"

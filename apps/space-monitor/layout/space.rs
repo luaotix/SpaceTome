@@ -271,9 +271,9 @@ impl Space {
                         return;
                     }
                     self.warning = match fault {
-                        Fault::Incompatible => Some(
-                            "资源管理器仍在使用旧版布局组件。机况暂用现有空间，下次登录后会重试。",
-                        ),
+                        Fault::Incompatible => {
+                            Some("任务栏布局组件等待重载。机况暂用现有空间，下次登录时重试。")
+                        }
                         Fault::Component => {
                             Some("机况布局组件缺失或校验失败。已使用现有空间，请检查更新包。")
                         }

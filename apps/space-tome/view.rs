@@ -1,5 +1,4 @@
-//! The F1 reading order is independent of action ID and mode. The preview
-//! reuses the same catalog but each button plays a complete physical gesture.
+//! F1 guide and shared drawing primitives for the native windows.
 pub(crate) mod appearance;
 pub(crate) mod notice;
 pub(crate) mod panel;
@@ -10,18 +9,11 @@ use space_core::engine::{Binding, Modes};
 use std::{cell::RefCell, collections::HashMap, mem::zeroed};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 pub const WIDTH: i32 = 940;
-pub const HEIGHT: i32 = 700;
 pub const CARD_HEIGHT: i32 = 810;
-pub const LEFT: u16 = 101;
-pub const RIGHT: u16 = 102;
 pub const PAUSE: u16 = 103;
 pub const RELOAD: u16 = 104;
-pub const RESET: u16 = 105;
 pub const MENU: u16 = 106;
-pub const HIDE: u16 = 107;
 pub const EXIT: u16 = space_protocol::window::HostCommand::Exit as u16;
-pub const UPPER: u16 = 109;
-pub const LOWER: u16 = 110;
 pub const SAVE_STATS: u16 = 114;
 pub const MONITOR: u16 = 115;
 pub const SYS_SETTINGS: u16 = 116;
@@ -32,10 +24,6 @@ pub const SYS_ALERTS: u16 = 120;
 pub const APP_NETWORK: u16 = 53;
 pub const APP_HISTORY: u16 = 122;
 pub const TOGGLE_NETWORK: u16 = 123;
-pub const TAP: u16 = 112;
-pub const COMPOSING: u16 = 113;
-pub const SAMPLE:&str="在这里试试空格快捷键。选中这段文字，再点击 G。\r\n夏天的第一场雨落在窗台上，院子里安静了下来。\r\nThe quick brown fox jumps over the lazy dog.";
-pub const EDIT: Box2 = Box2(47, 172, 846, 99);
 pub fn rgb(n: u32) -> u32 {
     ((n & 255) << 16) | (n & 0xff00) | ((n >> 16) & 255)
 }
@@ -61,13 +49,7 @@ pub struct Model {
     pub guide: usize,
     pub guide_visits: space_platform::navigation::History<(usize, [i32; 2])>,
     pub modes: Modes,
-    pub right: bool,
     pub disabled: bool,
-    pub desktop: bool,
-    pub status: String,
-    pub hover: u16,
-    pub chosen: u16,
-    pub composing: bool,
 }
 thread_local! {pub static MODEL:RefCell<Model>=RefCell::new(Model::default());}
 pub fn scale(hwnd: HWND) -> f64 {
@@ -202,281 +184,6 @@ pub fn font(scale: f64, px: i32, bold: bool) -> Object {
         (scale * px as f64).round() as i32,
         if bold { 700 } else { 400 },
     )
-}
-
-const ROWS: [(&str, &[u8]); 6] = [
-    ("移动及翻页", &[4, 5, 6, 7, 8, 9, 1, 2, 48, 49]),
-    ("段落与文档", &[10, 11, 12, 13, 14, 15]),
-    ("选择文字", &[16, 17, 18, 19, 20, 21]),
-    ("编辑与插入", &[22, 23, 24, 25, 32, 33, 34]),
-    ("标点与符号", &[26, 27, 28, 29, 30, 44, 45]),
-    ("包裹选区", &[46, 35, 36, 31, 37, 38, 39]),
-];
-fn cells(split: bool, mut emit: impl FnMut(u16, Box2, &str)) {
-    for (id, box2, label) in [
-        (crate::frame::JILU_ACTION, Box2(412, 23, 103, 36), "迹录"),
-        (3, Box2(525, 23, 103, 36), "操作表"),
-        (
-            crate::frame::SPACE_NOTES_ACTION,
-            Box2(638, 23, 103, 36),
-            "便笺",
-        ),
-        (
-            crate::frame::SPACE_LAYOUT_ACTION,
-            Box2(751, 23, 103, 36),
-            "布局",
-        ),
-        (MENU, Box2(864, 23, 42, 36), "···"),
-        (LEFT, Box2(34, 100, 115, 37), "左空格"),
-        (RIGHT, Box2(154, 100, 135, 37), "右空格  F13"),
-        (47, Box2(310, 100, 182, 37), ""),
-        (43, Box2(502, 100, 202, 37), ""),
-        (PAUSE, Box2(720, 100, 97, 37), ""),
-        (RELOAD, Box2(825, 100, 81, 37), "重载"),
-        (RESET, Box2(792, 293, 114, 32), "恢复示例"),
-        (UPPER, Box2(34, 645, 145, 33), "F14  上方退格"),
-        (LOWER, Box2(188, 645, 145, 33), "F15  左侧退格"),
-        (TAP, Box2(350, 645, 123, 33), "单按空格"),
-        (COMPOSING, Box2(482, 645, 171, 33), ""),
-    ] {
-        if !split {
-            match id {
-                LEFT | RIGHT | UPPER | LOWER | COMPOSING | 43 => continue,
-                TAP => {
-                    emit(TAP, Box2(34, 100, 260, 37), label);
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        if matches!(id, 3 | 40 | 41 | 42) {
-            emit(
-                id,
-                box2,
-                &format!(
-                    "{}  {label}",
-                    &crate::shortcuts::binding_label(id as u8)
-                        .replace(" + ", "+")
-                        .replace("空格+", "")
-                ),
-            );
-        } else {
-            emit(id, box2, label);
-        }
-    }
-    for (row, (_, keys)) in ROWS.iter().enumerate() {
-        let n = keys.len() as i32;
-        for (i, &id) in keys.iter().enumerate() {
-            let x = 145 + 768 * (i as i32) / n;
-            let right = 145 + 768 * (i as i32 + 1) / n;
-            emit(
-                id as u16,
-                Box2(x, 343 + row as i32 * 49, right - x - 7, 41),
-                "",
-            );
-        }
-    }
-}
-pub fn hit(x: i32, y: i32) -> u16 {
-    let mut found = 0;
-    cells(MODEL.with(|m| m.borrow().modes.split), |id, area, _| {
-        if area.hit(x, y) {
-            found = id;
-        }
-    });
-    found
-}
-
-fn preview(c: &mut Canvas, m: &Model) {
-    let skin = crate::view::appearance::colors(space_theme::Module::Tools);
-    c.block(Box2(0, 0, WIDTH, HEIGHT), skin.paper, 0);
-    if skin.continuous() {
-        c.glaze(Box2(0, 0, WIDTH, HEIGHT), skin, 0);
-    } else {
-        c.block(Box2(0, 0, WIDTH, 81), skin.even, 0);
-    }
-    c.text(
-        Box2(34, 16, 229, 45),
-        "SpaceTome",
-        29,
-        skin.ink,
-        true,
-        false,
-    );
-    c.block(
-        Box2(208, 24, 150, 32),
-        if m.disabled {
-            skin.danger_fill()
-        } else {
-            skin.selected
-        },
-        6,
-    );
-    c.text(
-        Box2(208, 24, 150, 32),
-        if m.disabled {
-            "快捷键已禁用"
-        } else if m.desktop {
-            "桌面模式"
-        } else {
-            "隔离试用"
-        },
-        15,
-        if m.disabled {
-            skin.danger(0x824231)
-        } else {
-            skin.active()
-        },
-        true,
-        true,
-    );
-    c.block(Box2(34, 155, 872, 132), skin.card, 8);
-    c.text(
-        Box2(37, 292, 740, 34),
-        &m.status,
-        15,
-        skin.strong,
-        false,
-        false,
-    );
-    if !m.modes.split {
-        c.text(
-            Box2(34, 644, 640, 35),
-            "按住空格，再按上方标出的按键。也可以点击按钮练习。",
-            15,
-            skin.soft,
-            false,
-            false,
-        );
-    }
-    c.text(
-        Box2(676, 644, 231, 35),
-        "练习框内的内容不会保存。",
-        15,
-        skin.soft,
-        false,
-        false,
-    );
-    for (i, (name, _)) in ROWS.iter().enumerate() {
-        c.text(
-            Box2(34, 343 + i as i32 * 49, 108, 41),
-            name,
-            16,
-            skin.soft,
-            true,
-            false,
-        );
-    }
-    cells(m.modes.split, |id, area, label| {
-        let on = match id {
-            LEFT => !m.right,
-            RIGHT => m.right,
-            47 => m.modes.word,
-            43 => m.modes.third,
-            PAUSE => m.disabled,
-            COMPOSING => m.composing,
-            _ => id == m.chosen,
-        };
-        let hover = m.hover == id;
-        let bg = if on {
-            if id == LEFT || id == RIGHT {
-                skin.strong
-            } else {
-                skin.hover
-            }
-        } else if hover {
-            skin.selected
-        } else if area.1 >= 340 {
-            skin.card
-        } else {
-            skin.even
-        };
-        c.block(area, bg, 6);
-        let mode;
-        let txt = match id {
-            43 | 47 => {
-                let (name, enabled) = if id == 47 {
-                    ("默认按词", m.modes.word)
-                } else {
-                    ("第三候选", m.modes.third)
-                };
-                mode = format!(
-                    "{}   {name}  ·  {}",
-                    &crate::shortcuts::binding_label(id as u8)
-                        .replace(" + ", "+")
-                        .replace("空格+", ""),
-                    if enabled { "开" } else { "关" }
-                );
-                &mode
-            }
-            PAUSE => {
-                if m.disabled {
-                    "恢复"
-                } else {
-                    "禁用"
-                }
-            }
-            COMPOSING => {
-                if m.composing {
-                    "模拟候选窗  ·  可见"
-                } else {
-                    "模拟候选窗  ·  隐藏"
-                }
-            }
-            _ => label,
-        };
-        if !txt.is_empty() {
-            c.text(
-                area,
-                txt,
-                15,
-                if on && matches!(id, LEFT | RIGHT) {
-                    skin.on_accent()
-                } else {
-                    skin.ink
-                },
-                true,
-                true,
-            );
-            return;
-        }
-        if let Some(b) = Binding::by_id(id as u8) {
-            let b2 = b.mapped(m.modes);
-            let label = match b2.id {
-                10 => "上段",
-                12 => "下段",
-                24 => "粘贴",
-                26 => "冒号",
-                27 => "问号",
-                28 => "感叹号",
-                29 => "省略号",
-                30 => "小数点",
-                32 => "日期时间",
-                34 => "：“ ”",
-                44 => "斜杠",
-                45 => "反斜杠",
-                48 => "便笺上翻",
-                49 => "便笺下翻",
-                _ => b2.label.strip_prefix("包裹").unwrap_or(b2.label),
-            };
-            c.text(
-                Box2(area.0, area.1, area.2, 21),
-                b.keys,
-                16,
-                skin.strong,
-                true,
-                true,
-            );
-            c.text(
-                Box2(area.0, area.1 + 20, area.2, 19),
-                label,
-                13,
-                skin.soft,
-                false,
-                true,
-            );
-        }
-    });
 }
 
 type Row = (&'static [u8], &'static str);
@@ -644,27 +351,17 @@ fn card_matches_physical_catalogue() {
     }
 }
 pub(crate) mod guide;
-pub unsafe fn paint(hwnd: HWND, card: bool, external: HDC) {
-    let s = if card {
-        scale(hwnd).max(0.8)
-    } else {
-        scale(hwnd)
-    };
-    let module = if card {
-        space_theme::Module::Guide
-    } else {
-        space_theme::Module::Tools
-    };
-    buffered(hwnd, card, external, s, module, |canvas| {
-        MODEL.with(|m| {
-            let state = m.borrow();
-            if card {
-                guide::draw(canvas, &state);
-            } else {
-                preview(canvas, &state);
-            }
-        })
-    });
+pub unsafe fn paint_guide(hwnd: HWND, external: HDC) {
+    buffered(
+        hwnd,
+        true,
+        external,
+        scale(hwnd).max(0.8),
+        space_theme::Module::Guide,
+        |canvas| {
+            MODEL.with(|m| guide::draw(canvas, &m.borrow()));
+        },
+    );
 }
 
 unsafe fn buffered(

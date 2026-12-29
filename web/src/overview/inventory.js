@@ -7,7 +7,7 @@ const labels={
   receipts:['键鼠提交回执','条明细','防止重试重复计数。保留今天、昨天和待确认的明细，早期编号合并为区间。'],
   apps:['分应用键鼠','条日记录','按日期和软件保存键鼠统计，预览按键与左键点击。'],
   days:['每日输入汇总','条来源记录','键鼠与清风按日分别存储，预览按日期对齐。'],
-  legacy:['旧版统计','条来源记录','原有统计与历史校正依据，预览日期与来源。'],
+  legacy:['历史统计','条来源记录','原有统计与历史校正依据，预览日期与来源。'],
   devices:['设备与迁移','条来源记录','保留历史来源与合并依据，预览各类型的日记录数。'],
   sound:['声音活动','段发声','已保存的程序名和发声时段。占用包括观测区间与设置，不保存音频。'],
   writing:['写作记录','天','包含日记录、周报、历史汇总及导入资料，预览每日字数与时长。'],
@@ -204,7 +204,7 @@ export async function showInventory(root,signal){
   if(grouped){
     const storage=el('p','inv-muted','迹录包含 SpaceData.db '+byteSize(data.disk)+'、SpaceData.Words.db '+byteSize(data.words)+' 和运行日志 '+byteSize(data.logs)+'。');
     const labels={wenxia:'文匣',history:'剪藏历史（含固定位置）',settings:'设置',notes:'便笺'};
-    if(info.versions?.slots>0)labels.slots='旧版独立位置';
+    if(info.versions?.slots>0)labels.slots='独立位置备份';
     const versions=info.versions && Object.entries(labels).map(([key,label])=>label+' '+number(info.versions[key]??0)+' 版').join(' · ');
     const backups=el('p','inv-muted','备份目录共 '+byteSize(data.backups)+'，其中个人版本库 '+byteSize(info.versionBytes)+'。');
     const status=el('p','inv-muted',versions||'个人版本库暂时无法读取。');

@@ -22,7 +22,7 @@ fn reject_links(root: &Path) -> io::Result<()> {
             let entry = entry?;
             let info = fs::symlink_metadata(entry.path())?;
             if info.file_attributes() & 0x400 != 0 {
-                return Err(io::Error::other("试用资料内存在链接"));
+                return Err(io::Error::other("隔离资料内存在链接"));
             }
             if info.is_dir() {
                 pending.push(entry.path());
@@ -50,7 +50,7 @@ pub fn prepare(base: &Path) -> io::Result<PathBuf> {
             .iter()
             .any(|name| name.eq_ignore_ascii_case(n))
             {
-                return Err(io::Error::other("请在独立目录试用，不可在日用目录下启动"));
+                return Err(io::Error::other("请在独立目录调试，不可在日用目录下启动"));
             }
         }
     }
@@ -65,7 +65,7 @@ pub fn prepare(base: &Path) -> io::Result<PathBuf> {
     const STAMP: &str = "SpaceTome / isolated Rust workspace v1\n";
     if !marker.exists() {
         if fs::read_dir(&root)?.next().is_some() {
-            return Err(io::Error::other("试用目录有其他资料，已拒绝接管"));
+            return Err(io::Error::other("隔离目录有其他资料，已拒绝接管"));
         }
         use std::io::Write;
         let mut file = fs::OpenOptions::new()
@@ -76,7 +76,7 @@ pub fn prepare(base: &Path) -> io::Result<PathBuf> {
         file.sync_all()?;
     }
     if fs::read_to_string(&marker)? != STAMP {
-        return Err(io::Error::other("试用资料身份不匹配"));
+        return Err(io::Error::other("隔离资料身份不匹配"));
     }
     Ok(root)
 }
@@ -109,8 +109,8 @@ pub fn isolated_station() -> bool {
     })
 }
 
-/// Resolving a daily path never creates a profile. Only explicit first-use
-/// packaging allows the host to ask SpaceData to provision one beforehand.
+/// Resolving a daily path never creates a profile. Only the host can request
+/// initialization during a manual launch from a freshly extracted package.
 /// Checking specific subfolders avoids walking a growing backup tree on every F2.
 pub fn workspace(base: &Path) -> io::Result<PathBuf> {
     if !daily_mode() {
@@ -134,18 +134,25 @@ pub fn workspace(base: &Path) -> io::Result<PathBuf> {
 pub fn installed_profile(install: &Path) -> io::Result<PathBuf> {
     if install.join(install::FIRST_RUN).try_exists()? {
         return Err(io::Error::other(
-            "首次使用请双击根目录的 SpaceTome.exe。升级请使用「仅更新程序」包，保留原有 Profile。",
+            "检测到未完成的初始化。请保留原目录，重新解压到新目录。",
+        ));
+    }
+    if install.join(install::SETUP).try_exists()?
+        && install.join(install::INSTALLED).try_exists()?
+    {
+        return Err(io::Error::other(
+            "请勿覆盖解压。请先备份原目录，再把桌面版解压到新目录。",
         ));
     }
     if install.join(OLD_PROFILE).try_exists()? || install.join("app").try_exists()? {
         return Err(io::Error::other(
-            "此处已有旧版资料。请将新版解压到新目录，按照升级说明保留原资料。",
+            "此处已有其他资料。请将桌面版解压到新目录，按说明保留原资料。",
         ));
     }
     let root = install.join(PROFILE_DIR);
     if !root.try_exists()? {
         return Err(io::Error::other(
-            "缺少 Profile。升级请先完整复制原来的 Profile。新用户请将「首次使用」包解压到新目录。",
+            "缺少 Profile。升级请完整复制原来的 Profile。首次使用请将桌面版完整解压到新目录，双击 SpaceTome.exe。",
         ));
     }
     for dir in root.ancestors() {
@@ -160,7 +167,7 @@ pub fn installed_profile(install: &Path) -> io::Result<PathBuf> {
     }
     if root.join("run").try_exists()? {
         return Err(io::Error::other(
-            "检测到旧版运行目录。请先退出旧版，再按升级说明将 Profile 下的 run 更名为 Runtime。",
+            "检测到无法识别的运行目录。请检查 Profile，勿混合不同的资料目录。",
         ));
     }
     for sub in ["Config", "Settings", "Data", "Runtime", "Backups"] {

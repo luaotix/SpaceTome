@@ -3,7 +3,6 @@ mod desktop;
 mod instance;
 mod launch;
 mod placement;
-mod practice;
 #[cfg(test)]
 #[path = "../../tests/SpaceInput/session.rs"]
 pub(crate) mod session;
@@ -19,7 +18,7 @@ use crate::{
     view::{self, MODEL},
 };
 use settings::HotkeySettings;
-use space_core::engine::{Engine, Modes, Tool};
+use space_core::engine::{Modes, Tool};
 use std::{
     mem::zeroed,
     process::ExitCode,
@@ -77,9 +76,7 @@ struct Host {
     service: Option<Service>,
     frame: Frame,
     settings: HotkeySettings,
-    desktop: bool,
     shortcuts: ShortcutAvailability,
-    practice: Engine,
     input: Option<InputThread>,
     pending_save_error: Option<&'static str>,
     // Keystrokes, clicks and session changes invalidate delayed input.
@@ -90,27 +87,23 @@ struct Host {
 impl Host {
     fn warning(&self, reason: impl Into<String>) {
         let reason = reason.into();
-        self.status(&reason);
-        if unsafe { GetForegroundWindow() } != self.frame.main {
-            self.frame.alert(&reason, true);
-        }
+        self.sync_status();
+        self.frame.alert(&reason, true);
     }
-    fn status(&self, label: impl Into<String>) {
-        if self.desktop {
-            unsafe {
-                for (key, paused) in [
-                    (space_protocol::window::PAUSED_MARK, self.shortcuts.disabled),
-                    (
-                        space_protocol::window::RECORDER_PAUSED_MARK,
-                        crate::space_input::paused(),
-                    ),
-                ] {
-                    let mark = native::wide(key);
-                    if paused {
-                        SetPropW(self.frame.main, mark.as_ptr(), 1);
-                    } else {
-                        RemovePropW(self.frame.main, mark.as_ptr());
-                    }
+    fn sync_status(&self) {
+        unsafe {
+            for (key, paused) in [
+                (space_protocol::window::PAUSED_MARK, self.shortcuts.disabled),
+                (
+                    space_protocol::window::RECORDER_PAUSED_MARK,
+                    crate::space_input::paused(),
+                ),
+            ] {
+                let mark = native::wide(key);
+                if paused {
+                    SetPropW(self.frame.main, mark.as_ptr(), 1);
+                } else {
+                    RemovePropW(self.frame.main, mark.as_ptr());
                 }
             }
         }
@@ -118,9 +111,7 @@ impl Host {
             let mut m = model.borrow_mut();
             let was_split = m.modes.split;
             m.modes = self.settings.modes();
-            m.desktop = self.desktop;
             m.disabled = self.shortcuts.disabled;
-            m.status = label.into();
             was_split != m.modes.split
         });
         if keyboard_changed {
@@ -130,7 +121,6 @@ impl Host {
     }
     fn stop_input(&mut self) {
         self.input_epoch.fetch_add(1, Ordering::SeqCst);
-        self.practice = Engine::new(self.settings.modes());
         if let Some(mut input) = self.input.take() {
             if let Some(service) = &self.service {
                 let _ = service.request(Request::Recorder(None));
@@ -146,7 +136,7 @@ impl Host {
     fn report_save_error(&mut self) {
         if self.shortcuts.suspended_by == 0 {
             if let Some(message) = self.pending_save_error.take() {
-                self.status(message);
+                self.sync_status();
                 self.frame.alert(message, true);
             }
         }
@@ -167,9 +157,6 @@ impl Host {
 
     fn restart_input(&mut self) -> Result<(), String> {
         self.stop_input();
-        if !self.desktop {
-            return Ok(());
-        }
         let recording = space_storage::daily_mode() && !crate::space_input::paused();
         let conflict = self.shortcuts.active() && native::other_engine();
         if conflict {
@@ -210,16 +197,12 @@ impl Host {
     ) -> Result<(), String> {
         match tool {
             Tool::Help => self.frame.toggle_help(),
-            Tool::Snippets if self.desktop && space_storage::daily_mode() => {
-                crate::clip::toggle_collection(unsafe { GetForegroundWindow() })
-            }
-            Tool::Snippets => self.status("请在日用模式下打开剪藏中的文匣。"),
-            Tool::PickColor if self.desktop => {
+            Tool::Snippets => crate::clip::toggle_collection(unsafe { GetForegroundWindow() }),
+            Tool::PickColor => {
                 if let Err(error) = view::picker::show() {
                     self.warning(error);
                 }
             }
-            Tool::PickColor => self.status("请在日用模式下使用屏幕取色。"),
             Tool::Mixer => unsafe {
                 view::panel::space_sound::show();
             },
@@ -237,7 +220,7 @@ impl Host {
                     page: service::Page::Home,
                 })?,
             Tool::SpaceNotes | Tool::SpaceLayout | Tool::PageUp | Tool::PageDown => {
-                native::open(tool, self.desktop)?
+                native::open(tool)?
             }
             Tool::ToggleThirdCandidate if !self.settings.modes().split => return Ok(()),
             Tool::ToggleWordMode | Tool::ToggleThirdCandidate => {
@@ -247,8 +230,7 @@ impl Host {
                     self.restart_input()?;
                     return Err(format!("未能保存，已恢复切换前的设置。{e}"));
                 }
-                self.practice.modes = modes;
-                if self.desktop && matches!(source, CommandSource::Window) {
+                if matches!(source, CommandSource::Window) {
                     self.restart_input()?;
                 }
                 let (key, label, on) = if tool == Tool::ToggleWordMode {
@@ -274,9 +256,7 @@ impl Host {
                 } else {
                     self.frame.notices.toggle(key, label, on);
                 }
-                if self.desktop {
-                    self.status(format!("{label}已{}", if on { "开启" } else { "关闭" }));
-                }
+                self.sync_status();
             }
         }
         Ok(())
@@ -303,8 +283,7 @@ impl Host {
         }
         self.input_epoch.fetch_add(1, Ordering::Relaxed);
         match id {
-            frame::SHOW => self.frame.open(),
-            crate::commands::CLIP if self.desktop => crate::clip::open(target),
+            crate::commands::CLIP => crate::clip::open(target),
             frame::TOOLS_HELP => self.frame.show_guide(view::guide::TOOLS_INDEX),
             crate::commands::COLOR_STUDIO if space_storage::daily_mode() => {
                 if let Err(error) = view::picker::studio(None) {
@@ -329,11 +308,7 @@ impl Host {
             view::KEY_PAUSE if space_storage::daily_mode() => {
                 crate::space_input::toggle();
                 self.restart_input()?;
-                self.status(if crate::space_input::paused() {
-                    "键迹记录已暂停。"
-                } else {
-                    "键迹记录已恢复。"
-                });
+                self.sync_status();
             }
             view::TOGGLE_NETWORK if space_storage::daily_mode() => unsafe {
                 view::panel::network::toggle(self.service.as_ref())?;
@@ -367,48 +342,20 @@ impl Host {
                         .request(Request::Save)?;
                 }
             }
-            view::HIDE => unsafe {
-                ShowWindow(self.frame.main, SW_HIDE);
-            },
-            view::LEFT | view::RIGHT if self.settings.modes().split => {
-                MODEL.with(|m| m.borrow_mut().right = id == view::RIGHT);
-                self.status(if id == view::RIGHT {
-                    "右空格（F13）已选中。"
-                } else {
-                    "左空格已选中。"
-                });
-            }
-            view::COMPOSING if self.settings.modes().split => {
-                MODEL.with(|m| {
-                    let mut state = m.borrow_mut();
-                    state.composing = !state.composing;
-                });
-                self.status("选择右空格并开启第三候选，再点「单按空格」模拟候选选择。");
-            }
-            view::RESET => {
-                MODEL.with(|m| m.borrow_mut().chosen = 0);
-                self.frame.reset();
-                self.status("示例已恢复。点击 G 为选区加上双引号。");
-            }
             view::PAUSE => {
                 self.shortcuts.disabled = !self.shortcuts.disabled;
                 self.restart_input()?;
-                self.status(if self.shortcuts.disabled {
-                    "键控已暂停，普通组合键仍可使用。"
-                } else {
-                    "键控已恢复。"
-                });
+                self.sync_status();
             }
             view::RELOAD => {
                 self.settings.reload_all()?;
-                self.practice.reset();
                 self.restart_input()?;
                 if self.pending_save_error.is_none() {
-                    self.status("快捷键和设置已重载。");
+                    self.sync_status();
                     self.frame.alert("快捷键和设置已重载。", false);
                 }
             }
-            _ if space_storage::daily_mode() => {
+            _ => {
                 if let Some(tool) = crate::commands::tool(id) {
                     let mut modes = self.settings.modes();
                     match tool {
@@ -420,7 +367,6 @@ impl Host {
                     self.handle_tool(tool, modes, CommandSource::Window)?;
                 }
             }
-            _ => self.play_button(id),
         }
         Ok(MessageResult::Handled)
     }
@@ -439,7 +385,7 @@ impl Host {
             }
         }
         while let Some((text, warning)) = self.service.as_ref().and_then(Service::notice) {
-            self.status(text);
+            self.sync_status();
             self.frame.alert(text, warning);
         }
         self.handle_input_events();
@@ -452,7 +398,7 @@ impl Host {
         match message.message {
             frame::CMD => match self.handle_command(message.wParam as u16) {
                 Ok(result) => return result,
-                Err(error) => self.status(error),
+                Err(error) => self.warning(error),
             },
             service::HOST_NOTICE | service::PANEL_READY | service::STATUS | hooks::UPDATE => {
                 self.drain_background()
@@ -479,10 +425,7 @@ impl Host {
                     self.warning(error);
                 }
             }
-            frame::CANCEL => {
-                self.practice.reset();
-            }
-            WM_TIMER if self.desktop && message.wParam == DESKTOP_CHECK_TIMER => {
+            WM_TIMER if message.wParam == DESKTOP_CHECK_TIMER => {
                 // The regular desktop timer also covers missed posts and a dead sender.
                 self.drain_background();
                 self.check_desktop()
@@ -494,35 +437,28 @@ impl Host {
     }
 
     fn listen(&mut self, first_run: bool) -> Result<ExitCode, String> {
-        if self.desktop {
-            unsafe {
-                if SetPropW(
-                    self.frame.main,
-                    native::wide(frame::DESKTOP_MARK).as_ptr(),
-                    1,
-                ) == 0
-                    || WTSRegisterSessionNotification(self.frame.main, NOTIFY_FOR_THIS_SESSION) == 0
-                {
-                    return Err("无法注册桌面会话切换通知，已取消启用。".into());
-                }
+        unsafe {
+            if SetPropW(
+                self.frame.main,
+                native::wide(frame::DESKTOP_MARK).as_ptr(),
+                1,
+            ) == 0
+                || WTSRegisterSessionNotification(self.frame.main, NOTIFY_FOR_THIS_SESSION) == 0
+            {
+                return Err("无法注册桌面会话切换通知，已取消启用。".into());
             }
         }
-        self.status("已选中「这段文字」。点击下方 G，试试用双引号包裹选区。");
-        let _clip = (self.desktop && space_storage::daily_mode())
-            .then(|| crate::clip::init(self.frame.main));
-        let _panel = if space_storage::daily_mode() {
-            match unsafe { view::panel::create(self.service.as_ref()) } {
-                Ok(panel) => Some(panel),
-                Err(reason) => {
-                    self.warning(reason);
-                    None
-                }
+        self.sync_status();
+        let _clip = crate::clip::init(self.frame.main);
+        let _panel = match unsafe { view::panel::create(self.service.as_ref()) } {
+            Ok(panel) => Some(panel),
+            Err(reason) => {
+                self.warning(reason);
+                None
             }
-        } else {
-            None
         };
         // A panel installs its global bindings and publishes the function map.
-        // Other modes and startup failures still need it before the first edge.
+        // A failed panel startup still needs the bindings before the first edge.
         if _panel.is_none() {
             if let Err(e) = self.settings.publish_without_window() {
                 self.warning(e);
@@ -537,23 +473,17 @@ impl Host {
             }
             self.warning(e);
         }
-        if !space_storage::daily_mode() {
-            self.frame.open();
-        } else if first_run && _panel.is_some() {
+        if first_run && _panel.is_some() {
             view::panel::launcher::open();
         }
         let mut launcher = launch::Launcher::default();
         let mut placement = placement::Watch::default();
-        let profile = self.desktop.then(space_storage::profile);
-        if let Some(root) = &profile {
-            if let Err(e) = placement.reload(self.frame.main, root) {
-                self.warning(e);
-            }
+        let root = space_storage::profile();
+        if let Err(e) = placement.reload(self.frame.main, &root) {
+            self.warning(e);
         }
-        if let Some(root) = &profile {
-            if launcher.login(root).is_err() {
-                self.warning("登录布局未能启动，请在窗序中手动启动。");
-            }
+        if launcher.login(&root).is_err() {
+            self.warning("登录布局未能启动，请在窗序中手动启动。");
         }
         let mut message: MSG = unsafe { zeroed() };
         while unsafe { GetMessageW(&mut message, 0, 0, 0) } > 0 {
@@ -571,21 +501,17 @@ impl Host {
             }
             if message.hwnd == self.frame.main {
                 if message.message == space_protocol::window::START_LAYOUT {
-                    if let Some(root) = &profile {
-                        if launcher
-                            .manual(root, message.lParam, message.wParam)
-                            .is_err()
-                        {
-                            self.warning("无法启动这套布局，请重新打开窗序。");
-                        }
+                    if launcher
+                        .manual(&root, message.lParam, message.wParam)
+                        .is_err()
+                    {
+                        self.warning("无法启动这套布局，请重新打开窗序。");
                     }
                     continue;
                 }
                 if message.message == space_protocol::window::RELOAD_LAYOUT {
-                    if let Some(root) = &profile {
-                        if let Err(e) = placement.reload(self.frame.main, root) {
-                            self.warning(e);
-                        }
+                    if let Err(e) = placement.reload(self.frame.main, &root) {
+                        self.warning(e);
                     }
                     continue;
                 }
@@ -616,7 +542,6 @@ impl Host {
             match self.dispatch(&message) {
                 MessageResult::Exit => break,
                 MessageResult::Handled => continue,
-                MessageResult::Forward if self.handle_practice_key(&message) => continue,
                 MessageResult::Forward => unsafe {
                     TranslateMessage(&message);
                     DispatchMessageW(&message);
@@ -629,11 +554,9 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         view::picker::shutdown();
-        if self.desktop {
-            unsafe {
-                WTSUnRegisterSessionNotification(self.frame.main);
-                RemovePropW(self.frame.main, native::wide(frame::DESKTOP_MARK).as_ptr());
-            }
+        unsafe {
+            WTSUnRegisterSessionNotification(self.frame.main);
+            RemovePropW(self.frame.main, native::wide(frame::DESKTOP_MARK).as_ptr());
         }
         self.stop_input();
         if let Some(handle) = self.selection_job.take() {
@@ -646,8 +569,9 @@ pub fn run() -> Result<ExitCode, String> {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let desktop = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => space_storage::daily_mode(),
+    match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] if space_storage::installed() => {}
+        [] => return Err("请完整解压桌面版，保留 SpaceTome.exe 旁的 Modules 目录。".into()),
         [arg] if arg == "--readout-status" => {
             return Ok(if startup::readout_status().is_ok() {
                 ExitCode::SUCCESS
@@ -679,38 +603,29 @@ pub fn run() -> Result<ExitCode, String> {
             if flags.iter().any(|arg| arg == "--recording-paused") {
                 crate::space_input::toggle();
             }
-            true
         }
-        [arg] if arg == "--daily" || (arg == "--desktop" && !space_storage::installed()) => true,
+        [arg] if arg == "--daily" && space_storage::installed() => {}
         _ => return Err("不支持此启动参数。请直接双击 SpaceTome.exe。".into()),
     };
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if instance::activate_existing(&exe, desktop)? {
+    if instance::activate_existing(&exe)? {
         return Ok(ExitCode::SUCCESS);
     }
-    let _locks = desktop.then(instance::acquire_desktop).transpose()?;
+    let _lock = instance::acquire_desktop()?;
     let base = exe.parent().unwrap();
     let manual = std::env::args_os().len() == 1;
-    let first_run = manual && space_storage::daily_mode() && startup::first_run(base)?;
+    let first_run = startup::prepare(base, manual)?;
     let root = space_storage::workspace(base).map_err(|e| e.to_string())?;
-    if space_storage::daily_mode() {
-        startup::check(base)?;
-    }
+    startup::check(base)?;
     let mut settings = HotkeySettings::open(&root)?;
     if let Err(error) = settings.reload() {
         native::notify(0, &format!("暂用默认设置。{error}"));
     }
-    if space_storage::daily_mode() {
-        view::panel::configure(&root);
-    }
+    view::panel::configure(&root);
     let frame = Frame::new()?;
-    let host_notices = if space_storage::daily_mode() {
-        service::HostNotices::listen(root.clone(), frame.main)
-            .map_err(|_| frame.alert("机况提醒暂不可用。", true))
-            .ok()
-    } else {
-        None
-    };
+    let host_notices = service::HostNotices::listen(root.clone(), frame.main)
+        .map_err(|_| frame.alert("机况提醒暂不可用。", true))
+        .ok();
     let service = Service::new(root, frame.main).ok();
     if service.is_none() {
         frame.alert("统计管理暂不可用，快捷键仍可用。", true);
@@ -719,9 +634,7 @@ pub fn run() -> Result<ExitCode, String> {
         host_notices,
         service,
         frame,
-        practice: Engine::new(settings.modes()),
         settings,
-        desktop,
         shortcuts: ShortcutAvailability {
             disabled: std::env::args().any(|arg| arg == "--control-paused"),
             ..Default::default()

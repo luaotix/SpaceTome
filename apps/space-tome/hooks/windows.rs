@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 pub(super) struct Watch {
     pub(super) notes: Arc<AtomicIsize>,
     checked_notes: Instant,
-    checked_legacy: Instant,
+    checked_conflict: Instant,
 }
 
 impl Watch {
@@ -14,7 +14,7 @@ impl Watch {
         Self {
             notes: Arc::new(AtomicIsize::new(native::notes_window())),
             checked_notes: Instant::now(),
-            checked_legacy: Instant::now(),
+            checked_conflict: Instant::now(),
         }
     }
 
@@ -31,12 +31,12 @@ impl Watch {
         {
             self.refresh_notes();
         }
-        // The legacy script can start hidden and has no notification protocol.
+        // A conflicting hotkey script can start hidden and has no notification protocol.
         // Its startup check is immediate, then one class lookup every ~3 beats.
-        if self.checked_legacy.elapsed() < Duration::from_secs(2) {
+        if self.checked_conflict.elapsed() < Duration::from_secs(2) {
             return false;
         }
-        self.checked_legacy = Instant::now();
+        self.checked_conflict = Instant::now();
         native::other_engine()
     }
 }

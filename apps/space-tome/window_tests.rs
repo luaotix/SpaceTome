@@ -138,9 +138,8 @@ fn visual_check_in_separate_desktop() {
         assert_ne!(SetThreadDesktop(desktop), 0);
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let frame = Frame::new().unwrap();
-        MODEL.with(|m| {
-            m.borrow_mut().status = "已选中「这段文字」。点击下方 G，试试用双引号包裹选区。".into()
-        });
+        assert_eq!(IsWindowVisible(frame.main), 0);
+        assert_eq!(GetWindow(frame.main, GW_CHILD), 0);
         let _panel = view::panel::create(None).unwrap();
         use view::panel::launcher;
         launcher::prepare_fixture();
@@ -405,7 +404,6 @@ fn visual_check_in_separate_desktop() {
         assert_ne!(IsWindowVisible(h), 0);
         launcher::fixture_escape();
         assert_eq!(IsWindowVisible(h), 0);
-        frame.open();
         for paused in [true, false] {
             MODEL.with(|m| m.borrow_mut().disabled = paused);
             let owner = frame.create_menu();
@@ -425,14 +423,12 @@ fn visual_check_in_separate_desktop() {
                 }
             );
             assert_eq!(title(view::RELOAD), "重载快捷键和设置");
-            assert_eq!(title(view::EXIT), "退出 SpaceTome 试用版");
+            assert_eq!(title(view::EXIT), "退出 SpaceTome");
+            assert!(title(111).is_empty() && title(107).is_empty());
             assert_eq!(title(42), "迹录　空格＋F6");
-            // The trial build has no daily clipboard data or editor.
-            assert!(title(crate::commands::SNIPPETS).is_empty());
-            assert!(title(crate::commands::CLIP).is_empty());
+            assert!(!title(crate::commands::SNIPPETS).is_empty());
+            assert!(!title(crate::commands::CLIP).is_empty());
         }
-        render_pair(frame.main, "practice");
-        render(frame.main, "main");
         frame.toggle_help();
         let icon = GetClassLongPtrW(frame.help, GCLP_HICON);
         assert_ne!(icon, 0);
@@ -675,6 +671,23 @@ unsafe fn verify_side_popup(frame: &Frame, desktop: isize) {
                             }
                         }
                     }
+                    // The system menu can become visible at (0, 0) before
+                    // Windows has placed it. Check the displayed rectangle
+                    // after painting, before cancelling the menu.
+                    let initial = bounds;
+                    for _ in 0..25 {
+                        if GetWindowRect(popup, &mut bounds) == 0 {
+                            break;
+                        }
+                        if bounds.right == edge && bounds.bottom == click.y {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    println!(
+                        "Tray popup first position ({}, {})",
+                        initial.left, initial.top
+                    );
                     for _ in 0..10 {
                         if IsWindowVisible(popup) == 0 {
                             break;

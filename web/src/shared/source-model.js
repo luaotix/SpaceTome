@@ -35,7 +35,7 @@ export function describe(sources, names, kind = '') {
     labels.push(who.length ? '待确认（' + who.join('、') + '）' : '待确认');
   }
   if (records.some(row => row.manual)) labels.push('手动确认');
-  if (records.some(row => row.unknownPeak)) labels.push('旧版峰值未知');
+  if (records.some(row => row.unknownPeak)) labels.push('历史峰值未知');
   return labels.join('、') || '无记录';
 }
 

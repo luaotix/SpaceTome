@@ -338,7 +338,7 @@ impl Ui {
         let name = if desktop {
             DESKTOP_TITLE
         } else {
-            "窗序 · SpaceLayout 隔离试用"
+            "窗序 · SpaceLayout 独立示例"
         };
         let h = CreateWindowExW(
             WS_EX_CONTROLPARENT,

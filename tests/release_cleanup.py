@@ -77,11 +77,10 @@ class ReleaseCleanup(unittest.TestCase):
         self.assertTrue(old.exists() and changed.exists())
         self.assertFalse(launcher.exists())
         self.assertFalse(new.exists() or sample.exists() or image.exists())
-        for name in ('SpaceTome-Trial-Desktop-0.8.1-win64.zip',
-                     'SpaceTome-Desktop-Win10-x64-0.9.1-首次使用-2.zip',
-                     'SpaceTome-Desktop-Win10-x64-0.8.1-仅更新程序.zip'):
+        for name in ('SpaceTome-Desktop-0.9.1-win64.zip', 'SpaceTome-Desktop-0.9.1-win64-2.zip'):
             self.assertTrue(cleanup.PACKAGE.fullmatch(name))
-        self.assertFalse(cleanup.PACKAGE.fullmatch('SpaceTome-Desktop-Win10-x64-0.9.1-个人资料.zip'))
+        for name in ('SpaceTome-Desktop-0.9.1-win64-个人资料.zip', 'SpaceTome-Source-0.9.1-test.zip'):
+            self.assertFalse(cleanup.PACKAGE.fullmatch(name))
 
     def test_caches_and_dependencies(self):
         keep = [self.put(p) for p in (
@@ -207,16 +206,15 @@ class ReleaseCleanup(unittest.TestCase):
         self.assertTrue(input_report.exists())
         self.assertTrue(all(p.exists() for p in (src, modified, failed, screenshot, other)))
 
-    def test_project_notices_and_trial_links(self):
-        out = self.work / 'trial'
-        pack.project_notices(out / 'licenses')
-        guide = out / 'README.md'
-        usage = (ROOT / 'README.md').read_text('utf-8').partition('<!-- source-only -->')[0]
-        rendered = pack.portable_guide(out, guide, {guide: usage})
+    def test_desktop_guide_and_project_notices(self):
+        out = self.work / 'Modules/Shared/licenses'
+        pack.project_notices(out)
+        guide = portable.guide().decode('utf-8-sig')
+        self.assertIn('Modules/Shared/licenses/SpaceTome', guide)
+        self.assertIn('第一次使用', guide)
+        self.assertIn('完整 Profile', guide)
         for name in pack.PROJECT_NOTICES:
-            rel = 'licenses/SpaceTome/' + name
-            self.assertIn(f']({rel})', rendered)
-            self.assertEqual((out / rel).read_bytes(), (ROOT / name).read_bytes())
+            self.assertEqual((out / 'SpaceTome' / name).read_bytes(), (ROOT / name).read_bytes())
 
     def test_source_package_pins_inputs_and_omits_local_files(self):
         project = self.root / 'licenses/SpaceTome'
@@ -315,14 +313,14 @@ class ReleaseCleanup(unittest.TestCase):
             source_bundle.write_archive(self.work / 'test.zip', [('crates/bad.crate', bad, '0'*64)], {})
 
     def test_program_packages_never_take_device_data(self):
-        release = self.work / 'packages' / f'SpaceTome-Trial-Desktop-{portable.VERSION}-win64'
+        release = self.work / 'packages' / (portable.STAGE_PREFIX + 'test')
         out = self.work / 'ordinary.zip'
         seed = self.put(self.work / 'fixture' / 'SpaceData.db')
         with patch.object(portable, 'ROOT', self.root), patch('editions.components', return_value=[]):
             with self.assertRaises(TypeError):
                 portable.package(release, "Desktop", out, seed)
             with self.assertRaises(ValueError):
-                portable.package(release, "Unknown", out, fresh=True)
+                portable.package(release, "Unknown", out)
             for member in ("web/Profile/Data/notes.md", "web/data.db", "licenses/saved.initial",
                            "web/assets/keyboard.json", "web/assets/.env.js", "licenses/test.pem",
                            "web/Settings/export.md", "web/app.db-wal", "web/logs/readme.md",

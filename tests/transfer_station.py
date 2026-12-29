@@ -203,7 +203,7 @@ def exercise():
     last=daily/'Runtime/activity.json'
     try:
         # The root executable must reject a partial installation instead of
-        # starting an isolated trial or registering input with a missing peer.
+        # registering input with a missing peer.
         peer=host_dir/'SpaceNotes/SpaceNotes.exe'
         held=peer.with_suffix('.held')
         assert peer.resolve().is_relative_to(work) and not held.exists()
@@ -544,13 +544,16 @@ def exercise():
             post(host,0x8001,108,0)
             wait(lambda:not last.exists() and not find("SpaceTome.Host",None),"shutdown")
 
-    # Use the very profile produced by the dialog and the program-only files.
-    # The installed service, without the maintenance CLI, must activate once.
+    # Put the transferred profile next to the complete desktop package.
+    # Launching twice must keep the transferred device and consume setup once.
+    from daily_station import stage_programs
     from first_run_station import identity, launch
+    from portable import REQUEST, TICKET
     os.environ["SPACE_TEST_MONITOR"] = "synthetic"
-    shutil.copytree(host_dir, starter/'Modules')
-    for file in (program, setup, tool):
+    stage_programs(starter)
+    for file in (setup, tool):
         shutil.copyfile(file, starter/file.name)
+    (starter/REQUEST).write_bytes(TICKET)
     master = identity(daily)
     staged = identity(seed)
     assert staged[0] == master[0] and staged[1] != master[1]

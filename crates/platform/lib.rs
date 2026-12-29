@@ -33,7 +33,7 @@ pub fn check_file(path: &Path) -> io::Result<()> {
             || info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)
                 != 0
         {
-            return Err(io::Error::other("试用目录不能包含文件链接或联接"));
+            return Err(io::Error::other("隔离目录不能包含文件链接或联接"));
         }
     }
     Ok(())

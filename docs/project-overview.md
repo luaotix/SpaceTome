@@ -26,7 +26,7 @@ SpaceTome 管理入口、进程、命令、全局快捷键和统一设置。键�
 
 ## 从一次启动看清本体
 
-手动双击根目录的「SpaceTome.exe」和开机自动启动（参数 `--daily`）使用同一个本体。主机首次使用包由用户双击启动，创建[空白个人资料](personal-data.md)并显示主面板。后续启动沿用资料，检查安装标记后接管托盘。[两个辅助工具](../apps/space-launchers/) 按需使用，SpaceWindLink 负责关联本机清风输入法，SpaceTransfer 负责跨设备迁移资料。
+手动双击根目录的「SpaceTome.exe」和开机自动启动（参数 `--daily`）使用同一个本体。完整解压后首次手动启动会优先使用已有 Profile。新用户会创建[空白个人资料](personal-data.md)并显示主面板。后续启动沿用资料，检查安装标记后接管托盘。[两个辅助工具](../apps/space-launchers/) 按需使用，SpaceWindLink 负责关联本机清风输入法，SpaceTransfer 负责跨设备迁移资料。
 
 | 操作 | 谁负责 | 另一个程序如何参与 |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ SpaceTome 管理入口、进程、命令、全局快捷键和统一设置。键�
 ## 从数据找到画面
 
 - **键鼠与快捷键**由主程序汇总，经本机管道交给 SpaceData 写入 SQLite。网页里的 `keystats` 沿用历史来源名，无需运行旧采集器。清风月报、每日词频和手动写作记录各有来源，不能相互推算。
-- **浏览器**访问服务选定的本机回环地址。日用版从 `Modules/Jilu/index.html` 提供页面，试用版从 `web/index.html` 提供页面，从 `/assets/` 提供资源，通过 `/api/` 接受请求。直接打开 HTML 文件不能完整使用迹录。入口和端口取自当前运行状态，勿写死。
+- **浏览器**访问服务选定的本机回环地址。桌面版从 `Modules/Jilu/index.html` 提供页面，从 `/assets/` 提供资源，通过 `/api/` 接受请求。直接打开 HTML 文件不能完整使用迹录。入口和端口取自当前运行状态，勿写死。
 - **网页源码**在 [web/src](../web/src/)。[Vite](../web/vite.config.mjs) 组合 [HTML 模板](../web/src/stats-template.html)、栏目、CSS 和脚本，生成 `web/dist/设备名/`，随程序交付到 `Modules/Jilu/`。安装版的 Render 和 src 供无脚本摘要使用。改主题从[前端架构](../web/src/ARCHITECTURE.md)入手。
 - **资料**独立于源码。安装根下的[个人资料](personal-data.md)合并后用 `Profile/Settings/SpaceTome.settings` 保存设置和布局，`Data/SpaceNotes` 保存便笺，`Data/SpaceData` 保存剪藏库 `SpaceData.Clipboard.db`、统计主库 `SpaceData.db` 和词频副本 `WindInput/SpaceData.Words.db`，`Data/SpaceInput` 暂存待提交汇总。还要保留标记、数据库旁文件、Runtime 和 Backups。设备间用[迁移工具](devices.md)传递选定的资料，不靠 Git 合并。
 

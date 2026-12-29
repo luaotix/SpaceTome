@@ -14,14 +14,14 @@
 
 同一范围内的重叠可确认交换，空项改用已占用键时须确认解除原绑定。跨范围重复会提示先改原项，已知的剪藏等窗口按键可能被全局键覆盖时会提示。已修改行的行尾图标恢复单项并检查冲突。恢复本类和恢复全部都需要确认。重置主面板时会一并还原提示延迟，重置全局时包括唤出键，模式开关和模块内部设置保持不变。
 
-[快捷键管理](../apps/space-tome/view/panel/launcher/shortcuts.rs) 在[个人设置](personal-data.md)的 `SpaceKeys/launcher.json` 项里统一保存，PinHotkey 记录通用固定键，ModuleKeys 按动作编号保存修饰键和虚拟键码。PanelKeys 保存新增面板操作，NumberDelay 保存编号延迟，统计动作编号不变。未配置 ModuleKeys 时读取同目录原有的 `functions.json`，保留原文件。新增动作的默认键若已被占用，新动作会暂时留空。面板配置无法读取时暂停保存，文件修复后重新加载会同时恢复固定项、网页、别名和历史。普通全局组合先向系统注册，保存成功后切换，失败保留旧键。Ctrl + 空格仍在松开空格时确认短按，按第三键则只执行组合动作。系统注册成功时，在其他窗口先按 Ctrl 再按标准空格会让 Windows 同时识别热键。先按空格、使用右空格或系统无法注册时保留输入引擎原有处理。若系统无法注册该键，暂停键控后该键也会暂停。混音、机况、应用网络、SpaceTome 设置和屏幕取色默认不占键。日用模式关闭练习窗口后本体留在托盘，退出请用托盘菜单。
+[快捷键管理](../apps/space-tome/view/panel/launcher/shortcuts.rs) 在[个人设置](personal-data.md)的 `SpaceKeys/launcher.json` 项里统一保存，PinHotkey 记录通用固定键，ModuleKeys 按动作编号保存修饰键和虚拟键码。PanelKeys 保存新增面板操作，NumberDelay 保存编号延迟，统计动作编号不变。未配置 ModuleKeys 时读取同目录原有的 `functions.json`，保留原文件。新增动作的默认键若已被占用，新动作会暂时留空。面板配置无法读取时暂停保存，文件修复后重新加载会同时恢复固定项、网页、别名和历史。普通全局组合先向系统注册，保存成功后切换，失败保留旧键。Ctrl + 空格仍在松开空格时确认短按，按第三键则只执行组合动作。系统注册成功时，在其他窗口先按 Ctrl 再按标准空格会让 Windows 同时识别热键。先按空格、使用右空格或系统无法注册时保留输入引擎原有处理。若系统无法注册该键，暂停键控后该键也会暂停。混音、机况、应用网络、SpaceTome 设置和屏幕取色默认不占键。收起主面板后本体留在托盘，退出请用托盘菜单。
 
 | 现象 | 入口 | 用什么区分原因 |
 | --- | --- | --- |
 | 单击空格、双空格或连按异常 | [输入线程](../apps/space-tome/hooks.rs) → [状态机](../crates/core/engine.rs) → [模拟输出](../crates/keys/output.rs) | 区分物理键和程序输出，分别回放单按、组合、抬键顺序和重复按下。单按松键发送标准扫描码，已使用组合后不补空格。 |
 | 某一组合键或统计名称不对 | [动作表](../crates/core/shortcut-actions.json)、[生成绑定](../crates/core/build.rs)、[绑定解析](../crates/core/bindings.rs) | 动作编号贯穿历史统计，保持旧编号含义。动作表在编译和网页构建时读取，修改 JSON 不会直接改变已装程序。 |
 | F9、F10 模式不一致 | [桌面命令](../apps/space-tome/host/desktop.rs)、[设置](../apps/space-tome/host/settings.rs) | 今日概览和「设置 → 键控」可切换模式，在「设置 → 快捷键」调整组合键。查 `SpaceKeys/modes.json` 项 的确认状态、保存失败回退和重载。F9 交换逐字与按词，双空格配列下 F10 只影响可见候选下的右空格单按。 |
-| F1、菜单、任务栏图标或提示不对 | [窗口与托盘](../apps/space-tome/frame.rs)、[操作表](../apps/space-tome/view/guide.rs)、[角落提示](../apps/space-tome/view/notice.rs) | 区分窗口类图标、托盘图标与 EXE 资源。主机单击托盘开关[概览](../apps/space-tome/view/panel/launcher/)，双击按一次处理，右键打开[混音 SpaceSound](../apps/space-tome/view/panel/space_sound.rs)，中键打开[四项管理菜单](../apps/space-tome/view/panel/menu.rs)。空格＋F1 打开或收起操作表，点击页签或用左右方向键、Tab 切页。在默认页按 ← 可直接查看「模块架构」及数据流向。练习模式有自己的操作。 |
+| F1、菜单、任务栏图标或提示不对 | [窗口与托盘](../apps/space-tome/frame.rs)、[操作表](../apps/space-tome/view/guide.rs)、[角落提示](../apps/space-tome/view/notice.rs) | 区分窗口类图标、托盘图标与 EXE 资源。主机单击托盘开关[概览](../apps/space-tome/view/panel/launcher/)，双击按一次处理，右键打开[混音 SpaceSound](../apps/space-tome/view/panel/space_sound.rs)，中键打开[四项管理菜单](../apps/space-tome/view/panel/menu.rs)。空格＋F1 打开或收起操作表，点击页签或用左右方向键、Tab 切页。在默认页按 ← 可直接查看「模块架构」及数据流向。 |
 | F2、F3、F6、F7 无反应 | [命令分派](../apps/space-tome/host.rs)、[窗口查找](../apps/space-tome/native.rs)、[服务管理](../apps/space-tome/service.rs) | 先看是否识别按键，再区分已有窗口消息、伙伴程序启动、服务确认或浏览器打开失败。 |
 | 偶发停用或统计缺失 | [监听恢复](../apps/space-tome/hooks/health.rs)、[统计提交](../apps/space-tome/recorder.rs)、[入账流程](architecture.md#追一次按键和一次入账) | 先区分手动暂停、休眠、监听失效、待提交批次和网页尚未刷新。暂停键控时键迹仍能记录，暂停键迹时键控仍可用。两者都暂停才停止监听，[机况](jilu.md#机况)仍随 SpaceData 运行。 |
 
@@ -35,7 +35,7 @@
 
 双空格模式下右空格为 F13，F14、F15 连续退格，空格＋F10 可切换第三候选。标准模式下不注册第三候选快捷键，保留先前的设置供下次导入使用。标准配列保留 F13 至 F15 的普通行为。选区包裹另看[成对标点](pairs.md)，不能向日用剪贴板发送测试内容。
 
-改动作时联查 F1 分组、练习窗口、[独立回放](../tests/shortcuts.rs)和[网页空格栏](../web/src/space/space-view.js)。回放预期独立于动作表。仅改界面无需改统计编号。监听、退出保存问题用[输入专项](../tests/SpaceInput/README.md)，F1 真实显示和联动按[开发流程](development.md)验证。
+改动作时联查 F1 分组、[独立回放](../tests/shortcuts.rs)和[网页空格栏](../web/src/space/space-view.js)。回放预期独立于动作表。仅改界面无需改统计编号。监听、退出保存问题用[输入专项](../tests/SpaceInput/README.md)，F1 真实显示和联动按[开发流程](development.md)验证。
 
 ### 本机历史统计
 
@@ -47,7 +47,7 @@
 | `layout` | 完整的 `SpaceKeys.Split.1` 配列对象。 |
 | `changedAt` | 自己记录的改键时间，建议用本地时间 `YYYY-MM-DDTHH:mm:ss`。仅作备注，同一天可能有多种标签。 |
 | `allocation.weights` | 每项是 `[键位 ID, 正整数权重]`，指定一个或多个配列中实际存在的退格位置。各位置分得的比例等于自身权重除以权重之和。 |
-| `allocation.unassigned` | 旧版专用标签 `BackspaceUnassigned` 的实际归属键位。 |
+| `allocation.unassigned` | 历史汇总标签 `BackspaceUnassigned` 的实际归属键位。 |
 | `allocation.formerKeys` | 可选的旧键位 ID 数组，按标准指法保留已从配列中移除的按键。 |
 
 只有普通 `Backspace` 小计按权重分摊。已记录位置的按键直接计入，单独的旧标签按指定归属计入。此规则只影响本机在线视图，不改写数据库。离线页会保留配列，省略时间和分摊配置。其他设备与合计视图不用这份配置。
@@ -156,7 +156,7 @@
 
 在「机况与任务栏 → 外观」打开「按场景切换任务栏外观」，也可以在设置中搜「任务栏外观」。分别点选桌面、普通窗口、最大化窗口、开始菜单、搜索、任务视图和节能模式的效果，再点保存。只想在桌面透明时，把桌面设为「全透明」，其余窗口和面板设为「系统原样」，节能模式选「跟随当前场景」。按 Win 打开开始菜单，进入搜索后切换到搜索规则。关闭总开关会恢复系统外观并保留七项选择。
 
-当前支持单屏右侧竖向任务栏。关闭读数或自动让位仍可使用外观切换。检测到 TranslucentTB 或独立试用版在运行时暂停接管，退出它们后自动恢复。
+当前支持单屏右侧竖向任务栏。关闭读数或自动让位仍可使用外观切换。检测到 TranslucentTB 或另一个独立运行的任务栏工具实例在运行时暂停接管，退出它们后自动恢复。
 
 在「机况与任务栏」管理项目、排版、任务栏外观、网络、应用流量和提醒。任务栏读数右键直接进入这里，返回即收起。从应用网络点齿轮进入时，返回恢复原来的流量页与时间范围。从搜索结果或工具进入时，返回原位置。关闭按钮直接收起所有层级。外观和机况页面的未保存修改会在本次运行内保留，可以点「撤销更改」放弃。
 

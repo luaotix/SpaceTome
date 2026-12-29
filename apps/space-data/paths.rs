@@ -105,7 +105,7 @@ impl<'a> Settings<'a> {
         } else if !space_storage::daily_mode() {
             ensure!(
                 Path::new(raw).starts_with(self.profile),
-                "试用来源必须在试用目录内"
+                "隔离运行时只能使用指定目录中的来源"
             );
         }
         local(raw)

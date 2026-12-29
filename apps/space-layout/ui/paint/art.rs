@@ -9,20 +9,15 @@ struct Image {
 }
 impl Image {
     fn load(bytes: &'static [u8]) -> Self {
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes))
-            .read_info()
-            .expect("embedded layout PNG");
-        let mut data = vec![0; decoder.output_buffer_size().unwrap()];
-        let info = decoder.next_frame(&mut data).expect("layout pixels");
-        let channels = info.color_type.samples();
-        assert!(matches!(channels, 3 | 4));
-        let pixels = data[..info.buffer_size()]
-            .chunks_exact(channels)
+        let image = space_theme::Raster::decode(bytes);
+        let pixels = image
+            .data
+            .chunks_exact(image.channels)
             .map(|p| u32::from_be_bytes([p.get(3).copied().unwrap_or(255), p[0], p[1], p[2]]))
             .collect();
         Self {
-            width: info.width as usize,
-            height: info.height as usize,
+            width: image.width,
+            height: image.height,
             pixels,
         }
     }
@@ -85,9 +80,9 @@ impl Canvas<'_> {
             ));
             ExtSelectClipRgn(self.dc, clip.raw(), RGN_AND);
             let img = if self.p.art == space_theme::Art::Aurora {
-                NIGHT.get_or_init(|| Image::load(include_bytes!("../aurora.png")))
+                NIGHT.get_or_init(|| Image::load(include_bytes!("../aurora.webp")))
             } else {
-                REGULAR.get_or_init(|| Image::load(include_bytes!("../hills.png")))
+                REGULAR.get_or_init(|| Image::load(include_bytes!("../hills.webp")))
             };
             self.bitmap(area, img.width, img.height, &img.pixels);
             if self.p.frosted() {
@@ -98,7 +93,7 @@ impl Canvas<'_> {
     }
     pub(super) fn glyph(&self, b: R, kind: Glyph, ink: u32, paper: u32) {
         static ICONS: OnceLock<Image> = OnceLock::new();
-        let image = ICONS.get_or_init(|| Image::load(include_bytes!("../symbols.png")));
+        let image = ICONS.get_or_init(|| Image::load(include_bytes!("../symbols.webp")));
         let n = image.height;
         let x = kind as usize * n;
         let mut out = Vec::with_capacity(n * n);

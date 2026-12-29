@@ -2,7 +2,7 @@
 
 SpaceTome 自有代码采用 [GPL-3.0-only](LICENSE)，另见[链接例外与网站标志](EXCEPTIONS.md)。第三方材料保留原有版权和许可。
 
-程序包的许可目录在 `Modules/Shared/licenses`，试用包在 `licenses`。其中 `SpaceTome/SOURCE.txt` 给出本次源码包的文件名及 SHA-256，`SpaceTome/RUST-DEPENDENCIES.tsv` 逐项列出 Cargo 为目标平台解析的依赖、版本、上游许可表达式、许可目录和原包校验值。清单包括构建工具和解析所需的可选包，并非每一项都会链接进程序。许可目录下同名文件夹保存各依赖的许可原文。
+程序包的许可目录在 `Modules/Shared/licenses`。其中 `SpaceTome/SOURCE.txt` 给出本次源码包的文件名及 SHA-256，`SpaceTome/RUST-DEPENDENCIES.tsv` 逐项列出 Cargo 为目标平台解析的依赖、版本、上游许可表达式、许可目录和原包校验值。清单包括构建工具和解析所需的可选包，并非每一项都会链接进程序。许可目录下同名文件夹保存各依赖的许可原文。
 
 ## 原生程序和数据
 
@@ -25,7 +25,7 @@ Windows 组件、WebView2 Runtime、NVIDIA NVML、Core Temp 和 Everything 由�
 
 ## 迹录、调色和静态摘要
 
-下面的路径以程序包的 `Modules/Jilu` 或试用包的 `web` 为起点。
+下面的路径以程序包的 `Modules/Jilu` 为起点。
 
 | 组件 | 许可 | 声明位置 |
 | --- | --- | --- |

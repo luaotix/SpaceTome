@@ -59,7 +59,7 @@ fn name() -> &'static str {
     if space_storage::daily_mode() {
         "便笺"
     } else {
-        "便笺 · SpaceTome 试用版"
+        "便笺 · SpaceTome 隔离调试"
     }
 }
 const FIND_ID: isize = 101;

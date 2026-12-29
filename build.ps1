@@ -194,7 +194,6 @@ function Invoke-SpaceTomeBuild {
         Invoke-SpaceTomeStep python @('-B','tests/space_notes_desktop.py','--release')
         Invoke-SpaceTomeStep python @('-B','tests/space_notes_appearance.py')
         if (!$Package) {
-            Invoke-SpaceTomeStep python @('-B','tests/desktop.py')
             Invoke-SpaceTomeStep python @('-B','tests/daily_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/first_run_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/clip_station.py')

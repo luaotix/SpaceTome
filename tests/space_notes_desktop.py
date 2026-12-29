@@ -91,7 +91,7 @@ def test():
         dialog = find("#32770", None)
         window = find("SpaceNotes.Window", None)
         print("window", window, "visible", visible(window), "style", hex(getstyle(window, -16)),
-              "pid", p.pid, "own", own(window), "title", find(None, "便笺 · SpaceTome 试用版"))
+              "pid", p.pid, "own", own(window), "title", find(None, "便笺 · SpaceTome 隔离调试"))
         callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
         def report(h, extra):
             buf = c.create_unicode_buffer(200)

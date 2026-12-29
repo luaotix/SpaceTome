@@ -235,9 +235,7 @@ impl State {
                 AppearanceStatus::Active(i) if i < SCENES.len() => {
                     format!("当前场景 · {}", SCENES[i])
                 }
-                AppearanceStatus::Incompatible => {
-                    "资源管理器仍在使用旧版外观组件，下次登录后生效".into()
-                }
+                AppearanceStatus::Incompatible => "外观组件等待重载，下次登录后生效".into(),
                 AppearanceStatus::Conflict => "请先退出 TranslucentTB 或独立试作".into(),
                 AppearanceStatus::Unsupported => "目前支持单屏右侧竖向任务栏".into(),
                 AppearanceStatus::Failed => "外观暂时不可用，稍后自动重试".into(),

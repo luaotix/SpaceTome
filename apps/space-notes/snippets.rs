@@ -1054,7 +1054,7 @@ pub(super) unsafe fn run() -> Result<(), String> {
     let prop = wide(&key);
     let (_lock, busy) = space_platform::process::instance_lock(&format!("Local\\{key}"))
         .map_err(|e| e.to_string())?;
-    if busy && !request.index_only {
+    if busy {
         return request.forward(&root, &exe, &class, &prop);
     }
     let store = Store::new(root.clone()).map_err(|e| e.to_string())?;
@@ -1068,9 +1068,6 @@ pub(super) unsafe fn run() -> Result<(), String> {
         None => Library::sample(),
     };
     lib.prepare_ids()?;
-    if request.index_only {
-        return lib.publish_tags(&root).map_err(|e| e.to_string());
-    }
     if lib.paper.is_some_and(|i| i >= PAPERS.len()) || !(18..=36).contains(&lib.size) {
         return Err("文匣外观配置无效。".into());
     }
@@ -1101,7 +1098,7 @@ pub(super) unsafe fn run() -> Result<(), String> {
         wide(if space_storage::daily_mode() {
             "文匣"
         } else {
-            "文匣 · SpaceTome 试用版"
+            "文匣 · SpaceTome 隔离调试"
         })
         .as_ptr(),
         WS_POPUP | WS_CLIPCHILDREN | WS_SYSMENU,
@@ -1188,7 +1185,7 @@ pub(super) unsafe fn run() -> Result<(), String> {
         fonts,
     };
     if view.raw.is_none() && !space_storage::daily_mode() && !view.commit(view.lib.clone()) {
-        return Err("无法创建试用短语库，请检查资料目录。".into());
+        return Err("无法创建示例短语库，请检查资料目录。".into());
     }
     view.layout();
     let first = tab.unwrap_or(0);

@@ -325,7 +325,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
     set('text-chars-per-commit', stats.commitCount > 0 ? `平均每次 ${number(stats.totalChars / stats.commitCount, 2)} 字符` : '暂无输入样本');
     distribution('text-code-chart', 'text-code-readout', ['1 码', '2 码', '3 码', '4 码', '5 码', '6 码+'], stats.codeLenDist, '有编码的输入');
     distribution('text-candidate-chart', 'text-candidate-readout', ['首选', '第二候选', '第三候选', '第四候选', '第五及以后'], stats.candidateDist, '候选选择');
-    set('text-speed-method', `速度沿用清风模型：计速字符 × 60000 ÷ 活跃毫秒 × ${number(factor(), 2)} 修正系数；分母最低按 5 秒计算，多日先合并分子与分母。计速字符与实际输入字符分开保存，活跃时长只包含清风认定的连续输入间隔。当前范围计速字符 ${number(stats.speedChars)}，${duration(stats.activeMillis)}${stats.legacySpeedDays ? `，其中 ${stats.legacySpeedDays} 天只能按旧版秒级记录回退计算` : ''}。`);
+    set('text-speed-method', `速度沿用清风模型：计速字符 × 60000 ÷ 活跃毫秒 × ${number(factor(), 2)} 修正系数；分母最低按 5 秒计算，多日先合并分子与分母。计速字符与实际输入字符分开保存，活跃时长只包含清风认定的连续输入间隔。当前范围计速字符 ${number(stats.speedChars)}，${duration(stats.activeMillis)}${stats.legacySpeedDays ? `，其中 ${stats.legacySpeedDays} 天只有秒级记录，按秒换算` : ''}。`);
   }
 
   function renderComposition(stats, caption) {

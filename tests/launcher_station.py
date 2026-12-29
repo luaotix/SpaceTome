@@ -175,12 +175,12 @@ def exercise():
         editor = get_child(panel,710)
         assert editor and owner(editor)==host.pid and not visible(panel) and not visible(editor)
         wait(lambda: (work / "Profile/Runtime/activity.json").is_file(), "activity service", 12)
-        # Closing the practice window in daily mode may only hide it.
+        # A stale show command cannot reveal a second window or editor.
+        assert not visible(frame) and not get_child(frame,11)
         _check(post(frame,0x8001,111,0))
-        wait(lambda:visible(frame),"show practice frame")
         _check(post(frame,0x10,0,0))
-        wait(lambda:not visible(frame),"hide practice frame")
-        assert host.poll() is None and owned("Host")==frame
+        time.sleep(.08)
+        assert host.poll() is None and owned("Host")==frame and not visible(frame)
         _check(post(frame,0x8001,104,0))
         client = launch_everything(work)
 

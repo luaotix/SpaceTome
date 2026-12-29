@@ -56,7 +56,7 @@
 
 修改容量策略、事件调度或空间回收后，在至少有 5 GiB 可用空间的桌面版隔离测试环境中额外运行 `python -B tests/SpaceData/clip_retention.py`。用默认空闲延迟和 80 条合成内容验证真实后台清理，不操作日用资料。1200 MiB 普通历史按 16 MiB 整条删除，每轮清理上限 200 MiB，预期删除 12 条后剩 1008 MiB，另有 5 条受保护内容，检查索引、格式、备份范围、服务健康及压缩后文件大小。物理文件仍大于 1 GiB，继续检查空闲后不会重复删除。
 
-另在同一开发环境单独运行 [clip_cleanup_station.py](clip_cleanup_station.py)，以非交互窗口站启动带合成资料的本体，核对新复制推迟空闲清理，分批删除让出后继续，前台新复制不会在写入争用中丢失。它和其他会启动本体的隔离实窗用例共用试用锁，需错开运行。
+另在同一开发环境单独运行 [clip_cleanup_station.py](clip_cleanup_station.py)，以非交互窗口站启动带合成资料的本体，核对新复制推迟空闲清理，分批删除让出后继续，前台新复制不会在写入争用中丢失。它和其他会启动本体的隔离实窗用例共用实例锁，需错开运行。
 
 在已加载 `env.ps1` 的主机开发环境运行 `./build.ps1 -TestPanel`。其中 [clip_station.py](clip_station.py) 用非交互窗口站及合成 Profile 启动本体和 SpaceData，检查开始与暂停、关键词、链接、图片、富文本回放、文件列表保护、路径筛选与文件复制回放、图片与文字独立的清理额度、收藏分组。还会检查表情和符号的主面板直达入口、中文和编码查找、组合表情与分栏最近使用、原文匣一次性导入、短语及标签编辑、主题、临时窗口与常驻切换、分类快捷键、跨行选择、合并复制和按范围删除。设置检查覆盖剪藏与主面板的搜索直达、已注册键的阻止与提示、取消或确认交换、单项恢复、应用列表编辑、正文及列表字号、原生编辑框字体和选区、长文滚动位置，以及右键菜单在放大字号下的截图。还会从搜索框直接打开设置，测试字号上下限，正常退出并重启隔离主程序，核对两项字号、键位和历史。它同时运行受隔离条件保护的 Rust 测试，对自建 EDIT 发复制及粘贴消息，验证选区存入、纯文本、合并文本的一次粘贴、多图文件列表、原剪贴板恢复及新复制优先。`space-platform` 的 `drag_data_roundtrip` 检查真实 OLE 数据对象，`space-tome` 的 `clip::transfer::tests` 另查图文拖出顺序、临时文件清理和导出重名保护。全局物理按键需在日用中人工体验。
 
@@ -98,7 +98,7 @@
 | `./build.ps1 -Test -Performance` | 追加输入处理计时、三年合成历史查询对照和网页增量计时。 |
 | `./build.ps1 -TestHooks` | 在非交互窗口站实装和卸载钩子。检查单次键盘通知保留原句柄、有效句柄刷新与已失效监听恢复的提示区别，以及统计连续性、写盘故障后的保存回执、保存中断与退出告警窗口。包含在常规测试中。 |
 | `./build.ps1 -CompareKeyStats '路径' -Rounds 4` | 选做。传入 Windows KeyStats 1.57 的原版程序文件夹，按[对照说明](SpaceInput/README.md)重复同一组合成输入。 |
-| `./build.ps1 -Package` | 执行回归，将练习窗口和日用模式联测放在新生成的发布目录副本中进行，最后复核清单和 ZIP。 |
+| `./build.ps1 -Package` | 执行回归，在临时安装目录联测日用功能，用同一份桌面 ZIP 验证首次启动和保留资料更新，最后复核清单与源码包。 |
 | `-Symbols` | [离线诊断](../docs/diagnostics.md)使用独立工具与真实测试进程转储。另检验同次链接、剥离和符号归档的配对、错误文件拒绝、便笺清单与图标。与 `-Test -Package` 组合，用精简交付程序运行完整回归。 |
 | `-TestTransfer` | 主机先用[首次使用联测](first_run_station.py)核对空白建库、默认关闭剪藏记录、首次面板、重开与升级保留资料、拒绝混装和缺库。打包时改用刚生成的 ZIP 运行这组验证。复测已构建的[本机工具](transfer_station.py)，包含首次启动、路径校验、重复解压、写锁期间窗口响应、保留暂停状态、导出受阻及重启失败。模拟异机启动时还检查取消、提交前失败和身份已写入但重启失败的窗口清理及提示。 |
 | `-TestNotes` | 构建并单独复测便笺，依次检查单元测试、表格与粘贴、实窗编辑与保存、[界面和交互](space_notes_appearance.py)。 |
@@ -121,13 +121,13 @@
 
 下一次测试会补清带有本工程标记且进程已退出的目录。遇到目录联接、来源不明的文件夹或存活的进程则保留。构建脚本在结束测试时按 2 GiB 预算清理可再生的 Cargo 编译单元，跳过占用中的缓存。交付程序、依赖、历史对照、私有资料和归档另行保留。正式验收用 `-Finalize`。仅在 `-PreviewCleanup` 或 `-Finalize` 额外指定 `-ReleaseArchive $releaseDir` 时才只读比较外部归档与暂存包，检查通过后再逐项核对解压目录。
 
-[清理回归](release_cleanup.py)随常规测试和打包执行，使用临时工程验证新旧缓存共存时的单次清理、空目录移除、离线依赖、历史对照、试用资料、失败现场、归档副本和目录联接的保护。可单独执行 `python -B tests/release_cleanup.py`。
+[清理回归](release_cleanup.py)随常规测试和打包执行，使用临时工程验证新旧缓存共存时的单次清理、空目录移除、离线依赖、历史对照、隔离资料、失败现场、归档副本和目录联接的保护。可单独执行 `python -B tests/release_cleanup.py`。
 
 浏览器联测需要本机 Chrome。不同实窗测试按构建脚本的顺序运行。剪贴板用例只在非交互窗口站执行，单独新建桌面仍可能共用日常剪贴板。合成资料位于 `.artifacts/` 内，测试用的“日用版”也使用这里临时创建的安装目录和资料标记。
 
 便笺专项的[实窗用例](SpaceNotes/render.rs)在单栏、双栏、速查与查找状态下缩窄窗口，处理完 `WM_SIZE` 后直接检查新旧坐标，再逐项对照首帧绘制登记的区域。检查期间不分派待处理的重绘消息。
 
-需要复核旧便笺时，在 `.artifacts/paper-parity/legacy/Modules/` 下按[历史对照表](../CHANGELOG.md)保留原版的便笺目录、可执行文件和 `HtmlAgilityPack.dll` 副本。`-CompareNotes` 还需要本机 .NET Framework 4 的 64 位 C# 编译器。[对照用例](space_notes_appearance.py)检查这两个文件的哈希，生成两套内容相同的独立试用资料，分别绘制窗口。`old/` 和 `new/` 存放 PNG，`comparison.csv` 分开统计顶栏及其余区域 RGB 不同的像素数，最后一列为任一色道差值超过 5 的像素数。像素差异供人工复核，常规回归另行断言控件、颜色与实际交互。
+需要复核旧便笺时，在 `.artifacts/paper-parity/legacy/Modules/` 下按[历史对照表](../CHANGELOG.md)保留原版的便笺目录、可执行文件和 `HtmlAgilityPack.dll` 副本。`-CompareNotes` 还需要本机 .NET Framework 4 的 64 位 C# 编译器。[对照用例](space_notes_appearance.py)检查这两个文件的哈希，生成两套内容相同的独立测试资料，分别绘制窗口。`old/` 和 `new/` 存放 PNG，`comparison.csv` 分开统计顶栏及其余区域 RGB 不同的像素数，最后一列为任一色道差值超过 5 的像素数。像素差异供人工复核，常规回归另行断言控件、颜色与实际交互。
 
 历史对照默认采用当前显示器的 DPI。也可只对测试进程设置 `SPACE_PAPER_TEST_DPI=96`，让两个隔离窗口使用 Windows 虚拟化的 96 DPI 坐标。该模式用于核对布局、字形和裁切，不能替代在不同缩放的实体显示器之间拖动窗口。
 
@@ -149,7 +149,7 @@
 
 以下测试包含在 `./build.ps1 -Test` 中，可从源文件中的测试名定位失败场景。
 
-- [快捷键回放](shortcuts.rs)核对双空格归属、先抬空格、键盘重复、前缀回退和应用例外。[练习按钮](../apps/space-tome/host/practice.rs)另检查托盘动作编号及右空格候选条件。
+- [快捷键回放](shortcuts.rs)核对双空格归属、先抬空格、键盘重复、前缀回退和应用例外。[主面板联测](launcher_station.py)核对隐藏宿主窗口与面板入口。
 - [输出测试](../crates/keys/output.rs)核对左右空格单按、重复与松开只编码一对标准空格，导航键和数字 3 仍按原规则发送。[隔离 Electron 测试](pairs_obsidian.py)在 `-WithObsidian` 下定向投递两组窗口消息，对照扫描码为 0 和 0x39 时的 `KeyboardEvent.code`。它检查浏览器如何解释消息，不替代实体键盘与 uTools 本体联测。
 - [主窗口](../apps/space-tome/host.rs)检查睡眠、锁屏与手动禁用重叠时的恢复顺序。[设置测试](../apps/space-tome/host/settings.rs)在隔离目录写入损坏的配置，核对保存和重载失败后文件与模式均保留。
 - [便笺工作区](../apps/space-notes/workspace.rs)用纯数据验证共享引用、关闭取消、保存未完成、重命名与会话兼容。实际 RichEdit 控件的焦点、保存和恢复仍由实窗测试验证。切换分栏后不等待重绘就双击旧分隔线，并验证拖动中切换到单栏能取消捕获。
@@ -162,7 +162,7 @@
 - 在开发环境运行 `python -B tests/workspace.py --boundaries`，检查依赖、业务模块的 `unsafe`、窗口监听、自建线程及 `spawn_blocking`、`block_in_place` 等阻塞任务。新增入口须登记所属函数与工作内容。等待进程或目录变化留在异步任务，阻塞闭包只做一次有界工作。参照[正反样例](boundaries/examples.rs)检查局部改名、监听范围改变、漏停用和常驻等待。更新语法解析依赖时同步核对[测试锁文件](boundaries/Cargo.lock)与工程离线缓存。静态检查覆盖 apps、crates 的显式入口，无法穷举宏展开、间接调用、运行时线程池及所有控制流。
 - [机况实窗](SpaceData/monitor_station.py)在两个线程投递窗口事件，验证全局与限线程响应、撤销和重绑。[本体实窗](daily_station.py)按名称核对派发及保存线程的启停，并检查保存应答。改变其他监听或工作线程时为相应入口补实际生命周期用例。
 - [数据库写入观测](../docs/decisions.md#数据库写入观测)是一次性专项。复测时在独立测试进程用合成资料回放同样负载，分开统计业务批次、成功和失败事务、读事务、无改动重交与关闭阶段。按文件核对实际写入和同步请求，记录慢样本及并发负载。进程总 I/O、WAL 首尾大小或短时外推都不能代表单日实际写入量。
-- [词云分词](SpaceData/word_process.py)在临时安装目录运行合成扩展，覆盖跨日积压、分词失败与重试、退出成功却未处理、并发刷新、处理期间输入、空批次和试用隔离。[双机浏览器](../web/tests/devices.mjs)验证刷新入口、空词频失败提示及重试恢复。
+- [词云分词](SpaceData/word_process.py)在临时安装目录运行合成扩展，覆盖跨日积压、分词失败与重试、退出成功却未处理、并发刷新、处理期间输入、空批次和调试隔离。[双机浏览器](../web/tests/devices.mjs)验证刷新入口、空词频失败提示及重试恢复。
 
 动作预期独立于产品绑定表。v3 SQL 保留旧版查询口径，修改当前服务时应先核对结果差异。桌面各模块的源码及对应实窗入口见[架构说明](../docs/architecture.md)。
 
@@ -178,7 +178,7 @@
 
 ## 模块联测
 
-主机安装映射由 scripts/portable.py 与 crates/storage/install.rs 共同规定。开发与隔离试用采用相同的文件名。安装目录使用 SpaceNotes、SpaceLayout、SpaceData、SpaceMonitor 和独立的 Jilu 网页资源目录。
+主机安装映射由 scripts/portable.py 与 crates/storage/install.rs 共同规定。开发与隔离测试采用相同的文件名。安装目录使用 SpaceNotes、SpaceLayout、SpaceData、SpaceMonitor 和独立的 Jilu 网页资源目录。
 
 `./build.ps1 -TestMonitor` 除原生界面外，在非交互窗口站运行独立 SpaceMonitor 合成采样，验证缺少 Jilu 时 SpaceData 仍提交、补回及替换网页无需重启。丢失确认测试重放同一份暂存文件，核对入账一次。测试站不得用真实 Profile。
 

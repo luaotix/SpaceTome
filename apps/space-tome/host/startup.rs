@@ -1,39 +1,41 @@
 //! Installed entry checks. The current process becomes the host.
-use space_storage::install::{Module, FIRST_RUN};
+use space_storage::install::{Module, SETUP};
 use std::{path::Path, process::Command};
 
-/// Only a manual launch of a dedicated desktop bundle may create a profile.
-/// The host holds both desktop locks before invoking the one-shot data owner.
-pub(super) fn first_run(root: &Path) -> Result<bool, String> {
-    if !root
-        .join(FIRST_RUN)
-        .try_exists()
-        .map_err(|e| e.to_string())?
-    {
+/// An existing profile always takes precedence. Pass the chosen operation to
+/// SpaceData so a profile disappearing between checks cannot turn into a reset.
+pub(super) fn prepare(root: &Path, manual: bool) -> Result<bool, String> {
+    if !root.join(SETUP).try_exists().map_err(|e| e.to_string())? {
         return Ok(false);
     }
-    if root
+    let fresh = !root
         .join(space_storage::PROFILE_DIR)
         .try_exists()
-        .map_err(|e| e.to_string())?
-    {
-        return Err("这里已有 Profile，未新建或替换资料。升级请将「仅更新程序」包解压到新目录，再完整复制原有 Profile。".into());
+        .map_err(|e| e.to_string())?;
+    if fresh && !manual {
+        return Err(
+            "缺少 Profile。首次使用请手动双击 SpaceTome.exe，升级请先完整复制原有 Profile。".into(),
+        );
     }
     validate(root)?;
     let data = Module::SpaceData.at(root);
     let output = Command::new(&data)
-        .arg("--initialize-desktop")
+        .arg(if fresh {
+            "--initialize-desktop"
+        } else {
+            "--upgrade-desktop"
+        })
         .current_dir(data.parent().unwrap())
         .output()
         .map_err(|e| format!("无法准备本机资料。{e}"))?;
     if !output.status.success() {
         let detail = String::from_utf8_lossy(&output.stderr);
         return Err(format!(
-            "首次使用未能完成。请保留原目录，将首次使用包完整解压到新的本地可写目录后重试。\n{}",
+            "无法启用桌面版。请保留原目录，升级时须完整复制原有 Profile。\n{}",
             detail.trim()
         ));
     }
-    Ok(true)
+    Ok(fresh)
 }
 
 pub(super) fn check(root: &Path) -> Result<(), String> {

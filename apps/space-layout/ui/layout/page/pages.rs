@@ -78,7 +78,7 @@ impl<S: Surface> PageLayout<'_, S> {
                     if s.mixed() {
                         self.button(
                             r(right - 148, y + 14, 145, 32),
-                            "关闭旧版部分归位",
+                            "关闭部分归位",
                             Toggle(idx),
                             false,
                         )

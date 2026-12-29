@@ -7,7 +7,6 @@ pub(super) struct Request {
     arg: Option<String>,
     id: Option<u32>,
     pub(super) intent: isize,
-    pub(super) index_only: bool,
 }
 impl Request {
     pub(super) fn parse(arg: Option<std::ffi::OsString>) -> Result<Self, String> {
@@ -29,13 +28,7 @@ impl Request {
             Some(SETTINGS) => OPEN_SETTINGS,
             _ => isize::from(id.is_some()),
         };
-        let index_only = !space_storage::daily_mode() && arg.as_deref() == Some("--trial-index");
-        Ok(Self {
-            arg,
-            id,
-            intent,
-            index_only,
-        })
+        Ok(Self { arg, id, intent })
     }
     pub(super) fn tab(&self, lib: &Library) -> Option<usize> {
         if let Some(id) = self.id {

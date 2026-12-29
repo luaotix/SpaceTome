@@ -1,18 +1,22 @@
-//! A first-use package has one consumable request beside Modules. A failed
+//! One desktop package supports both startup paths. A failed
 //! initialization can never publish a partially populated daily workspace.
 use crate::{db, devices, maintenance, monitor, paths};
 use anyhow::{ensure, Context, Result};
 use space_storage::{
     bundle, check_file, checked_dir,
-    install::{self, Module, DAILY_MARKER, DAILY_STAMP, FIRST_RUN},
+    install::{self, Module, DAILY_MARKER, DAILY_STAMP, FIRST_RUN, INSTALLED, SETUP, SETUP_STAMP},
     PROFILE_DIR,
 };
 use std::{fs, path::Path};
 
-const REQUEST: &str = "desktop.v1";
+#[derive(Clone, Copy)]
+pub(super) enum Mode {
+    New,
+    Upgrade,
+}
 
-pub(super) fn initialize(exe: &Path) -> Result<()> {
-    let root = install::root_for(exe).context("请完整解压首次使用包")?;
+pub(super) fn initialize(exe: &Path, mode: Mode) -> Result<()> {
+    let root = install::root_for(exe).context("请完整解压桌面版")?;
     ensure!(Module::SpaceData.checked(root)? == exe);
     for module in Module::ALL {
         module.checked(root)?;
@@ -24,10 +28,10 @@ pub(super) fn initialize(exe: &Path) -> Result<()> {
     ] {
         check_file(&paths::at(root, &parts)?)?;
     }
-    create(root)
+    prepare(root, mode)
 }
 
-fn create(root: &Path) -> Result<()> {
+fn prepare(root: &Path, mode: Mode) -> Result<()> {
     paths::local(root.to_str().context("安装路径不可用")?)?;
     for parent in root.ancestors() {
         checked_dir(parent)?;
@@ -37,40 +41,50 @@ fn create(root: &Path) -> Result<()> {
         );
     }
     for name in [
-        PROFILE_DIR,
-        "Rust",
-        "app",
-        "Config",
-        "Settings",
-        "Data",
-        "Runtime",
-        "Backups",
-        "Trial",
+        FIRST_RUN, "Rust", "app", "Config", "Settings", "Data", "Runtime", "Backups", "Trial",
     ] {
         ensure!(
             !paths::at(root, &[name])?.try_exists()?,
-            "此处已有资料或其他版本。请用全新目录，升级请使用「仅更新程序」包。"
+            "此处已有其他资料或上次初始化中断，请解压到新目录"
         );
     }
-    let stage = root.join(FIRST_RUN);
-    checked_dir(&stage)?;
-    let request = stage.join(REQUEST);
+    let request = paths::at(root, &[SETUP])?;
     check_file(&request)?;
-    let mut entries = fs::read_dir(&stage)?;
     ensure!(
-        entries
-            .next()
-            .transpose()?
-            .is_some_and(|e| e.file_name() == REQUEST)
-            && entries.next().is_none()
-            && fs::metadata(&request)?.len() == DAILY_STAMP.len() as u64
-            && fs::read(&request)? == DAILY_STAMP,
-        "首次使用目录不完整或上次准备中断，请解压到新目录"
+        fs::metadata(&request)?.len() == SETUP_STAMP.len() as u64
+            && fs::read(&request)? == SETUP_STAMP,
+        "桌面版文件不完整，请重新解压"
     );
-    drop(entries);
+    let receipt = paths::at(root, &[INSTALLED])?;
+    ensure!(
+        !receipt.try_exists()?,
+        "请勿覆盖解压，请把桌面版解压到新目录"
+    );
+    let profile = paths::at(root, &[PROFILE_DIR])?;
+    match mode {
+        Mode::Upgrade => {
+            // Never create, fix or replace any part of an existing profile.
+            space_storage::installed_profile(root).context("请检查完整的 Profile 和资料标记")?;
+            let stats = paths::at(&profile, &["Data", "SpaceData"])?;
+            checked_dir(&stats)?;
+            bundle::load(&profile).context("个人设置缺失或损坏")?;
+            let main = paths::database(&stats, "SpaceData.db")?;
+            check_file(&main).context("迹录主库缺失或不可用")?;
+            // This validation is only done once when consuming the package
+            // request, never on each ordinary launch.
+            let conn = db::open(&main, false, false)?;
+            db::check(&conn, 4)?;
+            devices::check_identity(&conn)?;
+            return db::install_new(&request, &receipt);
+        }
+        Mode::New => ensure!(!profile.try_exists()?, "这里已有 Profile，未新建或替换资料"),
+    }
 
-    // create_dir arbitrates simultaneous launches even in other sessions.
-    // Never resume a partial tree or delete an unknown file on failure.
+    // Only one launch may stage the workspace. Keep interrupted setup visible
+    // and never resume or delete an unknown directory on the next launch.
+    let stage = root.join(FIRST_RUN);
+    fs::create_dir(&stage)?;
+    checked_dir(&stage)?;
     let data = stage.join("Data");
     fs::create_dir(&data)?;
     checked_dir(&data)?;
@@ -90,10 +104,12 @@ fn create(root: &Path) -> Result<()> {
         monitor::start_empty(&mut conn)?;
         maintenance::verify(&conn)?;
     }
-    // Both moves use MoveFileEx without REPLACE_EXISTING. A Profile that
-    // appeared mid-initialization takes precedence, even if it is empty.
-    db::install_new(&request, &stage.join(DAILY_MARKER))?;
-    db::install_new(&stage, &root.join(PROFILE_DIR))
+    // Both moves refuse to overwrite. Consuming the request first prevents a
+    // missing profile from being silently created again, even after a crash.
+    use std::io::Write;
+    fs::File::create_new(stage.join(DAILY_MARKER))?.write_all(DAILY_STAMP)?;
+    db::install_new(&request, &receipt)?;
+    db::install_new(&stage, &profile)
 }
 
 #[cfg(test)]
@@ -104,8 +120,8 @@ mod tests {
     fn package() -> Result<PathBuf> {
         let root =
             crate::test_output::root().join(format!("首次 安装-{}", space_platform::random_id()?));
-        fs::create_dir_all(root.join(FIRST_RUN))?;
-        fs::write(root.join(FIRST_RUN).join(REQUEST), DAILY_STAMP)?;
+        fs::create_dir_all(&root)?;
+        fs::write(root.join(SETUP), SETUP_STAMP)?;
         Ok(root)
     }
 
@@ -113,7 +129,7 @@ mod tests {
     fn fresh_installations_are_independent_and_consumed_once() -> Result<()> {
         let new = || -> Result<(String, String)> {
             let root = package()?;
-            create(&root)?;
+            prepare(&root, Mode::New)?;
             let profile = space_storage::installed_profile(&root)?;
             assert!(!root.join(FIRST_RUN).exists() && !profile.join("Config").exists());
             assert!(bundle::load(&profile)?.is_empty());
@@ -129,9 +145,9 @@ mod tests {
                 assert!(!db.prepare(&format!("SELECT 1 FROM {table}"))?.exists([])?);
             }
             drop(db);
-            assert!(create(&root).is_err());
+            assert!(prepare(&root, Mode::New).is_err());
             fs::rename(&profile, root.join("saved"))?;
-            assert!(create(&root).is_err());
+            assert!(prepare(&root, Mode::New).is_err());
             assert!(!profile.exists());
             Ok(identity)
         };
@@ -139,6 +155,53 @@ mod tests {
         let (c, d) = new()?;
         assert_ne!(a, c);
         assert_ne!(b, d);
+        Ok(())
+    }
+
+    #[test]
+    fn upgrade_requires_the_complete_profile_and_consumes_only_the_ticket() -> Result<()> {
+        let root = package()?;
+        assert!(prepare(&root, Mode::Upgrade).is_err());
+        assert!(!root.join(PROFILE_DIR).exists());
+        let origin = package()?;
+        prepare(&origin, Mode::New)?;
+        let profile = root.join(PROFILE_DIR);
+        fs::rename(origin.join(PROFILE_DIR), &profile)?;
+        let main = profile.join("Data/SpaceData/SpaceData.db");
+        let hidden = profile.join(DAILY_MARKER);
+        let original = fs::read(&main)?;
+        fs::rename(&main, profile.join("save"))?;
+        assert!(prepare(&root, Mode::Upgrade).is_err());
+        for bad in [&b""[..], b"not a database"] {
+            fs::write(&main, bad)?;
+            assert!(prepare(&root, Mode::Upgrade).is_err());
+            assert_eq!(fs::read(&main)?, bad);
+            assert_eq!(fs::read(root.join(SETUP))?, SETUP_STAMP);
+        }
+        fs::remove_file(&main)?;
+        fs::rename(profile.join("save"), &main)?;
+        let settings = profile.join(bundle::DIR).join(bundle::FILE);
+        let saved = fs::read(&settings)?;
+        fs::write(&settings, b"damaged")?;
+        assert!(prepare(&root, Mode::Upgrade).is_err());
+        assert_eq!(fs::read(&settings)?, b"damaged");
+        assert_eq!(fs::read(root.join(SETUP))?, SETUP_STAMP);
+        fs::write(&settings, &saved)?;
+        fs::write(&hidden, b"wrong")?;
+        assert!(prepare(&root, Mode::Upgrade).is_err());
+        assert_eq!(fs::read(&hidden)?, b"wrong");
+        fs::write(hidden, DAILY_STAMP)?;
+        assert!(prepare(&root, Mode::New).is_err());
+        prepare(&root, Mode::Upgrade)?;
+        assert!(!root.join(SETUP).exists());
+        assert_eq!(fs::read(root.join(INSTALLED))?, SETUP_STAMP);
+        assert_eq!(fs::read(&main)?, original);
+        assert_eq!(fs::read(settings)?, saved);
+        fs::write(root.join(SETUP), SETUP_STAMP)?;
+        assert!(prepare(&root, Mode::Upgrade).is_err());
+        fs::rename(&profile, root.join("saved"))?;
+        assert!(prepare(&root, Mode::New).is_err());
+        assert!(!profile.exists());
         Ok(())
     }
 
@@ -156,15 +219,15 @@ mod tests {
             fs::create_dir_all(root.join(name))?;
             let old = root.join(name).join("original");
             fs::write(&old, b"unchanged")?;
-            assert!(create(&root).is_err());
+            assert!(prepare(&root, Mode::New).is_err());
             assert_eq!(fs::read(old)?, b"unchanged");
             assert!(!root.join(PROFILE_DIR).join(DAILY_MARKER).exists());
             assert!(!root.join(FIRST_RUN).join(bundle::DIR).exists());
         }
         let root = package()?;
-        let ticket = root.join(FIRST_RUN).join(REQUEST);
+        let ticket = root.join(SETUP);
         fs::write(&ticket, b"wrong version")?;
-        assert!(create(&root).is_err());
+        assert!(prepare(&root, Mode::New).is_err());
         assert!(!root.join(PROFILE_DIR).exists());
         assert_eq!(fs::read(&ticket)?, b"wrong version");
         Ok(())

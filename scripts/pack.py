@@ -1,6 +1,5 @@
 """Package the tested Win64 native tools, local-only web assets, notices and documentation."""
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
 import hashlib
 import shutil
 import struct
@@ -8,9 +7,9 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
+import tempfile
 import source_bundle
-from portable import private_path
+from portable import STAGE_PREFIX, distribute, private_path
 from editions import EDITION, BIN, WEB, EXES, SYMBOLS, verify, components
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,43 +87,13 @@ def verify_color_assets(web):
         if path.resolve()!=path or not path.is_file() or digest(path)!=digest(ROOT/"web/color"/name):
             raise RuntimeError(f"Unexpected or outdated color editor asset: {name}")
 
-def portable_guide(out, file, guides):
-    """Keep links within the unpacked guide and point credits to shipped notices."""
-    def link(match):
-        label, href = match.groups()
-        if href.startswith(("#", "https://", "http://", "mailto:")):
-            return match[0]
-        path, sep, anchor = href.partition("#")
-        target = (file.parent / path).resolve()
-        if target.parent == out and target.name in PROJECT_NOTICES:
-            target = out / "licenses/SpaceTome" / target.name
-        elif target.parent == out / "vendor/qcclip":
-            target = out / "licenses/QcClip" / target.name
-        if target.is_relative_to(out / "licenses"):
-            href = Path(os.path.relpath(target, file.parent)).as_posix() + sep + anchor
-        if not target.is_relative_to(out) or (target not in guides and not target.is_file()):
-            return label
-        return f"[{label}]({href})"
-    return re.sub(r"\[([^\]\n]+)\]\(([^)\s]+)\)", link, guides[file])
-
-
-def stage(source_id):
-    """Prepare checked binaries for a local update or a release archive."""
+def stage(source_id, out):
+    """Collect trusted inputs in a private, short-lived staging directory."""
     verify()
     verify_color_assets(WEB)
-    version=tomllib.loads((ROOT/"Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
-    base=ROOT/".artifacts/packages"
-    base.mkdir(parents=True,exist_ok=True)
-    if base.resolve()!=base: raise RuntimeError("Expected normal staging directory")
-    edition = EDITION
-    name="SpaceTome-Trial-"+edition+"-"+version+"-win64"
-    out=base/name
-    number=1
-    while out.exists() or (base/(out.name+".zip")).exists():
-        number+=1
-        out=base/(name+f"-{number}")
-    out.mkdir()
-    print("Staging",out,flush=True)
+    if out.resolve() != out:
+        raise RuntimeError("Expected normal staging directory")
+    print("Staging", out, flush=True)
     for name in EXES:
         src=BIN/name
         modules=set(dlls(src))
@@ -153,22 +122,10 @@ def stage(source_id):
         if file.resolve()!=file or file.is_symlink():raise RuntimeError("A web link was found")
         if file.is_dir():continue
         if rel != Path("index.html") and rel != Path("Render/qjs.exe"):
-            accepted={"color":[".html",".js",".css",".txt"],"src":[".js",".ts"],"assets":[".js",".css",".png",".webp",".txt",".md"],"Render":[".mjs",".txt"]}
+            accepted={"color":[".html",".js",".css",".txt"],"src":[".js",".ts"],"assets":[".js",".css",".webp",".txt",".md"],"Render":[".mjs",".txt"]}
             if file.suffix not in accepted.get(rel.parts[0],[]):raise RuntimeError("Unexpected web asset")
         (out/"web"/rel).parent.mkdir(exist_ok=True,parents=True)
         shutil.copyfile(file,out/"web"/rel)
-    # Developer links refer to the source tree, which is not shipped.
-    usage, marker, _ = (ROOT/"README.md").read_text("utf-8").partition("<!-- source-only -->")
-    if not marker or not usage.strip():
-        raise RuntimeError("Missing portable README section")
-    usage = usage.replace("[迁移资料副本](scripts/migration/README.md)", "按源码 scripts/migration/README.md 迁移资料副本")
-    usage = usage.replace("[准备新安装标记和内置项目 ID](scripts/migration/README.md#产品更名)", "按源码 scripts/migration/README.md 准备新安装标记和内置项目 ID")
-    guides = {out/"README.md": usage.rstrip()+"\n"}
-    (out/"docs").mkdir()
-    for file in ("space-keys.md","space-layout.md","pairs.md","space-notes.md","grid.md","jilu.md","devices.md",
-                 "space-clip.md","personal-data.md"):
-        source=(ROOT/"docs"/file).read_text("utf-8")
-        guides[out/"docs"/file] = source.replace("[离线迁移说明](../scripts/migration/README.md)", "源码中的 scripts/migration/README.md")
     if SYMBOLS:
         from symbols import verify_stage
         verify_stage(out)
@@ -182,45 +139,34 @@ def stage(source_id):
             original = ROOT / "web" / ("src" if folder == "assets" else folder) / name
             if digest(out / "web" / folder / name) != digest(original):
                 raise RuntimeError(f"Outdated web license: {name}")
-    source_bundle.deliver(base, out/"licenses/SpaceTome", source_id, packages)
-    for file in guides:
-        file.write_bytes(portable_guide(out, file, guides).encode("utf-8"))
+    source_bundle.deliver(out.parent, out/"licenses/SpaceTome", source_id, packages)
     files=sorted(f for f in out.rglob("*") if f.is_file())
     if any(private_path(f.relative_to(out).as_posix()) for f in files):
         raise RuntimeError("Unexpected private file in package")
     manifest=out/"SHA256SUMS.txt"
     manifest.write_bytes("".join(f"{digest(f)}  {f.relative_to(out).as_posix()}\n" for f in files).encode())
-    if (out/"Trial").exists(): raise RuntimeError("Unexpected profile")
-    return out
+    return manifest
 
 
 def pack(source_id):
-    out = stage(source_id)
-    base = out.parent
-    edition = EDITION
-    manifest = out/"SHA256SUMS.txt"
-    files = sorted(f for f in out.rglob("*") if f.is_file())
-    subprocess.run([sys.executable,"-B",str(ROOT/"tests/desktop.py"),"--release",str(out)],cwd=ROOT,check=True)
-    subprocess.run([sys.executable,"-B",str(ROOT/"tests/daily_station.py"),"--release",str(out)],cwd=ROOT,check=True)
-    if set(files)!={f for f in out.rglob("*") if f.is_file()}:raise RuntimeError("Package gained files")
-    for line in manifest.read_text("utf-8").splitlines():
-        key,rel=line.split("  ",1)
-        if digest(out/rel)!=key:raise RuntimeError("Packaged file changed")
-    archive=base/(out.name+".zip")
-    with ZipFile(archive,mode="x",compression=ZIP_DEFLATED,compresslevel=9) as z:
-        for file in files:
-            z.write(file, file.relative_to(base))
-    with ZipFile(archive) as z:
-        if z.testzip() or len(z.namelist())!=len(files): raise RuntimeError("ZIP check failed")
-        for path in files:
-            if z.read(path.relative_to(base).as_posix())!=path.read_bytes():
-                raise RuntimeError("Archive content mismatch")
-    print("Verified",archive,digest(archive))
-    from portable import distribute
-    update = distribute(out, edition)
-    fresh = distribute(out, edition, fresh=True)
-    subprocess.run([sys.executable, "-B", str(ROOT/"tests/first_run_station.py"),
-                    "--packages", str(out), str(fresh), str(update)], cwd=ROOT, check=True)
+    base = ROOT / ".artifacts/packages"
+    base.mkdir(parents=True, exist_ok=True)
+    if base.resolve() != base:
+        raise RuntimeError("Expected normal package directory")
+    with tempfile.TemporaryDirectory(dir=base, prefix=STAGE_PREFIX) as temp:
+        out = Path(temp)
+        manifest = stage(source_id, out)
+        verified = manifest.read_bytes()
+        files = {f for f in out.rglob("*") if f.is_file()}
+        subprocess.run([sys.executable, "-B", str(ROOT/"tests/daily_station.py"),
+                        "--release", str(out)], cwd=ROOT, check=True)
+        if manifest.read_bytes() != verified or files != {f for f in out.rglob("*") if f.is_file()}:
+            raise RuntimeError("Staged files or manifest changed")
+        # The allowlist and every staged hash are checked again during packaging.
+        archive = distribute(out, EDITION)
+        subprocess.run([sys.executable, "-B", str(ROOT/"tests/first_run_station.py"),
+                        "--packages", str(out), str(archive)], cwd=ROOT, check=True)
+
 
 def sysroot():
     import os

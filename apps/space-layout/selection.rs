@@ -121,7 +121,7 @@ impl App {
         let p = &mut next.items[i];
         if p.mixed() {
             self.state
-                .status("旧版仅部分开启，请先关闭本方案的自动归位再修改窗口。");
+                .status("只有部分窗口开启了自动归位，请先关闭本方案的自动归位再修改窗口。");
             return Ok(());
         }
         let (now, areas) = screens();

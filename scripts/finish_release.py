@@ -20,9 +20,7 @@ RUN = re.compile(
     r'screens/(?:(?:jflib-picker|coords-small)-(?:96|120|144|168|192)|grid-(?:mixed|light|gray|dark|rgb))\.bmp|'
     r'screens/(?:panel(?:-100|-125|-150|-small|-midnight|-late|-dusk|-style|-body|-font|-digits|-items|-detail|-layout|-network|-alerts|-fallback|-controls|-on|-paused|-am|-pm|-night|-hour|-morning|-history|-focus)?|layouts(?:-empty|-compact)?|main|help(?:-narrow|-on|-word)?|notice-(?:message|one|stack|two))\.bmp'
 )
-PACKAGE = re.compile(r'(?:(?:SpaceTome|SpaceTome-Trial)-Desktop-\d+\.\d+\.\d+-win64|'
-                     r'SpaceTome-Desktop-Win10-x64-\d+\.\d+\.\d+-首次使用|'
-                     r'SpaceTome-Desktop-Win10-x64-\d+\.\d+\.\d+-仅更新程序)(?:-\d+)?\.zip')
+PACKAGE = re.compile(r'SpaceTome-Desktop-\d+\.\d+\.\d+-win64(?:-\d+)?\.zip')
 RECEIPT = 'passed-tests.json'
 
 

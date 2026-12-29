@@ -98,7 +98,7 @@ fn summary(status: DisplayStatus) -> String {
         Spacing::Applied(px) => &format!("让位 +{px}px"),
         Spacing::MissingHost => "无 XAML 宿主",
         Spacing::Unsupported => "未找到端点",
-        Spacing::Incompatible => "旧版组件",
+        Spacing::Incompatible => "等待重载",
         Spacing::Component => "组件缺失或异常",
         Spacing::Unavailable => "让位连接失败",
         Spacing::NoAck => "让位未确认",
@@ -133,7 +133,7 @@ fn layout_and_pagination_are_independent() {
     assert_eq!(summary(status), "轮显 · 让位 +74px · 取色暂停");
     status.mode = DisplayMode::Visible;
     status.spacing = Spacing::Incompatible;
-    assert_eq!(summary(status), "显示中 · 旧版组件 · 取色暂停");
+    assert_eq!(summary(status), "显示中 · 等待重载 · 取色暂停");
     status.spacing = Spacing::MarginChanged;
     assert_eq!(summary(status), "显示中 · 边距被改动 · 取色暂停");
     status.mode = DisplayMode::Fullscreen;

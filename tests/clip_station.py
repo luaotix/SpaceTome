@@ -680,12 +680,14 @@ def exercise():
         assert prefs()==original and style(view,-20)&0x80
         snap('clip-reserved.png')
         key(27)
+        # Key messages are posted. Wait for the saved binding before the
+        # next synchronous click, which can otherwise overtake the queue.
         for row,vk in [(1,ord('J')),(2,ord('K'))]:
             bind(row)
             key(vk,ctrl=True)
+            wait(lambda:prefs()['panels'][row-1]=={'mods':1,'vk':vk},'save panel binding',2)
         snap('clip-keys.png')
-        wait(lambda:json.loads(config.read_text('utf8')).get('panels',[{}])[0].get('vk')==74,'emoji binding')
-        state=json.loads(config.read_text('utf8'))
+        state=prefs()
         assert state['panels']==[{'mods':1,'vk':74},{'mods':1,'vk':75}]
         assert len(state['keys'])==9
         bind(2)
@@ -697,17 +699,18 @@ def exercise():
         bind(2)
         key(ord('J'),ctrl=True)
         key(13)
-        assert prefs()['panels']==state['panels'][::-1]
+        wait(lambda:prefs()['panels']==state['panels'][::-1],'save exchanged bindings',2)
         bind(1)
         key(ord('J'),ctrl=True)
         key(13)
-        assert prefs()==state
+        wait(lambda:prefs()==state,'restore exchanged bindings',2)
         bind(1)
         key(0x2e)
-        assert prefs()['panels'][0]=={'mods':0,'vk':0}
+        cleared={**state,'panels':[{'mods':0,'vk':0},state['panels'][1]]}
+        wait(lambda:prefs()==cleared,'clear only the first panel binding',2)
         bind(1)
         key(ord('J'),ctrl=True)
-        assert prefs()==state
+        wait(lambda:prefs()==state,'restore cleared panel binding',2)
         prefix=254+3*line
         click(a+123,prefix+line/2)
         click(a+214,prefix+1.5*line)
@@ -715,9 +718,9 @@ def exercise():
         snap('clip-prefix.png')
         assert prefs()==state
         key(13)
-        assert prefs()['keys'][1]=={'mods':5,'vk':49}
+        wait(lambda:prefs()['keys'][1]=={'mods':5,'vk':49},'save number prefix',2)
         click(width-55,prefix+line/2)
-        assert prefs()==state
+        wait(lambda:prefs()==state,'reset number prefix',2)
         click(76,335)
         snap('clip-slots.png')
         click(width-82,116)

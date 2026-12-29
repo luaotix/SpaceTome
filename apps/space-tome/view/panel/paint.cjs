@@ -1,6 +1,7 @@
 // Build only. Transparent fourfold symbols are composed on the live panel.
 // Each source cell is 32 × 32, centered on the same 24 × 24 drawing grid.
 const fs=require('node:fs'), path=require('node:path');
+const writeArt=require('../../../../scripts/art_webp.cjs');
 const {chromium}=require('../../../../web/node_modules/playwright-core');
 const logo=fs.readFileSync(path.join(__dirname,'SpaceTome.svg'),'utf8').match(/<path [^>]+>/)[0];
 const symbols = [
@@ -34,6 +35,6 @@ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W*N}" height="${H*N}
   const cv=document.createElement('canvas');cv.width=img.width;cv.height=img.height;const ctx=cv.getContext('2d');ctx.drawImage(img,0,0);
   return cv.toDataURL('image/png').split(',')[1];
  },svg);
- fs.writeFileSync(path.join(__dirname,'art.png'),Buffer.from(bytes,'base64'));
+ writeArt(path.join(__dirname,'art.webp'),Buffer.from(bytes,'base64'));
  } finally{await browser.close()}
 })()
