@@ -20,7 +20,7 @@ impl Painter<'_> {
         self.icon_button(Box2(12, 17, 43, 40), Op::Back, "back", 22);
         self.c.surface(Box2(56, 22, 30, 30), p.strong, 8);
         glyph(&self.c, Box2(59, 25, 24, 24), "s", p.on_accent());
-        self.text(Box2(95, 16, 115, 42), "SpaceTome", 17, p.ink, true, false);
+        self.text(Box2(95, 16, 103, 42), "SpaceTome", 17, p.ink, true, false);
         self.text(Box2(240, 16, 90, 42), "设置", 20, p.ink, true, false);
         if self.p.art == space_theme::Art::Hills {
             mountains(&self.c, Box2(320, 7, 252, 60));
@@ -43,9 +43,9 @@ impl Painter<'_> {
                 _ => None,
             };
             if let Some(group) = group {
-                self.text(Box2(30, y + 2, 100, 31), group, 13, muted, true, false);
+                self.text(Box2(30, y + 2, 94, 31), group, 13, muted, true, false);
                 self.c
-                    .surface(Box2(104, y + 18, 78, 1), art::blend(p.line, p.rim, 0.26), 0);
+                    .surface(Box2(134, y + 18, 48, 1), art::blend(p.line, p.rim, 0.26), 0);
                 y += 34;
             }
             let active = !s.finding() && section == s.options.section;
@@ -65,7 +65,7 @@ impl Painter<'_> {
                 icon,
                 if active { color } else { muted },
             );
-            self.text(Box2(64, y, 132, 40), name, 15, color, active, false);
+            self.text(Box2(61, y, 126, 40), name, 15, color, active, false);
             y += 40;
         }
         if s.finding() {
@@ -187,7 +187,7 @@ impl Painter<'_> {
         } else if hot {
             self.c.surface(r, self.p.hover, 8);
         }
-        self.label(Box2(257, y, 251, 51), key, 15, self.p.ink);
+        self.label(Box2(257, y, 235, 51), key, 15, self.p.ink);
         if hint.contains(" + ") {
             self.keycaps(815, y + 25, hint, hot);
         } else {
@@ -197,11 +197,11 @@ impl Painter<'_> {
     }
     fn switch(&mut self, y: i32, key: &str, hint: &str, on: bool, op: Op) {
         self.toggle(Box2(247, y + 4, 607, 43), on, op);
-        self.label(Box2(257, y, 335, 51), key, 15, self.p.ink);
+        self.label(Box2(257, y, 315, 51), key, 15, self.p.ink);
         self.right(Box2(584, y, 208, 51), hint, 14, self.p.soft);
     }
     fn value(&mut self, y: i32, name: &str, value: &str) {
-        self.label(Box2(257, y, 242, 51), name, 15, self.p.ink);
+        self.label(Box2(257, y, 228, 51), name, 15, self.p.ink);
         if value.contains(" + ") {
             self.keycaps(848, y + 25, value, false);
         } else {
@@ -226,7 +226,7 @@ impl Painter<'_> {
         );
         self.caption(324, "显示数量");
         self.label(
-            Box2(335, 324, 515, 30),
+            Box2(377, 324, 473, 30),
             "每页最多 10 条，使用数字直选时第 10 条对应 0",
             13,
             self.p.soft,

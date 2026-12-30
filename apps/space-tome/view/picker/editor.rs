@@ -127,7 +127,7 @@ pub(super) fn open(
 ) -> Result<(), &'static str> {
     if let Some(window) = current() {
         if !window.picking.get() {
-            window.present(sample);
+            window.present(sample, true);
         }
         return Ok(());
     }
@@ -203,8 +203,15 @@ pub(super) fn open(
         // From here the window procedure owns teardown.
         let hwnd = window.into_raw();
         SetTimer(hwnd, START_TIMER, 20000, None);
-        ShowWindow(hwnd, SW_SHOW);
-        SetForegroundWindow(hwnd);
+        if !crate::activation::show(
+            hwnd,
+            crate::activation::View::Color,
+            true,
+            space_platform::activation::Focus::Managed,
+        ) {
+            DestroyWindow(hwnd);
+            return Ok(());
+        }
     }
     if let Some(rgb) = sample {
         LAST.set(Some(rgb));
@@ -500,17 +507,24 @@ impl Studio {
             self.sync_motion();
         }
     }
-    fn present(&self, rgb: Option<u32>) {
+    fn present(&self, rgb: Option<u32>, activate: bool) {
         if let Some(value) = rgb {
             self.pending.set(Some(value));
             LAST.set(Some(value));
         }
         unsafe {
-            if IsIconic(self.hwnd) != 0 {
-                ShowWindow(self.hwnd, SW_RESTORE);
+            let hidden = IsWindowVisible(self.hwnd) == 0;
+            if activate {
+                crate::activation::show(
+                    self.hwnd,
+                    crate::activation::View::Color,
+                    true,
+                    space_platform::activation::Focus::Managed,
+                );
+            } else if hidden {
+                ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             }
-            if IsWindowVisible(self.hwnd) == 0 {
-                ShowWindow(self.hwnd, SW_SHOW);
+            if hidden {
                 let off = 0i32;
                 DwmSetWindowAttribute(
                     self.hwnd,
@@ -519,8 +533,14 @@ impl Studio {
                     4,
                 );
             }
-            self.resize();
-            SetForegroundWindow(self.hwnd);
+        }
+        self.sync_page(activate);
+    }
+
+    // Loading a page is never a request to restore or foreground the window.
+    fn sync_page(&self, move_focus: bool) {
+        self.resize();
+        unsafe {
             if self.ready.get() {
                 if let Some(controller) = self.controller.get() {
                     if let Some(value) = self.pending.take() {
@@ -533,7 +553,15 @@ impl Studio {
                             self.post(FAILED);
                         }
                     }
-                    let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                    if move_focus
+                        && !self.picking.get()
+                        && space_platform::activation::can_focus(
+                            self.hwnd,
+                            space_storage::isolated_station(),
+                        )
+                    {
+                        let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                    }
                 }
             }
         }
@@ -578,16 +606,7 @@ impl Studio {
         )
     }
     fn displayed(&self) -> bool {
-        unsafe {
-            // Synthetic WebView previews live on a station with no display.
-            // In that one case the window's own style expresses visibility.
-            let shown = if space_storage::isolated_station() {
-                GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0
-            } else {
-                IsWindowVisible(self.hwnd) != 0
-            };
-            shown && IsIconic(self.hwnd) == 0
-        }
+        space_platform::activation::visible(self.hwnd)
     }
     fn motion_level(&self) -> u8 {
         if !self.displayed() || self.picking.get() || !space_platform::gdi::motion::allowed() {
@@ -610,7 +629,7 @@ impl Studio {
         let mut frame = p.web();
         self.motion.set(self.motion_level());
         frame["motion"] = self.motion.get().into();
-        if let Some((_, Some(colors), _)) = p.surface(i32::MAX) {
+        if let Some((_, Some(colors), ..)) = p.surface(i32::MAX) {
             // One transparent, aspect-preserving layer. Never mix it into
             // the captured screen, the measured sample or the color wheel.
             if let Some(data) = edge_png(colors) {
@@ -671,27 +690,34 @@ impl Studio {
             ShowWindow(self.hwnd, SW_HIDE);
         }
         self.resize();
+        let origin = crate::activation::Stamp::at(space_platform::activation::foreground());
         if let Err(error) = picker::pick_start(
             space_storage::isolated_station(),
             crate::view::panel::color_fonts(),
             super::readout(),
             picker::Target::Editor(return_to_editor),
+            || origin.current(),
         ) {
-            return_to_editor(None);
+            return_to_editor(None, origin.current());
             native::notify(self.hwnd, &error);
+        } else if !picker::active() {
+            return_to_editor(None, false);
         }
     }
 }
 
-fn return_to_editor(rgb: Option<u32>) {
+fn return_to_editor(rgb: Option<u32>, activate: bool) {
     if let Some(state) = current() {
         if state.picking.replace(false) {
-            state.present(rgb);
+            state.present(rgb, activate);
         }
     }
 }
 
 unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> isize {
+    if crate::activation::message(hwnd, msg, wp) {
+        return 0;
+    }
     let Some(s) = current().filter(|s| s.hwnd == hwnd) else {
         return DefWindowProcW(hwnd, msg, wp, lp);
     };
@@ -709,7 +735,10 @@ unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> i
     match msg {
         READY if !s.ready.replace(true) => {
             KillTimer(hwnd, START_TIMER);
-            s.present(None);
+            s.sync_page(true);
+            if space_storage::isolated_station() {
+                SetPropW(hwnd, w!("SpaceTome.Test.ColorReady"), 1);
+            }
         }
         FONTS if s.ready.get() => s.send_fonts(),
         THEME if s.ready.get() => s.send_theme(),
@@ -796,6 +825,9 @@ unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> i
                 picker::cancel();
             }
             KillTimer(hwnd, START_TIMER);
+            if space_storage::isolated_station() {
+                RemovePropW(hwnd, w!("SpaceTome.Test.ColorReady"));
+            }
             RemovePropW(hwnd, w!("SpaceTome.Color.Sample"));
             RemovePropW(hwnd, w!("SpaceTome.Color.Page"));
             RemovePropW(hwnd, w!("SpaceTome.Color.Surface"));

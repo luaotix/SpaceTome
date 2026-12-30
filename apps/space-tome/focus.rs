@@ -62,6 +62,8 @@ pub(crate) fn update(h: HWND) {
             },
         });
     }
+    // Publish only after releasing CURRENT. The UI owns RegisterHotKey.
+    crate::clip::foreground_changed();
 }
 impl Watch {
     pub fn start() -> Self {

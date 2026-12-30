@@ -164,14 +164,16 @@ impl Layer {
     }
 }
 
+mod ice;
 pub mod light;
 mod mist;
 pub mod motion;
-/// Colour stops, light ribbon and mist amplitudes. Each decoration
+/// Colour stops, light ribbon, mist and refracted light. Each decoration
 /// is anchored to the entire surface, including on owner-drawn menus.
 pub type Gradient = (
     &'static [(u16, [u32; 5])],
     Option<[u32; 3]>,
+    Option<[u8; 3]>,
     Option<[u8; 3]>,
 );
 
@@ -181,17 +183,16 @@ pub fn control_band(dc: HDC, bounds: windows_sys::Win32::Foundation::RECT, mesh:
     if let Some(peak) = mesh.2 {
         mist::paint(dc, bounds, peak);
     }
+    if let Some(peak) = mesh.3 {
+        ice::paint(dc, bounds, peak);
+    }
 }
 
 /// Draw a two-dimensional colour mesh over an entire window. The same
 /// rectangle may be translated into child coordinates for transparent labels.
 /// Stops are supplied by the caller. A rounded clip preserves the outline.
-pub fn gradient(
-    dc: HDC,
-    mut r: windows_sys::Win32::Foundation::RECT,
-    (stops, light, haze): Gradient,
-    radius: i32,
-) {
+pub fn gradient(dc: HDC, mut r: windows_sys::Win32::Foundation::RECT, mesh: Gradient, radius: i32) {
+    let (stops, light, ..) = mesh;
     if dc == 0 || r.right - r.left < 5 || r.bottom - r.top < 5 || stops.len() < 2 {
         return;
     }
@@ -263,9 +264,7 @@ pub fn gradient(
         if let Some(colors) = light {
             light::paint(dc, r, colors);
         }
-        if let Some(peak) = haze {
-            mist::paint(dc, r, peak);
-        }
+        control_band(dc, r, mesh);
         if let Some(saved) = clip {
             RestoreDC(dc, saved);
         }

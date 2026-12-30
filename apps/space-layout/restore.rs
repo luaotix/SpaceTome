@@ -98,7 +98,7 @@ impl App {
             self.problems = state.errors().to_vec();
             self.state.page = Page::Problems;
             self.state.layout.scroll[1].at = 0;
-            ShowWindow(self.ui.h, SW_SHOW);
+            self.show_panel();
         } else if self.state.exit {
             self.quitting = true
         } else {

@@ -78,6 +78,7 @@ function Invoke-SpaceTomeBuild {
     if ($TestPanel) {
         Invoke-SpaceTomeStep pnpm.cmd @('--dir','web','run','build')
         Invoke-SpaceTomeStep pnpm.cmd @('--dir','web','exec','node','tests/color.mjs')
+        Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-theme','--features','artwork','--lib') + $lock)
         Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-platform','--lib') + $lock + @('--','picker::','navigation::'))
         Initialize-SpaceLayout
         Invoke-SpaceTomeStep cargo (@('build','--release','--workspace','--bins') + $lock)

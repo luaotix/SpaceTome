@@ -6,6 +6,16 @@ use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 type ThreadBound = PhantomData<*mut ()>;
 
+/// Fully client-drawn resizable windows retain native sizing and activation
+/// semantics, but USER32 must not repaint a second frame on focus transitions.
+pub unsafe fn client_frame(h: HWND, msg: u32, w: WPARAM) -> Option<LRESULT> {
+    match msg {
+        WM_NCCALCSIZE | WM_NCPAINT => Some(0),
+        WM_NCACTIVATE => Some(DefWindowProcW(h, msg, w, -1)),
+        _ => None,
+    }
+}
+
 #[must_use]
 pub struct WindowClass(u16, HINSTANCE, ThreadBound);
 impl WindowClass {

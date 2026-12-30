@@ -701,6 +701,23 @@ impl State {
     pub(super) fn form(&mut self, at: Option<usize>) {
         self.options.at = at;
         self.options.confirm = None;
+        for (h, value) in self.edits[2..].iter().zip(self.saved_fields()) {
+            window::set(*h, value);
+        }
+    }
+    // Use the exact same values as the form loader, including a newly
+    // selected site folder. Merely visiting a form is safe to dismiss.
+    pub(super) fn pending_form(&self) -> bool {
+        matches!(
+            self.options.editor,
+            Editor::Site | Editor::Folder | Editor::Type | Editor::Alias
+        ) && self.edits[2..]
+            .iter()
+            .zip(self.saved_fields())
+            .any(|(h, value)| window::text(*h) != value)
+    }
+    fn saved_fields(&self) -> [&str; 3] {
+        let at = self.options.at;
         let pair = match self.options.editor {
             Editor::Site => at
                 .and_then(|i| self.cfg.sites.get(i))
@@ -721,28 +738,25 @@ impl State {
             .alias
             .as_ref()
             .and_then(|row| self.cfg.aliases.get(&row.id));
-        window::set(
-            self.edits[2],
-            if self.options.editor == Editor::Alias {
-                alias.map_or("", String::as_str)
-            } else {
-                name
-            },
-        );
-        window::set(self.edits[3], value);
+        let name = if self.options.editor == Editor::Alias {
+            alias.map_or("", String::as_str)
+        } else {
+            name
+        };
         let folder = at
             .and_then(|i| self.cfg.sites.get(i))
             .map(|s| s.folder.as_str())
             .or(self.options.site_folder.as_deref())
             .unwrap_or("");
-        window::set(
-            self.edits[4],
+        [
+            name,
+            value,
             if self.options.editor == Editor::Site {
                 folder
             } else {
                 ""
             },
-        );
+        ]
     }
     fn commit_form(&mut self) {
         let name = window::text(self.edits[2]);

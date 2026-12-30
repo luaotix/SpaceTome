@@ -300,7 +300,7 @@ fn register(
 pub fn dialog(h: HWND, out: HDC, rect: RECT, gradient: Gradient, level: u8) {
     if h != 0
         && level != 0
-        && (gradient.1.is_some() || gradient.2.is_some())
+        && (gradient.1.is_some() || gradient.2.is_some() || gradient.3.is_some())
         && clock::watch(h)
         && allowed()
     {

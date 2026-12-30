@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct HomeLayout {
+    extra: i32,
     pub cols: usize,
     pub rows: usize,
     pub width: i32,
@@ -15,6 +16,10 @@ pub(super) struct HomeLayout {
 
 impl HomeLayout {
     pub fn new(cfg: &Config, pin_count: usize) -> Self {
+        Self::with_leading(cfg, pin_count, preferences::leading())
+    }
+    fn with_leading(cfg: &Config, pin_count: usize, leading: preferences::Leading) -> Self {
+        let extra = leading.single();
         let n = if cfg.show_pins { pin_count } else { 0 };
         let cols = n.clamp(cfg.min_columns, cfg.max_columns);
         let rows = if cfg.show_pins {
@@ -22,23 +27,35 @@ impl HomeLayout {
         } else {
             0
         };
-        let width = 36 + 99 * cols.min(8) as i32 + 72 * cols.saturating_sub(8) as i32;
+        // Grow the slot before abbreviating names. Five Han characters
+        // still fit at the largest body size in the standard eight columns.
+        let width = 36
+            + 99 * cols.min(8) as i32
+            + 72 * cols.saturating_sub(8) as i32
+            + 3 * leading.body * cols as i32;
         let mut y = 85;
         let mut section = |height| {
             let r = Box2(13, y, width - 26, height);
             y += height + 9;
             r
         };
-        let recent = cfg.show_recent.then(|| section(135));
-        let pins = cfg
-            .show_pins
-            .then(|| section(if rows == 2 { 183 } else { 135 }));
-        let footer = cfg.show_summary.then_some(Box2(20, y + 1, width - 40, 55));
+        let recent = cfg.show_recent.then(|| section(135 + extra));
+        let pins = cfg.show_pins.then(|| {
+            section(if rows == 2 {
+                183 + 2 * extra
+            } else {
+                135 + extra
+            })
+        });
+        let footer = cfg
+            .show_summary
+            .then_some(Box2(20, y + 1, width - 40, 55 + extra));
         Self {
+            extra,
             cols,
             rows,
             width,
-            height: y + 3 + 58 * i32::from(cfg.show_summary),
+            height: y + 3 + (58 + extra) * i32::from(cfg.show_summary),
             recent,
             pins,
             footer,
@@ -76,7 +93,7 @@ impl HomeLayout {
         let x = |i: i32| 20 + i * (self.width - 36) / self.cols as i32;
         let y = if pins { self.pins } else { self.recent }.unwrap().1;
         let offset = if compact {
-            35 + (pos / self.cols) as i32 * 71
+            35 + (pos / self.cols) as i32 * (71 + self.extra)
         } else {
             38
         };
@@ -84,7 +101,7 @@ impl HomeLayout {
             x(col),
             y + offset,
             x(col + 1) - 5 - x(col),
-            if compact { 68 } else { 88 },
+            (if compact { 68 } else { 88 }) + self.extra,
         )
     }
 
@@ -196,6 +213,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn large_type_keeps_both_pin_rows_and_the_summary_separate() {
+        for cols in 6..=12 {
+            let cfg = Config {
+                min_columns: cols,
+                max_columns: cols,
+                pin_rows: 2,
+                ..Default::default()
+            };
+            for extra in 0..=10 {
+                let g = HomeLayout::with_leading(
+                    &cfg,
+                    2 * cols,
+                    preferences::Leading {
+                        body: extra,
+                        secondary: extra,
+                    },
+                );
+                assert!(g.cell(false, 0).2 - 4 >= 80 + 2 * extra);
+                let recent = g.cell(false, 0);
+                let pin = g.cell(true, 0);
+                let lower = g.cell(true, cols);
+                let footer = g.footer.unwrap();
+                assert!(recent.1 + recent.3 < pin.1);
+                assert_eq!(pin.1 + pin.3 + 3, lower.1);
+                assert!(lower.1 + lower.3 < footer.1);
+                assert!(footer.1 + footer.3 <= g.height);
+                assert_eq!(
+                    g.framing(space_theme::palette("NordLight"), false)
+                        .unwrap()
+                        .horizon,
+                    248 + extra
+                );
+            }
+        }
+    }
     #[test]
     fn width_wrap_and_hidden_sections() {
         let mut c = Config::default();

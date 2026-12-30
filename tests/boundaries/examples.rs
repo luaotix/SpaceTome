@@ -11,6 +11,33 @@ fn check(path: &str, src: &str) -> Vec<String> {
 }
 
 #[test]
+fn foreground_requests_belong_to_the_shared_activation_module() {
+    let popup = "apps/space-tome/view/tool.rs";
+    for call in [
+        "fn show() { SetForegroundWindow(h); }",
+        "fn show() { win::AllowSetForegroundWindow(pid); }",
+        "use win::SetForegroundWindow as raise;",
+        "fn show() { let raise = win::SetForegroundWindow; }",
+        "fn show() { run!(SetForegroundWindow(h)); }",
+    ] {
+        assert!(!check(popup, call).is_empty(), "{call}");
+    }
+    assert!(check(
+        popup,
+        "fn show() { activation::present(h, focus, false, valid); }"
+    )
+    .is_empty());
+    let raw = "fn apply() { SetForegroundWindow(h); }";
+    assert!(check("crates/platform/activation.rs", raw).is_empty());
+    assert!(!check("apps/space-tome/frame.rs", raw).is_empty());
+    assert!(check(
+        "apps/space-tome/frame.rs",
+        "fn track() { SetForegroundWindow(h); }"
+    )
+    .is_empty());
+}
+
+#[test]
 fn pure_requires_unconditional_crate_forbid() {
     let accepted = |s| forbidden(&syn::parse_file(s).unwrap());
     assert!(accepted("#![forbid(unsafe_code, unused_imports)]"));

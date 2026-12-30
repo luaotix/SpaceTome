@@ -125,8 +125,9 @@ def exercise():
         preference.parent.mkdir(exist_ok=True,parents=True)
         original=preference.read_bytes() if preference.exists() else None
         try:
-            papers={"Nord":0x101e30, "Glass":0xeaf1fc, "Senyu":0xf8f8f2}
-            cases=[(name,False) for name in papers]+[("Senyu",True),("Senyu",False),("Nord",False)]
+            papers={"Nord":0x101e30, "Glass":0xeaf1fc, "Senyu":0xf8f8f2, "NordLight":0xbfcfe0}
+            cases=[("Glass",False),("Senyu",False),("NordLight",False),
+                   ("NordLight",True),("NordLight",False),("Nord",False)]
             for seq,(theme,fixed) in enumerate(cases,first):
                 modules={'Tools':{'Mode':'Fixed','Theme':'Glass'}} if fixed else {}
                 pending=frames/'test.pending'
@@ -464,6 +465,17 @@ def exercise():
             host,client=restarted(0)
             assert writing(client)['words']==117
             print('PASS completed export distinguished from failed host restart; manual relaunch verified')
+            # Use the actual migration tool command with the verified host.
+            # Test after the empty-profile and export checks so the synthetic
+            # note does not change their independent input fixtures.
+            click(212)
+            notes=wait(lambda:find("SpaceNotes.Window",None),"companion via transfer")
+            wait(lambda:visible(notes) and prop(notes,"SpaceTome.Test.RevealReply"),
+                 "host validated notes opened by the transfer command")
+            assert active_host()==host and pid(notes)!=pid(window)
+            click(212)
+            wait(lambda:not find("SpaceNotes.Window",None),"close notes via transfer")
+            print("PASS transfer toolbar opens and closes the paired notes through the same host")
         finally:
             post(window,0x10,0,0)
             assert proc.wait(8)==0

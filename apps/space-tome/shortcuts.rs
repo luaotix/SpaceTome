@@ -26,10 +26,13 @@ pub(crate) const PIN_WINDOW: Shortcut = key(2, 68);
 pub(crate) const FILTERS: [Shortcut; 3] = [key(6, 68), key(2, 84), key(2, 82)];
 
 impl Shortcut {
-    // This binding can be reserved by the IME. Keep its input-engine route
-    // available even when RegisterHotKey cannot acquire the native token.
-    pub(crate) fn input_fallback(self) -> bool {
-        self == key(2, 32)
+    // The same mapping owns a short space tap and its longer prefixes.
+    // Such a tap remains usable through the input engine on a native
+    // registration conflict. Standalone OS shortcuts keep conflict checks.
+    pub(crate) fn shared_space(self, mut keys: impl Iterator<Item = Shortcut>) -> bool {
+        self.key_code == 32
+            && (1..=7).contains(&self.mods)
+            && keys.any(|k| k.mods == (self.mods | SPACE))
     }
 
     pub fn label(self) -> String {
@@ -384,7 +387,7 @@ impl Bindings {
             };
             if r.acquire(h) {
                 regs.push(r)
-            } else if !k.input_fallback() {
+            } else if !k.shared_space(keys.values().copied()) {
                 failed.push(id)
             }
         }
@@ -416,7 +419,8 @@ impl Bindings {
         self.registered = regs;
         self.unavailable = failed;
         let token = if launch.mods & SPACE != 0
-            || (launch.input_fallback() && !self.registered.iter().any(|r| r.action == 0))
+            || (launch.shared_space(keys.values().copied())
+                && !self.registered.iter().any(|r| r.action == 0))
         {
             33
         } else {
@@ -428,6 +432,20 @@ impl Bindings {
         publish(functions, keys.clone());
         self.active = keys;
         Ok(token)
+    }
+}
+
+#[test]
+fn space_ownership_follows_the_current_mapping() {
+    for mask in 1..=7 {
+        let short = key(mask, 32);
+        for terminal in [0, 53, 75, 118] {
+            let prefix = key(SPACE | mask, terminal);
+            assert!(short.shared_space([prefix].into_iter()));
+            assert!(!key(mask, 75).shared_space([prefix].into_iter()));
+            assert!(!short.shared_space([key(SPACE | (mask ^ 1), terminal)].into_iter()));
+        }
+        assert!(!short.shared_space([short, key(SPACE, 114)].into_iter()));
     }
 }
 

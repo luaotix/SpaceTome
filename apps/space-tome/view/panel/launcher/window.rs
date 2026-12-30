@@ -303,7 +303,16 @@ pub(crate) fn hwnd() -> HWND {
     ACTIVE.with(Cell::get)
 }
 pub(crate) fn open_module(settings: bool) {
-    use_state(|s| s.reveal((!settings).then_some(Tab::Monitor), settings));
+    use_state(|s| {
+        let same = if settings {
+            s.page == Page::Settings
+        } else {
+            s.display() == Some(Tab::Monitor)
+        };
+        if !s.switch_existing(same) {
+            s.reveal((!settings).then_some(Tab::Monitor), settings);
+        }
+    });
 }
 pub(crate) fn open() {
     use_state(|s| s.reveal(Some(Tab::Today), false));
@@ -494,25 +503,33 @@ impl State {
         self.publish_config_state();
         let key = self.cfg.hotkey;
         keys::bind(self.h, (self.hotkey != 0).then_some(key));
-        keys::native_ctrl(
-            if !cfg!(test)
-                && key.input_fallback()
-                && (1..=32).contains(&self.hotkey)
-                && !space_storage::isolated_station()
-                && space_storage::daily_mode()
-            {
-                self.hotkey as u32
-            } else {
-                0
-            },
-        );
         let globals = shortcuts::GLOBALS.into_iter().map(|id| self.key_for(id));
-        keys::chords(globals.clone());
+        let prefixes = hotkey::LOCAL
+            .into_iter()
+            .filter(|&id| hotkey::is_prefix(id))
+            .map(|id| self.key_for(id));
+        keys::chords(globals.clone().chain(prefixes));
         keys::extra_spaces(
             globals.filter(|k| {
-                k.input_fallback() || self.bindings.registered.iter().any(|r| r.key == *k)
+                !self
+                    .bindings
+                    .unavailable
+                    .iter()
+                    .any(|&id| self.key_for(id) == *k)
             }),
             hotkey::LOCAL.into_iter().map(|id| self.key_for(id)),
+        );
+        keys::registrations(
+            self.bindings
+                .registered
+                .iter()
+                .filter(|r| {
+                    r.key.key_code == 32
+                        && !cfg!(test)
+                        && !space_storage::isolated_station()
+                        && space_storage::daily_mode()
+                })
+                .map(|r| (r.key.mods, r.token)),
         );
         if !space_storage::isolated_station() && !cfg!(test) {
             unsafe {
@@ -528,16 +545,10 @@ impl State {
             }
         }
     }
-    pub(super) fn focus(&self) {
-        if !self.visible {
-            return;
-        }
-        let edit = if self.page == Page::Settings {
+    fn focus_target(&self) -> HWND {
+        if self.page == Page::Settings {
             if self.native_page.is_some() {
-                if unsafe { editor::focus_edit() } {
-                    return;
-                }
-                settings_hwnd()
+                editor::edit_target().unwrap_or_else(settings_hwnd)
             } else if self.options.recording.is_some() || self.options.prefix.is_some() {
                 self.h
             } else if shown(self.edits[2]) {
@@ -547,35 +558,71 @@ impl State {
             }
         } else {
             self.edits[0]
-        };
-        unsafe {
-            SetFocus(edit);
+        }
+    }
+    pub(super) fn focus(&self) {
+        if !self.visible {
+            return;
+        }
+        space_platform::activation::Focus::Control(self.focus_target())
+            .apply(self.h, cfg!(test) || space_storage::isolated_station());
+        self.publish_focus();
+    }
+    fn present(&mut self, edit: Option<usize>) {
+        let focus = edit
+            .map(|idx| self.edits[idx])
+            .filter(|&h| shown(h))
+            .unwrap_or_else(|| self.focus_target());
+        if crate::activation::show(
+            self.h,
+            crate::activation::PANEL,
+            self.pinned,
+            space_platform::activation::Focus::Control(focus),
+        ) {
+            unsafe {
+                self.glass.follow(self.h);
+            }
+        } else {
+            self.visible = space_platform::activation::visible(self.h);
         }
         self.publish_focus();
     }
-    pub(super) fn invoke(&mut self) {
+    // The launcher key targets the whole panel. A module key targets its
+    // own page, so switching between settings and monitor remains navigation.
+    fn switch_existing(&mut self, same: bool) -> bool {
+        use crate::activation::{self, Transition};
         if self.modal {
+            return true;
+        }
+        if !self.visible {
+            return false;
+        }
+        let protected = self.interaction_busy()
+            || self.page == Page::Settings
+                && (self.pending_form()
+                    || self
+                        .native_page
+                        .is_some_and(|(page, _)| editor::draft(page)));
+        match activation::transition(self.h, same, protected) {
+            Transition::Open => return false,
+            Transition::Recall => {
+                let from = activation::current_target();
+                if from != 0 && from != self.h {
+                    self.previous = from;
+                }
+                self.present(None);
+            }
+            Transition::Dismiss => self.dismiss(true),
+            Transition::Busy => {}
+        }
+        true
+    }
+
+    pub(super) fn invoke(&mut self) {
+        if self.switch_existing(true) {
             return;
         }
-        if self.visible {
-            if unsafe { GetForegroundWindow() } == self.h || space_storage::isolated_station() {
-                crate::activation::finish("再次按键收起");
-                self.dismiss(true);
-            } else {
-                // A panel pinned behind another app is still the same open page.
-                self.previous = unsafe { GetForegroundWindow() };
-                crate::activation::show(
-                    self.h,
-                    crate::activation::PANEL,
-                    self.pinned,
-                    |activate| {
-                        if activate {
-                            self.focus();
-                        }
-                    },
-                );
-            }
-        } else if let Some(closed) = self
+        if let Some(closed) = self
             .closed
             .take()
             .filter(|c| c.within(self.cfg.resume_seconds, Instant::now()))
@@ -683,22 +730,7 @@ impl State {
         }
         self.visible = true;
         self.arrange(true);
-        crate::activation::show(self.h, crate::activation::PANEL, self.pinned, |activate| {
-            unsafe {
-                self.glass.follow(self.h);
-            }
-            if !activate {
-                return;
-            }
-            if let Some(edit) = edit.map(|idx| self.edits[idx]).filter(|&h| shown(h)) {
-                unsafe {
-                    SetFocus(edit);
-                }
-                self.publish_focus();
-            } else {
-                self.focus();
-            }
-        });
+        self.present(edit);
         self.invalidate();
     }
     pub(super) fn remember(&mut self) {
@@ -717,6 +749,7 @@ impl State {
             return;
         }
         self.visible = false;
+        self.stop_icons();
         space_platform::gdi::motion::stop(self.h);
         // Preserve navigation, never an armed recorder, destructive prompt
         // or drag. Hide the child too so live reads pause until reopening.
@@ -749,10 +782,7 @@ impl State {
         unsafe {
             KillTimer(self.h, TIMER);
             self.glass.hide();
-            ShowWindow(self.h, SW_HIDE);
-            if restore && self.previous != 0 && IsWindow(self.previous) != 0 {
-                SetForegroundWindow(self.previous);
-            }
+            space_platform::activation::leave(self.h, restore.then_some(self.previous), true);
         }
         self.remember();
         self.composing = false;
@@ -814,6 +844,9 @@ thread_local! {
     pub(super) static COLORS:Cell<(u32,[u32;2],[HBRUSH;2])>=const{Cell::new((0,[0;2],[0;2]))};
 }
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if crate::activation::message(h, msg, wp) {
+        return 0;
+    }
     if buttons(msg, wp, lp) {
         return 1;
     }
@@ -839,7 +872,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             return space_storage::fixture::paint(h, space_theme::Module::Host, wp)
         }
         WM_PRINTCLIENT | WM_PAINT => {
-            if use_state(|s| s.paint(if msg == WM_PAINT { 0 } else { wp as _ })).is_some() {
+            if use_state(|s| {
+                if msg == WM_PAINT {
+                    s.sync_icons(s.appearance.settings().motion);
+                    s.paint(0);
+                } else {
+                    s.paint(wp as _);
+                }
+            })
+            .is_some()
+            {
                 return 0;
             }
         }
@@ -849,11 +891,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 s.style_key.0 = 0;
                 s.arrange(false)
             });
-        }
-        WM_TIMER if crate::activation::settled(h, wp) => return 0,
-        crate::activation::CHECK => {
-            crate::activation::confirm(h, wp);
-            return 0;
         }
         keys::PREFIX_SPACE => {
             use_state(|s| {
@@ -882,8 +919,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             return 0;
         }
+        keys::FIXTURE_EDGE => return keys::fixture_edge(h, wp, lp),
         keys::CAPTURE | keys::CHORD => {
-            let ticket = (wp >> 8) as u32;
+            let message = wp;
             let wp = wp & 255;
             let dispatch =
                 || {
@@ -899,7 +937,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                                 s.assign_function(id, k);
                             }
                         } else if s.options.recording.is_none()
-                            && (k.mods > prefs::SPACE || k.key_code == 32)
+                            && (k.mods >= prefs::SPACE || k.key_code == 32)
                         {
                             if k.key_code == 32
                                 && s.visible
@@ -914,10 +952,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                         }
                     });
                 };
-            if msg == keys::CHORD && ticket != 0 {
-                crate::activation::Trace(ticket).delivered(dispatch);
-            } else {
+            if msg == keys::CAPTURE {
                 dispatch();
+            } else if let Some(request) = keys::receive(message, lp) {
+                request.deliver(dispatch);
             }
             return 0;
         }
@@ -945,7 +983,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             return 0;
         }
-        keys::CHOOSE => {
+        keys::CHOOSE | keys::CONFIRM => {
             use_state(|s| {
                 if s.visible
                     && s.generation == lp as usize
@@ -954,7 +992,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     && GetFocus() == s.edits[0]
                     && (space_storage::isolated_station() || GetForegroundWindow() == h)
                 {
-                    s.choose_number(wp / 10, wp % 10);
+                    if msg == keys::CHOOSE {
+                        s.choose_number(wp / 10, wp % 10);
+                    } else if let Some(third) = keys::take_tap(h, wp, s.generation) {
+                        s.confirm_space(third);
+                    }
                 }
             });
             return 0;
@@ -982,7 +1024,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             return 0;
         }
-        WM_TIMER if matches!(wp, feedback::NUMBERS | feedback::TIP) => {
+        WM_TIMER if matches!(wp, feedback::NUMBERS | feedback::TIP | feedback::ICONS) => {
             use_state(|s| s.feedback_timer(wp));
             return 0;
         }
@@ -1068,7 +1110,18 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 s.hour = None;
             });
         }
-        WM_ENTERSIZEMOVE | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_CANCELMODE => {
+        WM_CANCELMODE => {
+            use_state(|s| {
+                s.dismiss_tip();
+                if let Some((op, _, _)) = s.down {
+                    if s.hits.iter().any(|h| h.icon && h.op == op) {
+                        s.down = None;
+                        s.damage(Some(op));
+                    }
+                }
+            });
+        }
+        WM_ENTERSIZEMOVE | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
             use_state(|s| s.dismiss_tip());
         }
         WM_MOUSEWHEEL => {

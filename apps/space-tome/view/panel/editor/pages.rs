@@ -46,7 +46,7 @@ impl Ui {
         }
         label(
             c,
-            Box2(33, y, 97, 44),
+            Box2(33, y, 118, 44),
             name,
             14,
             theme().ink,
@@ -55,7 +55,7 @@ impl Ui {
         );
         label(
             c,
-            Box2(133, y, 206, 44),
+            Box2(155, y, 184, 44),
             value,
             13,
             theme().strong,
@@ -87,7 +87,15 @@ impl Ui {
         );
         switch(c, 325, y + 12, on)
     }
-    pub(super) fn step(&mut self, c: &Canvas, y: i32, name: &str, n: i32, i: usize) {
+    pub(super) fn step(
+        &mut self,
+        c: &Canvas,
+        y: i32,
+        name: &str,
+        n: i32,
+        i: usize,
+        limits: Option<(i32, i32)>,
+    ) {
         label(
             c,
             Box2(33, y, 174, 44),
@@ -98,11 +106,16 @@ impl Ui {
             false,
         );
         for (x, s, d) in [(226, "−", -1), (326, "+", 1)] {
-            self.button(c, Box2(x, y + 6, 34, 32), s, Op::Step(i, d), false);
+            let area = Box2(x, y + 6, 34, 32);
+            if limits.is_some_and(|(lo, hi)| (d < 0 && n <= lo) || (d > 0 && n >= hi)) {
+                label(c, area, s, 14, theme().muted(), DT_CENTER, false);
+            } else {
+                self.button(c, area, s, Op::Step(i, d), false);
+            }
         }
         label(
             c,
-            Box2(260, y, 66, 44),
+            Box2(264, y, 58, 44),
             &format!("{n}{}", if i == 3 { "%" } else { "" }),
             14,
             theme().ink,

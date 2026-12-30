@@ -175,7 +175,7 @@ impl State {
         {
             let y = 161 + 44 * i as i32;
             rule(c, y);
-            ui.step(c, y, s, n, i)
+            ui.step(c, y, s, n, i, None)
         }
         rule(c, 293);
         ui.toggle(c, 293, "文字加粗", v.bold, Op::Bold);

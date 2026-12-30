@@ -1,5 +1,7 @@
 use space_core::engine::Tool;
-use space_protocol::window::{LayoutMode, LAYOUT_MODE, SPACE_LAYOUT, SPACE_NOTES, TOGGLE};
+use space_protocol::window::{
+    LayoutMode, LAYOUT_MODE, REVEAL_ONLY, SPACE_LAYOUT, SPACE_NOTES, TOGGLE,
+};
 pub use space_protocol::window::{OPACITY, PAGE};
 use std::{
     mem::zeroed,
@@ -91,6 +93,13 @@ pub fn open(tool: Tool) -> Result<(), String> {
     let base = std::env::current_exe().map_err(|e| e.to_string())?;
     let path = module.companion(&base);
     let window = matching_window(cls, &path, mode);
+    use crate::activation::{self, View};
+    use space_platform::activation as platform;
+    let view = if tool == Tool::SpaceLayout {
+        View::Layout
+    } else {
+        View::Notes
+    };
     unsafe {
         if matches!(tool, Tool::PageUp | Tool::PageDown) {
             if window == 0
@@ -109,20 +118,37 @@ pub fn open(tool: Tool) -> Result<(), String> {
             {
                 return Err("翻屏请求未送达。".into());
             }
+        } else if !activation::ready() {
+            return Ok(());
         } else if window != 0 {
             let mut pid = 0;
             GetWindowThreadProcessId(window, &mut pid);
-            AllowSetForegroundWindow(pid);
-            if PostMessageW(window, TOGGLE, 0, 0) == 0 {
-                return Err("面板切换失败。".into());
-            }
+            let message = match activation::intent() {
+                activation::Intent::Toggle => TOGGLE,
+                activation::Intent::Open => REVEAL_ONLY,
+            };
+            let trace = activation::take_trace(view);
+            let granted =
+                platform::post_toggle(window, pid, message, trace.0 as usize).map_err(|_| {
+                    trace.mark("请求投递失败");
+                    "面板切换失败。"
+                })?;
+            activation::sent(view, trace, pid, granted);
         } else {
             space_storage::check_file(&path).map_err(|e| format!("配套程序不可用。{e}"))?;
             let mut proc = Command::new(&path);
             proc.current_dir(path.parent().unwrap());
             proc.arg("--daily");
-            proc.spawn()
-                .map_err(|e| format!("无法启动 {} · {e}", path.display()))?;
+            if !activation::ready() {
+                return Ok(());
+            }
+            let trace = activation::take_trace(view);
+            platform::Launch::prepare(&mut proc, trace.0 as usize);
+            let child = proc.spawn().map_err(|e| {
+                trace.mark("配套程序启动失败");
+                format!("无法启动 {} · {e}", path.display())
+            })?;
+            activation::sent(view, trace, child.id(), platform::grant(child.id()));
         }
     }
     Ok(())

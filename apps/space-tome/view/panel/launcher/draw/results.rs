@@ -100,13 +100,15 @@ impl Painter<'_> {
         if s.count() == 0 {
             self.center(Box2(25, 127, w - 52, 41), "还没有搜索记录", 15, self.p.soft);
         }
+        let height = self.style.leading().history();
         for (i, term) in s.cfg.history.iter().take(s.limit()).enumerate() {
-            let y = 122 + 46 * i as i32;
-            let bg = self.stripe(Box2(20, y, w - 40, 43), i, Op::Row(i));
-            self.badge(i, y + 21, self.selected(i), bg);
-            glyph(&self.c, Box2(79, y + 11, 20, 20), "history", self.p.soft);
-            self.label(Box2(116, y, w - 225, 42), term, 16, self.p.ink);
-            self.button(Box2(w - 72, y + 4, 40, 35), "×", Op::DeleteHistory(i));
+            let y = 122 + height * i as i32;
+            let cy = y + (height - 3) / 2;
+            let bg = self.stripe(Box2(20, y, w - 40, height - 3), i, Op::Row(i));
+            self.badge(i, cy, self.selected(i), bg);
+            glyph(&self.c, Box2(79, cy - 10, 20, 20), "history", self.p.soft);
+            self.item_name(Box2(116, y, w - 225, height - 3), term, 17, DT_LEFT);
+            self.button(Box2(w - 72, cy - 17, 40, 35), "×", Op::DeleteHistory(i));
         }
     }
     fn filter_header(&mut self) {
@@ -250,7 +252,8 @@ impl Painter<'_> {
             self.button(Box2(w - 107, 85, 85, 32), "返回  ›", Op::Back);
             y = 125;
         }
-        let height = if s.file_mode { 54 } else { 48 };
+        let leading = self.style.leading();
+        let height = leading.result(s.file_mode);
         if s.count() == 0 {
             let r = Box2(20, y, w - 40, height - 4);
             if s.file_mode {
@@ -272,25 +275,34 @@ impl Painter<'_> {
             let x = if badge { 73 } else { 36 };
             self.icon(item, Box2(x, cy - 15, 30, 30), bg);
             if matches!(item.source, Source::Disk(_)) {
-                self.label(
-                    Box2(x + 45, cy - 23, w - x - 85, 24),
+                let name_height = 24 + leading.body + leading.single() / 4;
+                self.item_name(
+                    Box2(x + 45, y + 2, w - x - 85, name_height),
                     &item.name,
                     17,
-                    self.p.ink,
+                    DT_LEFT,
                 );
                 let dir = Path::new(&item.path)
                     .parent()
                     .and_then(|s| s.to_str())
                     .unwrap_or(&item.path);
                 if self.c.dc != 0 {
-                    self.path(Box2(x + 45, cy + 1, w - x - 85, 20), dir);
+                    self.path(
+                        Box2(
+                            x + 45,
+                            y + 3 + name_height,
+                            w - x - 85,
+                            height - 9 - name_height,
+                        ),
+                        dir,
+                    );
                 }
             } else {
-                self.label(
+                self.item_name(
                     Box2(x + 45, y, w - 381, height - 4),
                     &item.name,
                     17,
-                    self.p.ink,
+                    DT_LEFT,
                 );
                 if self.c.dc != 0 {
                     self.right(
@@ -322,6 +334,22 @@ impl Painter<'_> {
             self.pager(y + 3, s.results.total, s.results.start, s.limit());
         }
     }
+    /// Keep a row of names on one baseline. Long user-provided names may
+    /// lose a little size before ellipsising, not most of their legibility.
+    pub(super) fn item_name(&self, r: Box2, text: &str, size: i32, flags: u32) {
+        let px = self.style.text_size(size);
+        super::super::super::preferences::fit(
+            &self.c,
+            r,
+            text,
+            px,
+            (px * 4 / 5).max(11),
+            self.p.ink,
+            flags,
+            self.style.bold,
+            &self.style.font,
+        );
+    }
     fn path(&mut self, r: Box2, text: &str) {
         self.aligned(r, text, 13, self.p.soft, DT_PATH_ELLIPSIS);
     }
@@ -329,20 +357,17 @@ impl Painter<'_> {
         self.aligned(r, text, size, color, DT_RIGHT | DT_END_ELLIPSIS);
     }
     fn aligned(&mut self, r: Box2, text: &str, size: i32, color: u32, flags: u32) {
-        if text.is_empty() || !self.c.visible(r) {
-            return;
-        }
-        let px = (size as f64 * self.c.s).round() as i32;
-        let f = typeface::for_label(
+        let size = self.style.text_size(size);
+        super::super::super::preferences::fit(
+            &self.c,
+            r,
+            text,
+            size,
+            size,
+            color,
+            flags,
+            self.style.bold,
             &self.style.font,
-            px,
-            if self.style.bold { 600 } else { 400 },
         );
-        unsafe {
-            let _font = Selection::select(self.c.dc, f.raw());
-            SetTextColor(self.c.dc, rgb(color));
-            SetBkMode(self.c.dc, TRANSPARENT as i32);
-            super::super::super::preferences::single(self.c.dc, text, r.rect(self.c.s), flags);
-        }
     }
 }

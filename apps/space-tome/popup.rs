@@ -1,6 +1,6 @@
 //! Modified from QcClip (Apache-2.0), window_visibility.rs, main/mod.rs and
 //! platform/{input,window}.rs. See vendor/qcclip/ORIGIN.md for the revision.
-//! SpaceTome has two native views, one UI queue and an existing input hook.
+//! The transient views share one UI queue and the existing input hook.
 //! A reveal owns its subscription until hidden, pinned or superseded.
 use crate::activation::{Trace, View};
 use std::{
@@ -21,6 +21,51 @@ use windows_sys::Win32::{
 
 pub(crate) const DOWN: u32 = WM_APP + 324;
 pub(crate) const SWITCH: u32 = WM_APP + 325;
+const BLUR: u32 = WM_APP + 326;
+
+/// Simple transient tools have no nested editor or inline menu to unwind.
+/// They still receive a ticketed click if Windows never activated them and
+/// no WM_ACTIVATE/WA_INACTIVE pair can arrive.
+pub(crate) fn transient(h: HWND, msg: u32, w: WPARAM, l: LPARAM, on_hide: impl FnOnce()) -> bool {
+    if crate::activation::message(h, msg, w) {
+        return true;
+    }
+    if msg == WM_ACTIVATE && w as u16 == WA_INACTIVE as u16 {
+        if session(h).is_some_and(|s| !s.fixed) {
+            defer_blur(h, BLUR);
+        }
+        return true;
+    }
+    if !matches!(msg, DOWN | SWITCH | BLUR) {
+        return false;
+    }
+    if let Some(cause) = event(h, msg, w, l) {
+        if let Some(s) = session(h) {
+            let busy = unsafe { GetCapture() == h };
+            if dismiss(
+                h,
+                space_platform::activation::visible(h),
+                s.fixed,
+                busy,
+                cause,
+            ) {
+                on_hide();
+                unsafe {
+                    ShowWindow(h, SW_HIDE);
+                }
+            }
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+pub(crate) unsafe fn flush_blur(h: HWND) {
+    let mut m = std::mem::zeroed();
+    while PeekMessageW(&mut m, h, BLUR, BLUR, PM_REMOVE) != 0 {
+        DispatchMessageW(&m);
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum OutsideClickAction {
@@ -49,13 +94,35 @@ struct Listener {
     window: AtomicIsize,
     ticket: AtomicUsize,
 }
-static LISTENERS: [Listener; 2] = [const {
+const COUNT: usize = 4;
+static LISTENERS: [Listener; COUNT] = [const {
     Listener {
         window: AtomicIsize::new(0),
         ticket: AtomicUsize::new(0),
     }
-}; 2];
+}; COUNT];
 static DOWN_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+
+static LAST_DOWN: AtomicUsize = AtomicUsize::new(0);
+thread_local! { static LAST_SWITCH: Cell<u32> = const { Cell::new(0) }; }
+
+fn fresh_message(when: u32, now: u32, click: u32, switch: u32) -> bool {
+    now.wrapping_sub(when) <= 400
+        && [click, switch]
+            .into_iter()
+            .all(|time| time == 0 || now.wrapping_sub(time) >= now.wrapping_sub(when))
+}
+
+pub(crate) fn current_message() -> bool {
+    unsafe {
+        fresh_message(
+            GetMessageTime() as u32,
+            GetTickCount64() as u32,
+            LAST_DOWN.load(Ordering::Acquire) as u32,
+            LAST_SWITCH.get(),
+        )
+    }
+}
 
 pub(crate) fn down_sequence() -> usize {
     DOWN_SEQUENCE.load(Ordering::Relaxed)
@@ -79,19 +146,18 @@ pub(crate) fn observe(message: u32, m: &MSLLHOOKSTRUCT) {
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN
     ) && (m.flags & LLMHF_INJECTED == 0 || (m.dwExtraInfo & 0xffffff00) == 0xff515700)
     {
+        LAST_DOWN.store(m.time as usize, Ordering::Release);
         mouse_down(m.pt);
     }
 }
 
 fn mouse_down(position: POINT) {
-    let mut counted = false;
+    // A click can also supersede a pending hotkey before the first popup
+    // is visible. Only the counter changes when no view is subscribed.
+    DOWN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     for listener in &LISTENERS {
         let ticket = listener.ticket.load(Ordering::Acquire);
         if ticket != 0 {
-            if !counted {
-                DOWN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-                counted = true;
-            }
             let h = listener.window.load(Ordering::Relaxed);
             unsafe {
                 PostMessageW(h, DOWN, ticket, pack(position));
@@ -112,7 +178,7 @@ struct Session {
     menu_consumed: bool,
 }
 thread_local! {
-    static VIEWS: Cell<[Option<Session>; 2]> = const { Cell::new([None; 2]) };
+    static VIEWS: Cell<[Option<Session>; COUNT]> = const { Cell::new([None; COUNT]) };
     static NEXT: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -143,7 +209,15 @@ fn subscribe(index: usize, h: HWND, trace: Trace, fixed: bool) {
 }
 
 pub(crate) fn shown(h: HWND, view: View, trace: Trace, fixed: bool) {
-    let i = view as usize;
+    // Only transient tool windows subscribe. Activation alone never adds
+    // automatic dismissal to guides, full editors or a separate process.
+    let i = match view {
+        View::Panel => 0,
+        View::Clip => 1,
+        View::Mixer => 2,
+        View::Network => 3,
+        _ => return,
+    };
     if let Some(old) = VIEWS.get()[i] {
         old.trace.close("再次唤出");
     }
@@ -191,6 +265,7 @@ pub(crate) fn defer_blur(h: HWND, message: u32) {
 
 // Only actual WinEvents reach here. A foreground cache refresh is not a switch.
 pub(crate) fn foreground(h: HWND, time: u32) {
+    LAST_SWITCH.set(time);
     for s in VIEWS.get().into_iter().flatten() {
         if !s.fixed && h != 0 && h != s.h && (time.wrapping_sub(s.since) as i32) > 0 {
             unsafe {
@@ -229,7 +304,7 @@ fn handle_global_mouse_down(h: HWND, position: POINT) -> OutsideClickAction {
         if belongs(h, hit) || belongs(h, GetCapture()) {
             return Ignore;
         }
-        // Both views draw their own frame. The outer rect includes their sizing
+        // These popups draw their own frame. The outer rect includes their sizing
         // bands. A real foreign hit overrides overlapping screen coordinates.
         let mut bounds: RECT = std::mem::zeroed();
         if GetWindowRect(h, &mut bounds) == 0
@@ -238,6 +313,11 @@ fn handle_global_mouse_down(h: HWND, position: POINT) -> OutsideClickAction {
             return Ignore;
         }
         if hit != 0 {
+            // The readout, like the tray icon, toggles a tool on button-up.
+            // Closing it on button-down would immediately reopen it.
+            if crate::native::class(hit) == "SpaceMonitor.Readings" {
+                return Ignore;
+            }
             let root = GetAncestor(hit, GA_ROOT);
             match crate::native::class(root).as_str() {
                 "WindInputCandidate" | "WindInputHostCandidateWnd" | "MSCTFIME Composition" => {
@@ -278,7 +358,7 @@ impl Cause {
     }
 }
 
-// Always classify before borrowing either view. Native hit testing can reenter
+// Always classify before borrowing a view. Native hit testing can reenter
 // the window procedure. A stale event must never close a reopened window.
 pub(crate) fn event(h: HWND, msg: u32, ticket: WPARAM, data: LPARAM) -> Option<Cause> {
     let current = || session(h).filter(|s| s.ticket == ticket);
@@ -350,6 +430,14 @@ pub(crate) fn fixture_down(h: HWND, outside: bool) -> Option<MSG> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn native_message_rejects_late_clicks_and_switches_even_on_tick_wrap() {
+        assert!(fresh_message(u32::MAX - 2, 4, u32::MAX - 3, 0));
+        assert!(fresh_message(100, 105, 100, 99));
+        assert!(!fresh_message(100, 105, 103, 0));
+        assert!(!fresh_message(u32::MAX - 2, 4, 0, 2));
+        assert!(!fresh_message(100, 501, 0, 0));
+    }
     #[test]
     fn point_in_client_bounds_uses_client_edges() {
         let bounds = RECT {

@@ -184,10 +184,20 @@ unsafe fn run(profile: &Path, data: &Path) -> Result<Outcome> {
         .share_mode(0)
         .open(&guard)
     else {
-        let existing = FindWindowW(wide(CLASS).as_ptr(), null());
-        if existing != 0 {
-            ShowWindow(existing, SW_RESTORE);
-            SetForegroundWindow(existing);
+        let mut existing = 0;
+        let expected = std::env::current_exe()?;
+        loop {
+            existing = FindWindowExW(0, existing, wide(CLASS).as_ptr(), null());
+            if existing == 0 {
+                break;
+            }
+            let mut pid = 0;
+            if GetWindowThreadProcessId(existing, &mut pid) != 0
+                && space_platform::process::image(pid).as_deref() == Some(expected.as_path())
+            {
+                space_platform::activation::external(existing, || true);
+                break;
+            }
         }
         return Ok(Outcome::Done);
     };
@@ -366,7 +376,12 @@ unsafe fn run(profile: &Path, data: &Path) -> Result<Outcome> {
         ensure!(matches!(reply, IDYES | IDNO), "未能确认设备身份");
         set(h, HEADER, "核对设备身份");
         set(h, INFO, "正在确认这台电脑的设备身份，请等待处理完成。");
-        ShowWindow(h, SW_SHOW);
+        space_platform::activation::present(
+            h,
+            space_platform::activation::Focus::Managed,
+            false,
+            || true,
+        );
         task::run(h, "正在准备设备身份…", |progress| {
             runtime::offline(profile, progress, || {
                 progress("常驻服务已暂停，正在更新设备身份…");
@@ -375,8 +390,14 @@ unsafe fn run(profile: &Path, data: &Path) -> Result<Outcome> {
         })?;
     }
     let mut screen = Screen::new(profile, data, h)?;
-    ShowWindow(h, SW_SHOW);
-    SetForegroundWindow(h);
+    if !space_platform::activation::visible(h) {
+        space_platform::activation::present(
+            h,
+            space_platform::activation::Focus::Managed,
+            false,
+            || true,
+        );
+    }
     UpdateWindow(h);
     let mut msg: MSG = zeroed();
     while GetMessageW(&mut msg, 0, 0, 0) > 0 {

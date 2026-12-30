@@ -40,6 +40,7 @@
 ### 谁拥有消息循环
 
 - **独立窗口自管循环。** 新的独立工具优先照[窗序](../apps/space-layout/events.rs)处理。循环持有 `App`，窗口过程就地处理必须同步返回的查询，其余通知投递给循环。按目标句柄分派，已处理的消息到此结束。测试和日用复用同一个分派入口。
+- **显示和激活。** [共用入口](../crates/platform/activation.rs)接收明确的焦点目标。本体窗口经[唤出请求](../apps/space-tome/activation.rs)处理，独立进程按[协议](../crates/protocol/window.rs)确认本次请求。显示前选定编辑框或其他目标，后台刷新、页面就绪和旧回调不得重新置前。详情见[窗口唤出与收起](architecture.md#窗口唤出与收起)。
 - **宿主线程共用循环。** 嵌入本体的窗口沿用[剪藏](../apps/space-tome/clip/ui.rs)的做法。状态由本线程的窗口实例持有，窗口过程通过短期借用处理消息。打开原生菜单、调用可能回调的控件或进入模态循环前释放借用，重入时按消息语义延后处理。窗口销毁后解除登记。便笺虽是独立进程，现有主窗口同样从回调访问线程内状态。选型取决于谁持有循环和状态。
 
 ### 后台任务怎样返回
@@ -58,9 +59,13 @@
 | 范围 | 现有入口 | 留在具体模块的决定 |
 | --- | --- | --- |
 | 系统资源 | [窗口](../crates/platform/window.rs)、[GDI](../crates/platform/gdi.rs)、[剪贴板](../crates/platform/clipboard.rs) | 什么时间打开和关闭，展示或存储哪些资料 |
-| 外观与反馈 | [外观快照](../apps/space-tome/view/appearance.rs)、[悬浮提示](../crates/platform/hint.rs) | 角色、字号、提示内容和锚点 |
+| 外观与反馈 | [外观快照](../apps/space-tome/view/appearance.rs)、[图标状态和配色](../crates/theme/icons.rs)、[悬浮提示](../crates/platform/hint.rs) | 图标身份、字号、提示内容和锚点 |
 | 导航与窗口 | [导航历史](../crates/platform/navigation.rs)、[主面板首页布局](../apps/space-tome/view/panel/launcher/home.rs) | 页面位置、返回目标、是否适用临时窗口规则 |
 | 输入与配置 | [快捷键](../apps/space-tome/shortcuts.rs)、[命令目录](../apps/space-tome/commands.rs) | 模块可用组合、应用范围、保存和取消时机 |
+
+按[图标与交互反馈](design.md#图标与交互反馈)分工。主题提供语义色板，公共组件从角色和交互状态算出当前帧。窗口维护命中、捕获、动作和短时计时，绘制只读取帧。参考主面板的[状态推进](../apps/space-tome/view/panel/launcher/feedback.rs)和[图标按钮](../apps/space-tome/view/panel/launcher/draw.rs)。
+
+品牌按钮使用 `Role::Brand`，从 `Style::tone` 取得各色段的当前颜色，共用 `Brand::STROKE_WIDTH`。窗口只画一次图形，不补边或自行调色。新增主题沿用这套规则，按[实窗检查](../tests/README.md#悬浮提示)遍历登记表。
 
 保留便笺的 RichEdit 编辑行为、机况的任务栏布局和窗序的窗口匹配。迹录网页和取色的 WebView 页面沿用各自的渲染技术，宿主窗口仍遵循资源、焦点和主题规则。公共库不反向依赖应用。已有模块随相关改动逐步采用约定。
 
@@ -87,7 +92,7 @@
 
 **按快捷键或点击保存。** 遇到输入法正在组字时，输入层先让编辑控件处理按键，再处理菜单和正在进行的改键。短语编辑中按 Ctrl+S、Ctrl+Enter 或点保存，统一走 `Op::Ok`。`Op::allowed_in_prompt` 同时限制界面可点范围和执行范围。编辑层校验，后台确认写入后才收起编辑器。保存失败时可以直接修改重试。
 
-**常驻或收起窗口。** `pin_shortcut` 读取 SpaceTome 的常驻键，默认 Ctrl+D。点击图钉或按常驻键都执行 `Op::Pin`。主面板和剪藏复用[临时窗口收起规则](../apps/space-tome/popup.rs)。全局按下、前台切换与失活都要核对本次唤出的编号，外部点击不依赖窗口先取得焦点。剪藏由 `implicit_close` 处理菜单、常驻、编辑、拖放和窗口自身的附属界面。粘贴前先核对返回目标，临时窗口与常驻窗口通过 `return_to_target` 分别处理。
+**常驻或收起窗口。** `pin_shortcut` 读取 SpaceTome 的常驻键，默认 Ctrl+D。点击图钉或按常驻键都执行 `Op::Pin`。主面板、剪藏、混音和应用网络复用[临时窗口收起规则](../apps/space-tome/popup.rs)。全局按下、前台切换与失活都要核对本次唤出的编号，外部点击不依赖窗口先取得焦点。剪藏由 `implicit_close` 处理菜单、常驻、编辑、拖放和窗口自身的附属界面。粘贴前先核对返回目标，临时窗口与常驻窗口通过 `return_to_target` 分别处理。
 
 **新内容到达时保留正在做的事。** 用旧页面的选中项、滚动位置和编辑状态确定是否跟随新首行，再在返回的页面中按内容编号定位。列表核对查询，详情核对条目，多选核对查询和序号，表情与符号核对页签。切到设置时保留原页面，收起窗口时清除临时选择和预览。快捷键绑定、监听开关和资料库继续由剪藏原有服务管理。
 

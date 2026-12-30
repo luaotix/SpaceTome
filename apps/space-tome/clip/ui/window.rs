@@ -302,9 +302,7 @@ impl State {
         if !self.pinned {
             self.hide(true);
         } else if self.target.valid() {
-            unsafe {
-                SetForegroundWindow(self.target.hwnd);
-            }
+            space_platform::activation::leave(self.hwnd(), Some(self.target.hwnd), false);
         }
     }
     pub(super) fn blur(&mut self) {
@@ -358,10 +356,8 @@ impl State {
             // Hidden views must not issue a late search. The status timer is
             // kept so a transient notice still expires while the view is hidden.
             KillTimer(self.hwnd(), DEBOUNCE);
-            ShowWindow(self.hwnd(), SW_HIDE);
-            if restore && self.target.valid() {
-                SetForegroundWindow(self.target.hwnd);
-            }
+            let target = (restore && self.target.valid()).then_some(self.target.hwnd);
+            space_platform::activation::leave(self.hwnd(), target, true);
             SetWindowTextW(self.controls.body, w!(""));
             SetWindowTextW(self.controls.field, w!(""));
         }
@@ -376,15 +372,13 @@ fn coords(l: LPARAM) -> (i32, i32) {
     (l as i16 as i32, (l >> 16) as i16 as i32)
 }
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if let Some(result) = space_platform::window::client_frame(h, msg, w) {
+        return result;
+    }
+    if crate::activation::message(h, msg, w) {
+        return 0;
+    }
     match msg {
-        WM_TIMER if crate::activation::settled(h, w) => return 0,
-        crate::activation::CHECK => {
-            crate::activation::confirm(h, w);
-            return 0;
-        }
-        // Creation also sends this with wParam == FALSE. Returning the full
-        // client rectangle in both forms prevents a jump on the first pin.
-        WM_NCCALCSIZE => return 0,
         PICKER_STATUS if space_storage::isolated_station() => {
             return with(|s| {
                 let Some(p) = &s.picker else { return 0 };

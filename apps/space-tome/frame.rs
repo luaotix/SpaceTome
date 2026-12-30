@@ -108,7 +108,7 @@ pub fn invalidate(h: HWND) {
     }
 }
 pub(crate) unsafe fn queue(id: u16) {
-    MAIN_HWND.with(|main| PostMessageW(main.get(), CMD, id as usize, 0));
+    MAIN_HWND.with(|main| crate::activation::forward(main.get(), id));
 }
 
 pub(crate) unsafe fn set_card_scrollbars(h: HWND) {
@@ -194,6 +194,9 @@ unsafe fn select_guide(h: HWND, tab: usize) {
 }
 
 unsafe extern "system" fn help_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if crate::activation::message(h, msg, wp) {
+        return 0;
+    }
     if space_platform::navigation::handle(msg, wp, lp, |direction| {
         let position = guide_position(h);
         let to = MODEL.with(|m| {
@@ -291,7 +294,15 @@ unsafe extern "system" fn help_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
 }
 
 unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if crate::activation::message(h, msg, wp) {
+        return 0;
+    }
     match msg {
+        space_protocol::window::REVEAL_RESULT => {
+            crate::activation::peer_result(wp, lp);
+            return 0;
+        }
+        WM_HOTKEY if crate::clip::hotkey(wp, lp) => return 0,
         crate::clip::OPEN => {
             crate::clip::dispatched(wp, lp);
             return 0;
@@ -494,15 +505,21 @@ impl Frame {
             Ok(me)
         }
     }
-    pub fn toggle_help(&self) {
-        unsafe {
-            if GetWindowLongW(self.help, GWL_STYLE) as u32 & WS_VISIBLE != 0
-                && IsIconic(self.help) == 0
-            {
-                ShowWindow(self.help, SW_HIDE);
-            } else {
-                self.show_guide(0);
+    pub fn open_help(&self) {
+        use crate::activation::{self, Transition};
+        match activation::transition(self.help, true, false) {
+            Transition::Dismiss => activation::dismiss(self.help),
+            Transition::Recall => {
+                // Preserve tab, navigation and both scroll positions.
+                activation::show(
+                    self.help,
+                    activation::View::Guide,
+                    true,
+                    space_platform::activation::Focus::Control(self.help),
+                );
             }
+            Transition::Open => self.show_guide(0),
+            Transition::Busy => {}
         }
     }
     pub(crate) fn show_guide(&self, page: usize) {
@@ -513,8 +530,12 @@ impl Frame {
                 m.guide = page;
             });
             resize(self.help);
-            ShowWindow(self.help, SW_RESTORE);
-            SetForegroundWindow(self.help);
+            crate::activation::show(
+                self.help,
+                crate::activation::View::Guide,
+                true,
+                space_platform::activation::Focus::Control(self.help),
+            );
             invalidate(self.help);
         }
     }

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! Native suite theme contract. No window handles, files, or platform callbacks here.
+pub mod icons;
 mod palette;
 #[cfg(feature = "artwork")]
 mod panorama;
@@ -48,6 +49,7 @@ pub enum Art {
     Hills,
     Plain,
     Lake,
+    Snow,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,6 +119,13 @@ pub static THEMES: &[Theme] = &[
             rim: true,
         },
         ..theme("Senyu", "森屿", true, palette::SENYU)
+    },
+    Theme {
+        effects: Effects {
+            panorama: true,
+            rim: true,
+        },
+        ..theme("NordLight", "Nord 浅色", true, palette::NORD_LIGHT)
     },
 ];
 pub fn available() -> impl Iterator<Item = &'static Theme> {
@@ -428,6 +437,41 @@ mod tests {
         assert_eq!(s.resolve(Module::Host).panorama(), Motion::Off);
     }
     #[test]
+    fn snow_uses_its_own_motion_and_respects_independent_scopes() {
+        let mut s = Settings {
+            theme: "NordLight".into(),
+            ..Settings::default()
+        };
+        let p = s.resolve(Module::Color).controls().unwrap();
+        assert!(!p.dark && p.continuous() && !p.frosted());
+        assert_eq!(p.web()["colors"]["paper"], "#d2deea");
+        assert_eq!(p.web()["colors"]["bar"], "#bfcfe0");
+        assert!(p.paper < p.card && p.card < p.field);
+        assert_eq!(p.web()["mist"], false);
+        assert_eq!(p.web()["ice"], true);
+        assert!(matches!(p.surface(320), Some((_, None, None, Some(_)))));
+        s.set(
+            Module::Sound,
+            Policy {
+                mode: Mode::Fixed("Nord".into()),
+                scope: Scope::Whole,
+            },
+        );
+        s.follow(Module::Layout, false);
+        for (level, _) in Motion::OPTIONS {
+            s.motion = level;
+            assert_eq!(s.resolve(Module::Host).panorama(), level);
+            assert_eq!(s.resolve(Module::Color).rim(), level);
+            assert_eq!(s.resolve(Module::Sound).rim(), level);
+        }
+        s.theme = "Senyu".into();
+        let saved: Settings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert!(saved.valid());
+        assert_eq!(saved.resolve(Module::Layout).theme.id, "NordLight");
+        assert_eq!(saved.resolve(Module::Layout).rim(), Motion::Natural);
+        assert_eq!(saved.resolve(Module::Host).panorama(), Motion::Natural);
+    }
+    #[test]
     fn registration_and_rotation() {
         assert_eq!(
             THEMES.iter().map(|d| d.id).collect::<HashSet<_>>().len(),
@@ -454,6 +498,12 @@ mod tests {
     #[test]
     fn filter_uses_the_registry_and_never_exposes_parked_themes() {
         assert_eq!(search(" 深色 NoRd ").next().unwrap().id, "Nord");
+        assert_eq!(
+            search("nord").map(|t| t.id).collect::<Vec<_>>(),
+            ["Nord", "NordLight"]
+        );
+        assert_eq!(search("浅色 峡湾").next().unwrap().id, "NordLight");
+        assert_eq!(search("snow light").next().unwrap().id, "NordLight");
         assert_eq!(search("Light 玻璃").next().unwrap().id, "Glass");
         assert_eq!(search("青绿 松林").next().unwrap().id, "Senyu");
         assert_eq!(search("senyu").next().unwrap().id, "Senyu");
@@ -565,6 +615,36 @@ mod tests {
                 check(a, b);
             }
             // Test the most saturated ends too, including secondary labels.
+            if t.id == "NordLight" {
+                for ink in [
+                    p.ink,
+                    p.soft,
+                    p.strong,
+                    p.active(),
+                    p.warning(0),
+                    p.danger(0),
+                ]
+                .into_iter()
+                .chain(p.series())
+                .chain((0..6).map(|i| p.group(i)))
+                {
+                    for bg in [p.paper, p.bar, p.field, p.even, p.hover, p.selected] {
+                        check(ink, bg);
+                    }
+                    // Test the full negative excursion of the lower edge,
+                    // even though the foreground mask excludes the glyphs.
+                    let (stops, _, _, ice) = p.surface(600).unwrap();
+                    let [red, green, blue] = ice.unwrap();
+                    let trough = u32::from_be_bytes([0, red, green, blue]);
+                    for bg in stops.iter().flat_map(|row| row.1) {
+                        check(ink, bg - trough);
+                        check(p.accent, bg - trough);
+                    }
+                }
+                check(p.on_accent(), p.accent);
+                check(p.danger(0), p.danger_fill());
+                check(p.warning(0), p.warning_fill());
+            }
             for (stops, ..) in [120, 320, 600].into_iter().filter_map(|h| p.surface(h)) {
                 assert_eq!(stops[0], (0, [p.bar; 5]));
                 assert_eq!(stops.last().unwrap().0, 1000);
@@ -588,6 +668,7 @@ impl Art {
     pub fn cue_opacity(self) -> f64 {
         match self {
             Self::Aurora => 0.88,
+            Self::Snow => 0.79,
             _ => 0.60,
         }
     }
@@ -595,6 +676,7 @@ impl Art {
         match self {
             Self::Aurora => "极夜 峡湾 极光 北欧 雪山 灯塔 polar aurora fjord",
             Self::Lake => "青绿色 松林 幽谷 山谷 青山绿水 水面 雾 湖 小岛 sen yu",
+            Self::Snow => "雪灰 冰蓝 晨光 峡湾 北欧 雪山 灯塔 snow fjord",
             _ => "",
         }
     }
@@ -605,7 +687,11 @@ impl Art {
     pub fn panorama(self) -> Option<&'static Panorama> {
         static LAKE: std::sync::OnceLock<Panorama> = std::sync::OnceLock::new();
         static FJORD: std::sync::OnceLock<Panorama> = std::sync::OnceLock::new();
+        static SNOW: std::sync::OnceLock<Panorama> = std::sync::OnceLock::new();
         match self {
+            Self::Snow => {
+                Some(SNOW.get_or_init(|| Panorama::load(include_bytes!("nord-light.webp"), self)))
+            }
             Self::Lake => {
                 Some(LAKE.get_or_init(|| Panorama::load(include_bytes!("senyu.webp"), self)))
             }
@@ -622,7 +708,7 @@ impl Art {
             (Self::Hills, true) => Some([0xeff6f3, 0xe1f1eb, 0xedf6f2, 0xf8fbfa, 0xe5f1ed]),
             (Self::Frost, false) => Some([0xe0eafb, 0xa1dfea, 0xc8bdff, 0xf6f9ff, 0xa7c2f6]),
             (Self::Hills, false) => Some([0xeaf4f1, 0xc4e8de, 0xd7e8e5, 0xf8fbf8, 0xd3ebe6]),
-            (Self::Aurora | Self::Lake | Self::Plain, _) => None,
+            (Self::Aurora | Self::Lake | Self::Plain | Self::Snow, _) => None,
         }
     }
 }

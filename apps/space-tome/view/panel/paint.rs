@@ -73,10 +73,16 @@ impl Canvas {
         self.dc != 0 && unsafe { RectVisible(self.dc, &area.rect(self.s)) != 0 }
     }
     pub(super) fn surface(&self, area: Box2, color: u32, radius: i32) {
+        self.overlay(area, color, radius, 1.);
+    }
+    pub(super) fn overlay(&self, area: Box2, color: u32, radius: i32, opacity: f64) {
+        if opacity <= 0. {
+            return;
+        }
         if !self.visible(area) {
             return;
         }
-        if radius == 0 {
+        if radius == 0 && opacity >= 1. {
             // At 125/150% two adjacent dividers used to alternate between
             // one and two pixels depending on their fractional origin.
             let mut r = area.rect(self.s);
@@ -91,7 +97,8 @@ impl Canvas {
             }
             return;
         }
-        if area.2 > 130
+        if opacity >= 1.
+            && area.2 > 130
             && area.3 >= 32
             && self.plate_pixels(area, Some(color), color, color, radius)
         {
@@ -115,7 +122,8 @@ impl Canvas {
                 gp::GdipAddPathArc(path.raw(), a, b, d, d, start, 90.);
             }
             gp::GdipClosePathFigure(path.raw());
-            gp::GdipSetSolidFillColor(g.brush(), 0xff000000 | color);
+            let alpha = (opacity.clamp(0., 1.) * 255.).round() as u32;
+            gp::GdipSetSolidFillColor(g.brush(), (alpha << 24) | color);
             gp::GdipFillPath(g.graphics(), g.brush(), path.raw());
         }
     }

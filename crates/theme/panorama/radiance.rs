@@ -28,6 +28,7 @@ impl Camera {
 }
 
 enum Field {
+    Snow(snow::Fjord),
     Valley(lake::Valley),
     Curtain(surge::Path, surge::Sky),
     Mirror(surge::Path, surge::Water),
@@ -46,6 +47,7 @@ impl Panorama {
         match self.kind {
             crate::Art::Aurora => surge::PATHS.len(),
             crate::Art::Lake => lake::OPENINGS.len(),
+            crate::Art::Snow => snow::OPENINGS,
             _ => 0,
         }
     }
@@ -60,6 +62,16 @@ impl Panorama {
     ) -> Vec<Exposure> {
         if index >= self.opening_count() || w <= 0 || h <= 0 {
             return Vec::new();
+        }
+        if self.kind == crate::Art::Snow {
+            return snow::Fjord::new(frame, w, h, index, seed)
+                .map(|(bounds, ice)| Exposure {
+                    bounds,
+                    cadence: snow::interval,
+                    field: Field::Snow(ice),
+                })
+                .into_iter()
+                .collect();
         }
         if self.kind == crate::Art::Lake {
             return lake::Valley::new(frame, w, h, index, seed)
@@ -106,6 +118,7 @@ impl Panorama {
 impl Exposure {
     pub fn paint(&mut self, ms: u64, level: u8, w: usize, base: &[u32], dst: &mut [u32]) {
         match &mut self.field {
+            Field::Snow(s) => s.paint(ms, level, w, base, dst),
             Field::Valley(valley) => valley.paint(ms, level, w, base, dst),
             Field::Curtain(path, s) => s.paint(*path, ms, level, w, base, dst),
             Field::Mirror(path, s) => s.paint(*path, ms, level, w, base, dst),

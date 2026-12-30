@@ -215,6 +215,7 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         capture(h, name);
     }
     for (theme, name) in [
+        ("NordLight", "launch-nordlight"),
         ("Senyu", "launch-senyu"),
         ("Glass", "launch-glass"),
         ("White", "launch-white"),
@@ -225,17 +226,65 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
             s.arrange(false);
         });
         capture(h, name);
+        if theme == "NordLight" {
+            let original = style();
+            for (body, secondary) in [(22, 19), (30, 26)] {
+                let mut large = original.clone();
+                large.body = body;
+                large.secondary = secondary;
+                large.numbers = 23;
+                preferences::apply(large);
+                let prefix = format!("{name}-reading-{body}");
+                use_state(|s| s.main_page(None));
+                capture(h, &prefix);
+                use_state(|s| s.main_page(Some(Tab::Today)));
+                capture(h, &format!("{prefix}-today"));
+                use_state(|s| s.perform(Op::Section(Section::Appearance)));
+                capture(h, &format!("{prefix}-settings"));
+                use_state(|s| s.perform(Op::Appearance(AppearancePage::Typography)));
+                capture(h, &format!("{prefix}-type"));
+                use_state(|s| {
+                    s.settings_back();
+                    s.perform(Op::Section(Section::Keys));
+                });
+                capture(h, &format!("{prefix}-keys"));
+                use_state(|s| s.perform(Op::Section(Section::Search)));
+                capture(h, &format!("{prefix}-search-settings"));
+                use_state(|s| s.main_page(Some(Tab::Monitor)));
+                capture(h, &format!("{prefix}-monitor"));
+                use_state(|s| {
+                    s.main_page(None);
+                    s.query = "峡湾".into();
+                    window::set(s.edits[0], &s.query);
+                    s.file_mode = true;
+                    s.results.rows = (1..=5)
+                        .map(|i| Item::disk(&format!(r"E:\示例\北方港口\图册\第 {i} 册\雪山与峡湾 · 冬季灯塔及航线资料汇编（第 {i} 次修订）.txt"), false))
+                        .collect();
+                    s.results.total = 13;
+                    s.results.selected = 1;
+                    s.arrange(false);
+                });
+                capture(h, &format!("{prefix}-files"));
+                use_state(|s| s.main_page(None));
+            }
+            preferences::apply(original);
+            use_state(|s| s.arrange(false));
+        }
         let art = draw::palette(theme).art;
         if let Some(image) = art.panorama().filter(|img| img.opening_count() > 0) {
-            let lake = art == space_theme::Art::Lake;
             unsafe {
-                crate::window_tests::motion::check_home(h, image.opening_count(), lake, || {
+                crate::window_tests::motion::check_home(h, image.opening_count(), art, || {
                     draw::active_opening(art)
                 });
             }
         }
-        let measure_lake = std::env::var("SPACE_MOTION_TIMING").is_ok_and(|v| v == "Senyu");
-        if theme == if measure_lake { "Senyu" } else { "Nord" } {
+        let timing = std::env::var("SPACE_MOTION_TIMING").unwrap_or_default();
+        if theme
+            == match timing.as_str() {
+                "Senyu" | "NordLight" => timing.as_str(),
+                _ => "Nord",
+            }
+        {
             unsafe {
                 // This test never writes to a user's settings or relies on
                 // the calling checkout's theme selection.
@@ -321,7 +370,13 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
             capture(h, &format!("{name}-keys"));
             use_state(|s| s.perform(Op::Edit(Editor::Site)));
             capture(h, &format!("{name}-sites"));
-            use_state(|s| s.main_page(Some(Tab::Tools)));
+            use_state(|s| {
+                // Leave the editor as the user would. A hidden site editor
+                // would otherwise suppress the next theme's home animation.
+                s.settings_back();
+                assert!(s.options.editor == Editor::None);
+                s.main_page(Some(Tab::Tools));
+            });
             capture(h, &format!("{name}-tools"));
             use_state(|s| s.main_page(Some(Tab::Monitor)));
             capture(h, &format!("{name}-monitor"));
@@ -440,15 +495,15 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         assert_eq!(s.results.rows.len(), 3);
     });
     capture(h, "launch-web-ai");
-    for theme in ["Senyu", "Nord", "White", "Glass", "Mist"] {
+    for theme in space_theme::THEMES.iter().map(|t| t.id) {
         use_state(|s| {
             s.theme = theme.into();
             s.arrange(false);
         });
         capture(h, &format!("launch-globe-{theme}"));
         verify_hover(h, &[(104, 113), (105, 161), (106, 209)]);
-        if matches!(theme, "Mist" | "Nord" | "Senyu") {
-            for (scale, suffix) in [(1.0, "100"), (1.25, "125"), (2.0, "200")] {
+        if theme == "Mist" || draw::palette(theme).continuous() {
+            for (scale, suffix) in [(1.0, "100"), (1.25, "125"), (1.5, "150"), (2.0, "200")] {
                 fixture_scale(scale);
                 capture(h, &format!("launch-globe-{theme}-{suffix}"));
             }
@@ -474,18 +529,14 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         s.arrange(false);
     });
     capture(h, "launch-glass-search");
-    use_state(|s| {
-        s.theme = "Senyu".into();
-        s.arrange(false);
-    });
-    capture(h, "launch-senyu-search");
-    verify_hover(h, &[(171, 112), (170, 260), (694, 42)]);
-    use_state(|s| {
-        s.theme = "Nord".into();
-        s.arrange(false);
-    });
-    capture(h, "launch-nord-search");
-    verify_hover(h, &[(171, 112), (170, 260), (694, 42)]);
+    for t in space_theme::available().filter(|t| t.palette.continuous()) {
+        use_state(|s| {
+            s.theme = t.id.into();
+            s.arrange(false);
+        });
+        capture(h, &format!("launch-{}-search", t.id.to_ascii_lowercase()));
+        verify_hover(h, &[(171, 112), (170, 260), (694, 42)]);
+    }
     use_state(|s| {
         s.theme = "Mist".into();
         s.arrange(false);
@@ -549,6 +600,7 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
     tag_badges(h, &capture);
     adaptive_home(h, search, &capture);
     reopen_panel(h, &capture);
+    shortcut_pages(h);
     use_state(|s| {
         s.main_page(None);
         let mut long = (*s.results.rows[0]).clone();
@@ -558,24 +610,23 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
     for (scale, name) in [
         (1.0, "launch-100"),
         (1.25, "launch-125"),
+        (1.5, "launch-150"),
         (2.0, "launch-200"),
     ] {
         fixture_scale(scale);
         capture(h, name);
-        use_state(|s| {
-            s.theme = "Nord".into();
-            s.arrange(false);
-        });
-        fixture_scale(scale);
-        capture(h, &name.replace("launch-", "launch-nord-"));
-        verify_sky_alignment(h, search, scale);
-        use_state(|s| {
-            s.theme = "Senyu".into();
-            s.arrange(false);
-        });
-        fixture_scale(scale);
-        capture(h, &name.replace("launch-", "launch-senyu-"));
-        verify_sky_alignment(h, search, scale);
+        for t in space_theme::available().filter(|t| t.palette.art.panorama().is_some()) {
+            use_state(|s| {
+                s.theme = t.id.into();
+                s.arrange(false);
+            });
+            fixture_scale(scale);
+            capture(
+                h,
+                &name.replace("launch-", &format!("launch-{}-", t.id.to_ascii_lowercase())),
+            );
+            verify_sky_alignment(h, search, scale);
+        }
         use_state(|s| {
             s.theme = "Mist".into();
             s.arrange(false);
@@ -589,6 +640,48 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         s.arrange(false);
         s.hide(false);
     });
+}
+
+fn shortcut_pages(h: HWND) {
+    use crate::activation::{Request, PANEL};
+    let module = |settings| {
+        Request::new(PANEL, space_platform::activation::foreground())
+            .toggle()
+            .deliver(|| open_module(settings))
+            .unwrap();
+    };
+    module(false);
+    assert_eq!(use_state(|s| s.display()), Some(Some(Tab::Monitor)));
+    module(true);
+    use_state(|s| {
+        assert!(s.visible && s.page == Page::Settings);
+        s.perform(Op::Edit(Editor::Site));
+        assert!(!s.pending_form());
+        window::set(s.edits[2], "未提交的名称");
+        assert!(s.pending_form());
+    })
+    .unwrap();
+    // Neither a repeated key nor another destination may erase the form.
+    module(true);
+    module(false);
+    use_state(|s| {
+        assert!(s.visible && s.page == Page::Settings);
+        assert_eq!(window::text(s.edits[2]), "未提交的名称");
+        s.form(None);
+        assert!(!s.pending_form());
+    })
+    .unwrap();
+    module(true);
+    assert!(!shown(h));
+    module(false);
+    assert_eq!(use_state(|s| s.display()), Some(Some(Tab::Monitor)));
+    module(false);
+    assert!(!shown(h));
+    open();
+    assert_eq!(use_state(|s| s.display()), Some(Some(Tab::Today)));
+    println!(
+        "PASS module destinations, form draft protection, repeated shortcut and explicit open"
+    );
 }
 
 fn reopen_panel(h: HWND, capture: &impl Fn(HWND, &str)) {
@@ -860,9 +953,9 @@ fn tag_badges(h: HWND, capture: &impl Fn(HWND, &str)) {
             h,
             &[(71, 157), (163, 157), (270, 157), (465, 303), (560, 305)],
         );
-        if matches!(theme, "Mist" | "Nord" | "Senyu") {
+        if theme == "Mist" || draw::palette(theme).continuous() {
             hover_card(h, Op::Row(0), &format!("tags-hint-{theme}"));
-            for (scale, suffix) in [(1., "100"), (1.25, "125"), (2., "200")] {
+            for (scale, suffix) in [(1., "100"), (1.25, "125"), (1.5, "150"), (2., "200")] {
                 fixture_scale(scale);
                 capture(h, &format!("tags-home-{theme}-{suffix}"));
                 verify_hover(h, &[(71, 157), (163, 157), (465, 303)]);
@@ -902,7 +995,7 @@ fn tag_badges(h: HWND, capture: &impl Fn(HWND, &str)) {
         });
         capture(h, &format!("tags-search-{theme}"));
         verify_hover(h, &[(98, 305), (99, 354), (98, 399), (98, 450)]);
-        if matches!(theme, "Mist" | "Nord" | "Senyu") {
+        if theme == "Mist" || draw::palette(theme).continuous() {
             fixture_scale(1.);
             capture(h, &format!("tags-search-{theme}-100"));
         }
@@ -961,6 +1054,7 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             s.arrange(false);
         });
         capture(h, &format!("launch-double-{theme}"));
+        verify_overview_link(h, theme, capture);
         hover_card(h, Op::Settings, &format!("hint-settings-{theme}"));
         hover_card(h, Op::Row(13), &format!("hint-pin-{theme}"));
         if theme == "Nord" {
@@ -1017,6 +1111,9 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             h,
             &[(65, 170), (166, 292), (76, 361), (162, 373), (633, 399)],
         );
+        // The mode round trips rebuild the list. Run them only after checking
+        // the independent keyboard and pointer selections on the original rows.
+        verify_toolbar(h, theme, capture);
         use_state(|s| {
             s.perform(Op::Settings);
             s.perform(Op::Edit(Editor::Home));
@@ -1040,6 +1137,7 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             s.arrange(false);
         });
         capture(h, &format!("launch-narrow-{theme}"));
+        verify_hover(h, &[(566, 402), (516, 402)]);
         use_state(|s| {
             s.cfg.pins = ids.clone();
             s.main_page(None);
@@ -1052,7 +1150,16 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             s.arrange(false);
         });
         capture(h, &format!("launch-wide-{theme}"));
-        verify_hover(h, &[(1012, 175), (1029, 305), (179, 362), (1068, 51)]);
+        verify_hover(
+            h,
+            &[
+                (1012, 175),
+                (1029, 305),
+                (179, 362),
+                (1056, 449),
+                (1068, 51),
+            ],
+        );
         if theme == "Glass" {
             // Cross the width of the panel, with the keyboard selection
             // remaining on the first item of the other row.
@@ -1095,10 +1202,10 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
                 s.cfg.pins = ids.clone();
                 s.main_page(None);
             });
-        }
-        if theme == "Nord" {
             let scale = use_state(|s| s.scale).unwrap();
             verify_sky_alignment(h, search, scale);
+        }
+        if theme == "Nord" {
             use_state(|s| {
                 s.query = "记".into();
                 window::set(s.edits[0], &s.query);
@@ -1233,6 +1340,8 @@ fn launch_chords(h: HWND, other: HWND) {
                         DispatchMessageW(&msg);
                         assert_ne!(IsWindowVisible(h), 0);
                         assert_eq!(GetFocus(), edit);
+                        DispatchMessageW(&msg);
+                        assert_ne!(IsWindowVisible(h), 0, "a replay must never toggle twice");
                         if ctrl_first && ctrl == VK_LCONTROL && ctrl_up && space == VK_SPACE {
                             crate::activation::exercise_recovery(h);
                         } else if ctrl_first && ctrl == VK_LCONTROL && ctrl_up && space == VK_F13 {
@@ -1261,7 +1370,7 @@ fn launch_chords(h: HWND, other: HWND) {
                     assert!(edge(VK_T, true));
                     assert!(edge(VK_T, true));
                     let msg = take().expect("settings chord");
-                    assert_eq!((msg.wParam, msg.lParam), (18, 84));
+                    assert_eq!((msg.wParam & 255, msg.lParam), (18, 84));
                     assert!(edge(VK_T, false));
                     let (a, b) = if ctrl_up {
                         (ctrl, space)
@@ -1277,14 +1386,38 @@ fn launch_chords(h: HWND, other: HWND) {
     }
     // Simulate an available Windows registration without installing a hotkey
     // on the user's desktop. Acknowledgement never commits the short action.
-    keys::native_ctrl(7);
+    // An outside click while queued or a mapping generation change cancels
+    // before showing anything, even on an otherwise unchanged foreground.
+    for click in [false, true] {
+        edge(VK_LCONTROL, true);
+        edge(VK_SPACE, true);
+        edge(VK_SPACE, false);
+        edge(VK_LCONTROL, false);
+        let stale = take().unwrap();
+        if click {
+            crate::popup::fixture_down(other, true);
+        } else {
+            use_state(|s| s.announce());
+        }
+        unsafe {
+            DispatchMessageW(&stale);
+            assert_eq!(IsWindowVisible(h), 0);
+        }
+    }
+    keys::control(true);
+    keys::registrations([(2, 7)].into_iter());
     for third in [false, true] {
         assert!(!edge(VK_LCONTROL, true));
         assert!(!edge(VK_SPACE, true));
         assert!(edge(VK_SPACE, true));
         assert!(!keys::acknowledged(8, 32 << 16 | 2));
         assert!(keys::acknowledged(7, 32 << 16 | 2));
-        assert!(!keys::acknowledged(7, 32 << 16 | 2));
+        assert!(
+            keys::acknowledged(7, 32 << 16 | 2),
+            "duplicates remain receipts"
+        );
+        assert!(!keys::acknowledged(7, 32 << 16 | 1));
+        assert!(!keys::acknowledged(7, 84 << 16 | 2));
         assert!(take().is_none());
         if third {
             assert!(edge(VK_T, true));
@@ -1296,7 +1429,66 @@ fn launch_chords(h: HWND, other: HWND) {
         assert_eq!(msg.lParam, if third { 84 } else { 32 });
         assert!(take().is_none());
     }
-    keys::native_ctrl(0);
+    // Missing receipts must not accumulate debt and eventually block the
+    // next press. The physical edges always balance, even after cancellation.
+    for _ in 0..40 {
+        assert!(!edge(VK_LCONTROL, true));
+        assert!(!edge(VK_SPACE, true));
+        assert!(!edge(VK_SPACE, false));
+        edge(VK_LCONTROL, false);
+        let msg = take().unwrap();
+        assert_eq!(msg.lParam, 32);
+        assert!(keys::receive(msg.wParam, msg.lParam).is_some());
+        assert!(take().is_none());
+    }
+    edge(VK_LCONTROL, true);
+    edge(VK_SPACE, true);
+    edge(VK_K, true);
+    edge(VK_K, false);
+    edge(VK_SPACE, false);
+    edge(VK_LCONTROL, false);
+    assert!(
+        take().is_none(),
+        "an unrelated third key cancels the prefix"
+    );
+    // Verify the same ownership rule using a free multi-modifier chord and
+    // a real, short-lived registration in this private fixture. Never reserve
+    // any daily binding or send a key through system input.
+    let mask = [7u32, 6, 5, 3]
+        .into_iter()
+        .find(|&mask| unsafe { RegisterHotKey(h, 23, mask | MOD_NOREPEAT, VK_SPACE.into()) != 0 })
+        .expect("one available test prefix");
+    keys::chords([prefs::key(mask | prefs::SPACE, 75)].into_iter());
+    keys::extra_spaces([prefs::key(mask, 32)].into_iter(), std::iter::empty());
+    keys::registrations([(mask, 23)].into_iter());
+    for third in [false, true] {
+        for (bit, key) in [(1, VK_LMENU), (2, VK_LCONTROL), (4, VK_LSHIFT)] {
+            if mask & bit != 0 {
+                edge(key, true);
+            }
+        }
+        assert!(!edge(VK_SPACE, true));
+        assert!(keys::acknowledged(23, ((32 << 16) | mask) as isize));
+        assert!(!keys::acknowledged(7, 32 << 16 | 2));
+        if third {
+            assert!(edge(VK_K, true));
+            edge(VK_K, false);
+        }
+        assert!(!edge(VK_SPACE, false));
+        for (bit, key) in [(1, VK_LMENU), (2, VK_LCONTROL), (4, VK_LSHIFT)] {
+            if mask & bit != 0 {
+                edge(key, false);
+            }
+        }
+        let msg = take().unwrap();
+        assert_eq!(msg.lParam, if third { 75 } else { 32 });
+        assert!(keys::receive(msg.wParam, msg.lParam).is_some() && take().is_none());
+    }
+    assert_ne!(unsafe { UnregisterHotKey(h, 23) }, 0);
+    keys::control(false);
+    assert!(!keys::acknowledged(23, ((32 << 16) | mask) as isize));
+    assert!(!keys::acknowledged(7, 32 << 16 | 2));
+    keys::registrations(std::iter::empty());
     // A completed tap or a space used for navigation cannot be reclaimed.
     let mut keys = Keys::default();
     let mut engine = Engine::for_split(Modes::default());
@@ -1341,7 +1533,7 @@ fn launch_chords(h: HWND, other: HWND) {
                 (msg.wParam & 255, msg.lParam),
                 if long { (22, 75) } else { (6, 32) }
             );
-            assert_eq!(msg.wParam >> 8 == 0, long);
+            assert_ne!(msg.wParam >> 8, 0);
             assert!(take().is_none());
         }
     }
@@ -1382,24 +1574,49 @@ fn chords(h: HWND) {
     assert_eq!(edge(VK_J, false), Action::Pass);
     assert_eq!(edge(VK_SPACE, false), Action::Pass);
     keys::bind(h, Some(prefs::key(prefs::SPACE, 115)));
+    // A click or a remap during the held prefix supersedes both a custom
+    // launcher binding and a regular function tool. Their key-ups still run.
+    for terminal in [VK_F4, VK_F2] {
+        for click in [true, false] {
+            edge(VK_SPACE, true);
+            if click {
+                crate::popup::fixture_down(h, true);
+            } else {
+                keys::bind(h, Some(prefs::key(prefs::SPACE, 115)));
+            }
+            assert_eq!(edge(terminal, true), Action::Consume);
+            assert!(take(keys::CHORD).is_none());
+            edge(terminal, false);
+            assert_eq!(edge(VK_SPACE, false), Action::Consume);
+        }
+    }
+    edge(VK_SPACE, true);
+    assert!(matches!(edge(VK_F2, true), Action::Command(_)));
+    edge(VK_F2, false);
+    edge(VK_SPACE, false);
     edge(VK_SPACE, true);
     assert_eq!(edge(VK_F4, true), Action::Consume);
-    assert_eq!(take(WM_HOTKEY).unwrap().wParam, 33);
+    let msg = take(keys::CHORD).unwrap();
+    assert_eq!(
+        (msg.wParam & 255, msg.lParam),
+        (prefs::SPACE as usize, VK_F4 as isize)
+    );
+    assert!(keys::receive(msg.wParam, msg.lParam).is_some());
     assert_eq!(edge(VK_F4, true), Action::Consume);
-    assert!(take(WM_HOTKEY).is_none());
+    assert!(take(WM_HOTKEY).is_none() && take(keys::CHORD).is_none());
     assert_eq!(edge(VK_F4, false), Action::Consume);
     assert_eq!(edge(VK_SPACE, false), Action::Consume);
     keys::recording(true);
     edge(VK_SPACE, true);
     assert_eq!(edge(VK_F4, true), Action::Pass);
-    assert!(take(WM_HOTKEY).is_none());
+    assert!(take(WM_HOTKEY).is_none() && take(keys::CHORD).is_none());
     edge(VK_F4, false);
     assert_eq!(edge(VK_SPACE, false), Action::Consume);
     keys::recording(false);
     keys::bind(h, Some(prefs::GLOBAL));
     // With no local chord active, focus must not change how the global
     // engine handles a plain key, its repeats or the final release.
-    keys::numbers([0, 0], 180);
+    keys::numbers([0, 0], 180, false);
     for generation in [97, keys::IME] {
         keys::editor(generation);
         for vk in 1..=254 {
@@ -1417,7 +1634,89 @@ fn chords(h: HWND) {
         }
     }
     keys::editor(97);
-    keys::numbers([16, 18], 180);
+    // Only a bare tap that survived the engine is eligible for home open.
+    // It has no dependency on which digit group owns the space prefix.
+    // Drive the full input handler, which also asserts no output was queued
+    // for the foreground application alongside the home command.
+    let mut physical = crate::hooks::panel_input(h);
+    for masks in [[16, 18], [0, 18], [2, 4], [0, 0]] {
+        keys::numbers(masks, 180, true);
+        for vk in [VK_SPACE, VK_F13] {
+            assert!(physical(vk, true));
+            assert!(take(keys::CONFIRM).is_none());
+            assert!(physical(vk, false));
+            let msg = take(keys::CONFIRM).expect("home tap on release");
+            assert_eq!(msg.lParam, 97);
+            assert_eq!(keys::take_tap(h, msg.wParam, 97), Some(false));
+            assert!(keys::take_tap(h, msg.wParam, 97).is_none());
+            assert!(take(keys::CONFIRM).is_none());
+            assert!(!physical(vk, false));
+        }
+    }
+    // A click or a new edit after release cancels the queued delivery.
+    for click in [false, true] {
+        assert!(physical(VK_SPACE, true));
+        assert!(physical(VK_SPACE, false));
+        let msg = take(keys::CONFIRM).unwrap();
+        if click {
+            crate::popup::fixture_down(h, true);
+        } else {
+            keys::editor(98);
+        }
+        assert!(keys::take_tap(h, msg.wParam, 97).is_none());
+        keys::editor(97);
+    }
+    // Even with no number prefix, holding Space is not confirmation.
+    keys::numbers([0, 0], 30, true);
+    edge(VK_SPACE, true);
+    std::thread::sleep(Duration::from_millis(45));
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    assert!(take(keys::CONFIRM).is_none());
+    keys::numbers([16, 18], 180, true);
+    for key in [VK_ESCAPE, VK_TAB, VK_LCONTROL, VK_LWIN, VK_I] {
+        edge(VK_SPACE, true);
+        edge(key, true);
+        edge(key, false);
+        edge(VK_SPACE, false);
+        assert!(take(keys::CONFIRM).is_none(), "interrupted tap {key}");
+    }
+    edge(VK_SPACE, true);
+    crate::popup::fixture_down(h, true);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    assert!(take(keys::CONFIRM).is_none());
+    edge(VK_SPACE, true);
+    keys::editor(keys::IME);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    assert!(take(keys::CONFIRM).is_none());
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_SPACE, false), Action::Chord("Space"));
+    assert!(take(keys::CONFIRM).is_none());
+    keys::editor(97);
+    let mut split = Engine::for_split(Modes {
+        third: true,
+        ..Modes::default()
+    });
+    let mut right = Keys::default();
+    for generation in [97, keys::IME, 0] {
+        keys::editor(generation);
+        assert_eq!(
+            right.edge(&mut split, h, VK_F13, true, false),
+            Action::Consume
+        );
+        let action = right.edge(&mut split, h, VK_F13, false, false);
+        if generation == 97 {
+            assert_eq!(action, Action::Consume);
+            let msg = take(keys::CONFIRM).unwrap();
+            assert_eq!(keys::take_tap(h, msg.wParam, 97), Some(true));
+        } else {
+            assert_eq!(action, Action::Candidate);
+            assert!(take(keys::CONFIRM).is_none());
+        }
+    }
+    keys::editor(97);
+    while take(keys::LAYER).is_some() {}
+
     keys::extra_spaces(
         [prefs::key(3, 32)].into_iter(),
         [prefs::key(7, 32)].into_iter(),
@@ -1454,7 +1753,7 @@ fn chords(h: HWND) {
                 assert_eq!(edge(VK_K, true), Action::Consume);
             }
             let sent = take(msg).unwrap();
-            assert_eq!((sent.wParam, sent.lParam), (16 | mods, 75));
+            assert_eq!((sent.wParam & 255, sent.lParam), (16 | mods, 75));
             edge(modifier, false);
             assert_eq!(edge(VK_SPACE, false), Action::Consume);
             assert_eq!(edge(VK_K, false), Action::Consume);
@@ -1524,33 +1823,70 @@ fn chords(h: HWND) {
             edge(b, true);
             assert_eq!(edge(VK_T, true), Action::Consume);
             let msg = take(keys::CHORD).unwrap();
-            assert_eq!((msg.wParam, msg.lParam), (18, 84));
+            assert_eq!((msg.wParam & 255, msg.lParam), (18, 84));
             edge(VK_T, false);
             edge(b, false);
             edge(a, false);
             while take(keys::LAYER).is_some() {}
         }
     }
-    keys::numbers([16, 18], 30);
-    for ctrl in [true, false] {
-        if ctrl {
-            edge(VK_LCONTROL, true);
-        }
-        edge(VK_SPACE, true);
-        std::thread::sleep(Duration::from_millis(45));
-        assert_eq!(edge(VK_SPACE, false), Action::Consume);
-        assert!(take(keys::CHORD).is_none());
-        edge(VK_SPACE, true);
-        assert_eq!(edge(VK_ESCAPE, true), Action::Consume);
-        edge(VK_ESCAPE, false);
-        assert_eq!(edge(VK_SPACE, false), Action::Consume);
-        assert!(take(keys::CHORD).is_none());
-        if ctrl {
-            edge(VK_LCONTROL, false);
+    // A plain hold previews numbers. Every mapped release commits once,
+    // even when a hint has appeared, the OS repeats or modifiers come up first.
+    keys::numbers([16, 18], 30, true);
+    edge(VK_SPACE, true);
+    std::thread::sleep(Duration::from_millis(45));
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    assert!(take(keys::CHORD).is_none());
+    for (mods, modifier) in [
+        (2, VK_LCONTROL),
+        (2, VK_RCONTROL),
+        (1, VK_LMENU),
+        (4, VK_RSHIFT),
+    ] {
+        keys::bind(h, Some(prefs::key(mods, 32)));
+        keys::chords([prefs::key(16 | mods, 84)].into_iter());
+        keys::numbers([16, 16 | mods], 30, true);
+        for prefix in [VK_SPACE, VK_F13] {
+            for (a, b) in [(modifier, prefix), (prefix, modifier)] {
+                edge(a, true);
+                edge(b, true);
+                std::thread::sleep(Duration::from_millis(45));
+                for _ in 0..4 {
+                    assert_eq!(edge(prefix, true), Action::Consume);
+                }
+                assert!(take(keys::CHORD).is_none());
+                edge(b, false);
+                edge(a, false);
+                let sent = take(keys::CHORD).expect("a hint cannot cancel a mapped release");
+                assert_eq!((sent.wParam & 255, sent.lParam), (mods as usize, 32));
+                assert!(take(keys::CHORD).is_none());
+            }
+            for third in [VK_ESCAPE, VK_NUMPAD0, VK_T, VK_K] {
+                edge(modifier, true);
+                edge(prefix, true);
+                std::thread::sleep(Duration::from_millis(45));
+                edge(third, true);
+                edge(third, false);
+                edge(prefix, false);
+                edge(modifier, false);
+                if third == VK_T {
+                    let sent = take(keys::CHORD).unwrap();
+                    assert_eq!((sent.wParam & 255, sent.lParam), ((16 | mods) as usize, 84));
+                } else if third == VK_NUMPAD0 {
+                    assert_eq!(take(keys::CHOOSE).unwrap().wParam, 19);
+                }
+                assert!(take(keys::CHORD).is_none() && take(keys::CHOOSE).is_none());
+            }
         }
     }
+    edge(VK_SPACE, true);
+    assert_eq!(edge(VK_ESCAPE, true), Action::Consume);
+    edge(VK_ESCAPE, false);
+    assert_eq!(edge(VK_SPACE, false), Action::Consume);
+    assert!(take(keys::CHORD).is_none());
+    assert!(take(keys::CONFIRM).is_none());
     keys::chords(std::iter::empty());
-    keys::numbers([16, 18], 180);
+    keys::numbers([16, 18], 180, false);
     keys::bind(h, Some(prefs::GLOBAL));
     edge(VK_SPACE, true);
     assert_eq!(edge(VK_SPACE, false), Action::Chord("Space"));
@@ -1560,13 +1896,13 @@ fn chords(h: HWND) {
     edge(VK_9, false);
     edge(VK_SPACE, false);
     assert!(take(keys::CHOOSE).is_none());
-    keys::numbers([0, 0], 180);
+    keys::numbers([0, 0], 180, false);
     edge(VK_SPACE, true);
     assert_eq!(edge(VK_6, true), Action::Consume);
     edge(VK_6, false);
     edge(VK_SPACE, false);
     assert!(take(keys::CHOOSE).is_none());
-    keys::numbers([16, 18], 180);
+    keys::numbers([16, 18], 180, false);
     keys::editor(keys::IME);
     edge(VK_SPACE, true);
     assert_eq!(edge(VK_9, true), Action::Consume);
@@ -1689,6 +2025,180 @@ fn verify_sky_alignment(panel: HWND, edit: HWND, scale: f64) {
             }
         }
     }
+}
+
+// Exercise the actual controls without dispatching a query or launching a
+// browser. Time is advanced explicitly so a slow test machine gets the same frames.
+fn verify_toolbar(h: HWND, theme: &str, capture: &impl Fn(HWND, &str)) {
+    use space_theme::Motion;
+    let move_to = |op: Op| {
+        let point = use_state(|s| {
+            let hit = s.hits.iter().find(|hit| hit.op == op && hit.icon).unwrap();
+            assert_eq!((hit.area.2, hit.area.3), (38, 38));
+            assert!(s.tip_for(op).is_some());
+            let r = hit.area.rect(s.scale);
+            ((r.left + r.right) / 2 | (((r.top + r.bottom) / 2) << 16)) as isize
+        })
+        .unwrap();
+        unsafe {
+            SendMessageW(h, WM_MOUSEMOVE, 0, point);
+        }
+        point
+    };
+    let leave = || unsafe {
+        SendMessageW(h, windows_sys::Win32::UI::Controls::WM_MOUSELEAVE, 0, 0);
+    };
+    let finish = || {
+        unsafe {
+            RedrawWindow(h, null(), 0, RDW_UPDATENOW);
+        }
+        use_state(|s| {
+            s.advance_icons(Instant::now() + Duration::from_millis(260));
+            assert!(!s.feedback.ticking);
+        })
+        .unwrap();
+        unsafe {
+            RedrawWindow(h, null(), 0, RDW_UPDATENOW);
+        }
+    };
+    use_state(|s| {
+        s.layer(None);
+        assert!(s.term().is_empty());
+    });
+    leave();
+    finish();
+    capture(h, &format!("launch-toolbar-idle-{theme}"));
+    for (op, label) in [
+        (Op::Files, "files"),
+        (Op::Google, "web"),
+        (Op::ToggleHistory, "history"),
+        (Op::Settings, "product"),
+    ] {
+        let point = move_to(op);
+        finish();
+        use_state(|s| {
+            assert_eq!(s.hover, Some(op));
+            assert_eq!(
+                s.icon_frame(op),
+                space_theme::icons::State {
+                    hovered: true,
+                    ..Default::default()
+                }
+                .frame()
+            );
+        });
+        capture(h, &format!("launch-toolbar-{label}-{theme}"));
+        if op == Op::Google {
+            unsafe {
+                SendMessageW(h, WM_LBUTTONDOWN, 1, point);
+            }
+            use_state(|s| {
+                s.sync_icons(Motion::Natural);
+                if space_platform::gdi::motion::allowed() {
+                    assert!(s.feedback.ticking);
+                    s.advance_icons(Instant::now() + Duration::from_millis(80));
+                    let visual = s.icon_frame(op).style(
+                        draw::palette(theme),
+                        draw::palette(theme).bar,
+                        space_theme::icons::Role::Action,
+                    );
+                    assert!((visual.scale - 0.94).abs() < 0.001);
+                }
+            });
+            unsafe {
+                SendMessageW(h, WM_CANCELMODE, 0, 0);
+                SendMessageW(h, WM_LBUTTONUP, 0, point);
+            }
+            use_state(|s| assert_ne!(s.scope, Scope::Google));
+        }
+    }
+    leave();
+    finish();
+    use_state(|s| {
+        assert_eq!(s.hover, None);
+        assert_eq!(
+            s.icon_frame(Op::Settings),
+            space_theme::icons::Frame::default()
+        );
+        s.perform(Op::Google);
+    });
+    leave();
+    finish();
+    use_state(|s| {
+        assert_eq!(s.scope, Scope::Google);
+        assert_eq!(
+            s.icon_frame(Op::Google),
+            space_theme::icons::State {
+                selected: true,
+                ..Default::default()
+            }
+            .frame()
+        );
+    });
+    capture(h, &format!("launch-toolbar-selected-{theme}"));
+    use_state(|s| {
+        s.perform(Op::Google);
+        s.sync_icons(Motion::Off);
+        assert!(!s.feedback.ticking);
+        assert_eq!(s.scope, Scope::Auto);
+        assert_eq!(
+            s.icon_frame(Op::Google),
+            space_theme::icons::Frame::default()
+        );
+    });
+    use_state(|s| {
+        s.perform(Op::Files);
+        assert!(s.file_mode);
+    });
+    leave();
+    finish();
+    use_state(|s| {
+        assert_eq!(
+            s.icon_frame(Op::Files),
+            space_theme::icons::State {
+                selected: true,
+                ..Default::default()
+            }
+            .frame()
+        )
+    });
+    capture(h, &format!("launch-toolbar-local-{theme}"));
+    use_state(|s| s.main_page(None));
+    finish();
+    verify_hover(h, &[(653, 44), (696, 44), (739, 44), (782, 44)]);
+    finish();
+}
+
+fn verify_overview_link(h: HWND, theme: &str, capture: &impl Fn(HWND, &str)) {
+    let (x, y) = use_state(|s| {
+        let footer = s.layout().footer.unwrap();
+        let x = s.dimensions.0 - 100;
+        let y = footer.1 + (footer.3 - 34) / 2;
+        for (dx, dy) in [(0, 0), (77, 33)] {
+            assert_eq!(s.at(x + dx, y + dy).unwrap().op, Op::ToggleExpand);
+        }
+        // Sample the empty space to the left of the text, inside the hit area.
+        let pixel = |n: i32| (n as f64 * s.scale).round() as usize;
+        (pixel(x + 8), pixel(y + 17))
+    })
+    .unwrap();
+    let sample = || {
+        let (stride, pixels) = use_state(|s| s.buffer.snapshot()).unwrap();
+        pixels[y * stride + x] & 0xffffff
+    };
+    let p = draw::palette(theme);
+    let idle = sample();
+    assert_ne!(idle, p.strong, "{theme} persistent overview fill");
+    unsafe {
+        SendMessageW(h, WM_MOUSEMOVE, 0, (x | (y << 16)) as isize);
+    }
+    capture(h, &format!("launch-overview-hover-{theme}"));
+    assert_eq!(sample(), p.hover, "{theme} overview hover");
+    unsafe {
+        SendMessageW(h, windows_sys::Win32::UI::Controls::WM_MOUSELEAVE, 0, 0);
+        RedrawWindow(h, null(), 0, RDW_UPDATENOW);
+    }
+    assert_ne!(sample(), p.hover, "{theme} overview hover was not cleared");
 }
 
 // Compare each partial repaint with a full redraw from identical state. This

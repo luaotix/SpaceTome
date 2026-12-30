@@ -105,6 +105,41 @@ impl Op {
 }
 
 impl State {
+    // The four shortcut destinations share one HWND. A folder, a label or
+    // a search is still part of its parent page. Navigation and opening a
+    // specific item must not be mistaken for dismissing that page.
+    pub(super) fn invoke(&mut self, id: u16, label: Option<u32>) -> bool {
+        use crate::activation::{self, Transition};
+        let same = !self.settings
+            && match Op::entry(id, label) {
+                Op::Tools(tab) => self.picker.as_ref().is_some_and(|p| p.tab == tab),
+                Op::Favorites => self.picker.is_none() && self.history.query.shelf.collection(),
+                Op::History => {
+                    self.picker.is_none()
+                        && matches!(self.history.query.shelf, Shelf::History | Shelf::Group(_))
+                }
+                _ => false,
+            };
+        let protected = self.gestures()
+            || self.editor.writing
+            || self.editor.prompt.is_some()
+            || self.menu.is_some()
+            || self.prefs.editing()
+            || unsafe { GetCapture() == self.hwnd() };
+        match activation::transition(self.hwnd(), same, protected) {
+            Transition::Dismiss => {
+                self.hide(true);
+                false
+            }
+            Transition::Busy => false,
+            Transition::Recall => true,
+            Transition::Open => {
+                self.enter(id, label);
+                true
+            }
+        }
+    }
+
     pub(super) fn enter(&mut self, id: u16, label: Option<u32>) {
         if self.editor.prompt.is_some() || self.busy {
             return;

@@ -11,7 +11,11 @@ use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
     System::StationsAndDesktops::*,
-    UI::{HiDpi::*, WindowsAndMessaging::*},
+    UI::{
+        HiDpi::*,
+        Input::KeyboardAndMouse::{GetActiveWindow, SetActiveWindow},
+        WindowsAndMessaging::*,
+    },
 };
 
 pub(crate) mod motion;
@@ -163,6 +167,7 @@ fn visual_check_in_separate_desktop() {
         render(h, "panel");
         view::panel::launcher::exercise(|popup, name| render(popup, name));
         assert_eq!(IsWindowVisible(h), 0);
+        crate::clip::exercise_registrations(frame.main, h);
         crate::clip::exercise_popup(h);
         view::panel::space_sound::tray();
         let space_sound = FindWindowW(wide("SpaceSound.Panel").as_ptr(), null());
@@ -177,6 +182,19 @@ fn visual_check_in_separate_desktop() {
             render(h, "space_sound-device")
         });
         println!("PASS mixer side buttons and settings round trip");
+        let toggle_popup = |view, show: &dyn Fn()| {
+            crate::activation::Request::new(view, GetForegroundWindow())
+                .toggle()
+                .deliver(show)
+                .unwrap();
+        };
+        let mixer = || view::panel::space_sound::show();
+        toggle_popup(crate::activation::View::Mixer, &mixer);
+        assert!(space_platform::activation::visible(space_sound));
+        mixer();
+        assert!(space_platform::activation::visible(space_sound));
+        toggle_popup(crate::activation::View::Mixer, &mixer);
+        assert!(!space_platform::activation::visible(space_sound));
         view::panel::network::exercise(|hwnd, name| {
             match name {
                 "app-network" => {
@@ -190,6 +208,14 @@ fn visual_check_in_separate_desktop() {
             render(hwnd, name)
         });
         println!("PASS network popup side buttons and settings round trip");
+        let network = || view::panel::network::show(None).unwrap();
+        let net = FindWindowW(wide("SpaceMonitor.Network").as_ptr(), null());
+        network();
+        network();
+        assert!(space_platform::activation::visible(net));
+        toggle_popup(crate::activation::View::Network, &network);
+        assert!(!space_platform::activation::visible(net));
+        println!("PASS mixer and network distinguish explicit navigation from shortcut toggles");
         launcher::open();
         view::panel::menu::samples(capture);
         view::panel::with_missing_fonts(|| render(h, "panel-fallback"));
@@ -429,7 +455,13 @@ fn visual_check_in_separate_desktop() {
             assert!(!title(crate::commands::SNIPPETS).is_empty());
             assert!(!title(crate::commands::CLIP).is_empty());
         }
-        frame.toggle_help();
+        let help_key = || {
+            crate::activation::Request::new(crate::activation::View::Guide, GetForegroundWindow())
+                .toggle()
+                .deliver(|| frame.open_help())
+                .unwrap();
+        };
+        help_key();
         let icon = GetClassLongPtrW(frame.help, GCLP_HICON);
         assert_ne!(icon, 0);
         assert_ne!(icon, GetClassLongPtrW(frame.main, GCLP_HICON));
@@ -494,8 +526,16 @@ fn visual_check_in_separate_desktop() {
         MODEL.with(|m| assert_eq!(m.borrow().guide, map));
         assert_eq!(GetScrollPos(frame.help, SB_VERT), scroll);
         println!("PASS guide side buttons restore tabs and scroll positions");
-        frame.toggle_help();
-        frame.toggle_help();
+        SetActiveWindow(frame.main);
+        assert_ne!(GetActiveWindow(), frame.help);
+        help_key();
+        assert!(space_platform::activation::visible(frame.help));
+        MODEL.with(|m| assert_eq!(m.borrow().guide, map));
+        assert_eq!(GetScrollPos(frame.help, SB_VERT), scroll);
+        println!("PASS background guide recalled with tab and scroll position intact");
+        help_key();
+        assert!(!space_platform::activation::visible(frame.help));
+        help_key();
         assert_eq!(GetScrollPos(frame.help, SB_VERT), 0);
         assert_eq!(GetScrollPos(frame.help, SB_HORZ), 0);
         MODEL.with(|m| assert_eq!(m.borrow().guide, 0));

@@ -818,6 +818,13 @@ unsafe fn exercise(root: &Path) {
     app.act(Act::Front(0), false).unwrap();
     assert!(!app.lib.items[0].front.is_empty());
     app.act(Act::Run, false).unwrap();
+    app.event(&MSG {
+        hwnd: h,
+        message: TOGGLE,
+        ..zeroed()
+    })
+    .unwrap();
+    assert!(!activation::visible(h) && app.pending.is_some() && !app.quitting);
     let state = app.pending.as_mut().unwrap();
     assert!(state.poll(&app.scope, &mut app.cache));
     assert_eq!(state.errors(), &[] as &[String]);
@@ -826,12 +833,27 @@ unsafe fn exercise(root: &Path) {
     assert_eq!(app.scope.inventory(), original);
     assert_eq!(Store::open(root, false).unwrap().1, app.lib);
     assert_eq!(Store::open(root, true).unwrap().1, Library::default());
-    SendMessageW(h, TOGGLE, 0, 0);
-    drain(&mut app);
-    assert!(app.quitting);
+    assert!(
+        app.state.exit && app.quitting,
+        "exit after a successful restore"
+    );
     drop(app);
     assert_eq!(IsWindow(h), 0);
     assert!(original.iter().all(|w| IsWindow(w.hwnd) == 0));
+
+    // Use a fresh, active controller. An already-quitting restore cannot
+    // demonstrate that the sent toggle actually requested a close.
+    let mut app = App::open(root, true).unwrap();
+    let h = app.ui.h;
+    assert!(!app.quitting && activation::visible(h));
+    PostMessageW(h, REVEAL_ONLY, 0, 0);
+    drain(&mut app);
+    assert!(!app.quitting && activation::visible(h));
+    SendMessageW(h, TOGGLE, 0, 0);
+    drain(&mut app);
+    assert!(app.quitting && !activation::visible(h));
+    drop(app);
+    println!("PASS pending layout, exit after restore, explicit reveal and active toggle");
     list_editor(root)
 }
 unsafe fn list_editor(root: &Path) {
@@ -844,7 +866,28 @@ unsafe fn list_editor(root: &Path) {
     app.ui.value(INPUT, "写作");
     check_maximize(&mut app);
     assert_eq!(title(GetDlgItem(h, INPUT as i32)), "写作");
-    SetFocus(GetDlgItem(h, INPUT as i32));
+    use windows_sys::Win32::UI::Controls::{EM_GETSEL, EM_SETSEL};
+    let name = GetDlgItem(h, INPUT as i32);
+    SetFocus(name);
+    SendMessageW(name, EM_SETSEL, 1, 2);
+    ShowWindow(h, SW_MINIMIZE);
+    drain(&mut app);
+    assert_ne!(IsIconic(h), 0);
+    PostMessageW(h, TOGGLE, 0, 0);
+    drain(&mut app);
+    assert_eq!(IsIconic(h), 0);
+    assert!(!app.quitting && GetFocus() == name);
+    for sent in [false, true] {
+        if sent {
+            SendMessageW(h, TOGGLE, 0, 0);
+        } else {
+            PostMessageW(h, TOGGLE, 0, 0);
+        }
+        drain(&mut app);
+        assert!(!app.quitting && GetFocus() == name && app.state.naming().is_some());
+    }
+    assert_eq!(title(name), "写作");
+    assert_eq!(SendMessageW(name, EM_GETSEL, 0, 0), 0x00020001);
     keypress(&mut app, VK_TAB);
     assert_eq!(app.state.focus, Some(Act::Ok));
     keypress(&mut app, VK_TAB);

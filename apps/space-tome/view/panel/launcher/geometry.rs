@@ -5,6 +5,7 @@ use super::*;
 impl State {
     pub(super) fn dimensions(&self) -> (i32, i32) {
         let n = self.count() as i32;
+        let leading = preferences::leading();
         let footer = if self.results.total > self.limit() {
             42
         } else {
@@ -18,12 +19,12 @@ impl State {
         } else {
             match self.page {
                 Page::Settings => 724,
-                Page::History => 138 + n.max(1) * 46,
+                Page::History => 138 + n.max(1) * leading.history(),
                 Page::Main if self.scope == Scope::Google => 88,
                 Page::Main if self.picker.is_some() => 178 + 40 * n + footer,
-                Page::Main if self.file_mode => 175 + n.max(1) * 54 + footer,
-                Page::Main => 96 + n.max(1) * 48 + footer,
-                _ => 139 + n.max(1) * 48 + footer,
+                Page::Main if self.file_mode => 175 + n.max(1) * leading.result(true) + footer,
+                Page::Main => 96 + n.max(1) * leading.result(false) + footer,
+                _ => 139 + n.max(1) * leading.result(false) + footer,
             }
         };
         (
@@ -96,7 +97,9 @@ impl State {
             let reserve = if self.page == Page::Settings {
                 h
             } else {
-                h.max(661).max(218 + 54 * self.cfg.file_rows as i32)
+                let leading = preferences::leading();
+                h.max(661 + 10 * leading.single())
+                    .max(218 + leading.result(true) * self.cfg.file_rows as i32)
             };
             let s = (GetDpiForWindow(self.h).max(96) as f64 / 96. * self.typography().zoom as f64
                 / 100.)
@@ -207,14 +210,36 @@ impl State {
         let pal = draw::palette(&self.theme);
         if self.style_key != style_key {
             self.style_key = style_key;
-            let fonts = [22, 15]
+            // EDIT does not vertically fit a font like our drawn labels.
+            // Measure the selected face only when the font or DPI changes.
+            let dc = space_platform::gdi::MemoryDc::new(0);
+            let fonts = [(typography.body + 3, 42), (typography.text_size(15), 31)]
                 .into_iter()
-                .map(|px| {
-                    typeface::create(
-                        &typography.font,
-                        (s * (px + typography.body - 20).max(12) as f64).round() as i32,
-                        if typography.bold { 600 } else { 400 },
-                    )
+                .enumerate()
+                .map(|(i, (px, limit))| {
+                    let mut size = (s * px as f64).round().max(1.) as i32;
+                    let height = (s * limit as f64).round().max(1.) as i32;
+                    loop {
+                        let font = typeface::create(
+                            &typography.font,
+                            size,
+                            if typography.bold { 600 } else { 400 },
+                        );
+                        let mut tm: TEXTMETRICW = zeroed();
+                        let measured = {
+                            let _selected = Selection::select(dc.raw(), font.raw());
+                            GetTextMetricsW(dc.raw(), &mut tm) != 0
+                        };
+                        if !measured || tm.tmHeight <= height || size <= 1 {
+                            self.edit_heights[i] = if measured {
+                                tm.tmHeight.min(height)
+                            } else {
+                                height
+                            };
+                            break font;
+                        }
+                        size = (size - 1).min(size * height / tm.tmHeight).max(1);
+                    }
                 })
                 .collect::<Vec<_>>();
             for (i, edit) in self.edits.iter().enumerate() {
@@ -280,8 +305,7 @@ impl State {
         for (i, (edit, field)) in self.edits.iter().zip(fields).enumerate() {
             if let Some((area, _)) = field {
                 let r = area.rect(s);
-                let height = if i == 0 { 34. } else { 23. };
-                let ht = (height * s).round() as i32;
+                let ht = self.edit_heights[usize::from(i > 0)];
                 let top = (r.top + r.bottom - ht) / 2;
                 let mut old: RECT = zeroed();
                 GetWindowRect(*edit, &mut old);

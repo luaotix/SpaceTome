@@ -125,9 +125,9 @@ async fn connect_with_pid(profile: &Path, kind: Pipe) -> Result<(NamedPipeClient
                 let pid = verified_server_pid(p.as_handle(), &exe)?;
                 if kind == Pipe::MonitorClick {
                     // The no-activate readout received the user's click.
-                    unsafe {
-                        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
-                    }
+                    // Permission is advisory; never drop or retry a toggle
+                    // because of a grant. The host verifies the resulting UI.
+                    space_platform::activation::grant(pid);
                 }
                 return Ok((p, pid));
             }

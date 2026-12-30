@@ -9,8 +9,7 @@ pub unsafe fn foreground(owner: HWND) {
         GetLastActivePopup(owner)
     };
     if target != 0 {
-        BringWindowToTop(target);
-        SetForegroundWindow(target);
+        activation::present(target, Focus::Managed, false, || true);
     }
 }
 

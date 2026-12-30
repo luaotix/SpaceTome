@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     UI::{
         Controls::EM_SETMARGINS,
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem},
-        Input::KeyboardAndMouse::{SetFocus, VK_ESCAPE, VK_RETURN},
+        Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN},
         WindowsAndMessaging::*,
     },
 };
@@ -292,8 +292,12 @@ unsafe fn run() -> Result<()> {
         "检查重复数据可查看月报日期和词频库状态。\r\n尚未安装清风可以直接关闭。两栏均留空后保存可解除关联，保留历史。",
         false,
     );
-    ShowWindow(window, SW_SHOW);
-    SetFocus(user);
+    space_platform::activation::present(
+        window,
+        space_platform::activation::Focus::Control(user),
+        space_platform::noninteractive_station(),
+        || true,
+    );
     let mut msg: MSG = zeroed();
     while GetMessageW(&mut msg, 0, 0, 0) > 0 {
         if msg.message == RESCALE && msg.hwnd == window {

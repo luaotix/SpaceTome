@@ -452,14 +452,21 @@ mod tests {
         let mut opened = None;
         thread::scope(|scope| {
             let task = scope.spawn(|| {
-                show_with(&f.session, Page::Writing, &mut opened, &stop, |url| {
-                    assert_eq!(
-                        url,
-                        format!("http://{}/#writing-history", second.local_addr().unwrap())
-                    );
-                    fs::remove_file(&f.file).unwrap();
-                    Ok(())
-                })
+                show_with(
+                    &f.session,
+                    Page::Writing,
+                    &mut opened,
+                    &stop,
+                    Visit::new(None),
+                    |url| {
+                        assert_eq!(
+                            url,
+                            format!("http://{}/#writing-history", second.local_addr().unwrap())
+                        );
+                        fs::remove_file(&f.file).unwrap();
+                        Ok(())
+                    },
+                )
             });
             respond(accept(&first, "GET /health"), &original);
             let lost = accept(&first, "POST /api/tab/find");
@@ -480,8 +487,14 @@ mod tests {
         let data = f.publish(&server, "first");
         let web = f.verify(&server, &data).unwrap();
         thread::scope(|scope| {
-            let finish =
-                scope.spawn(|| tabs::finish(&web, "abcdef012345", "writing-history", true));
+            let finish = scope.spawn(|| {
+                tabs::finish(
+                    &web,
+                    "abcdef012345",
+                    "writing-history",
+                    tabs::Handoff::Activated,
+                )
+            });
             drop(accept(
                 &server,
                 "POST /api/tab/finish?tab=abcdef012345&section=writing-history",
@@ -491,7 +504,8 @@ mod tests {
         assert!(server.accept().is_err());
         let web = f.verify(&server, &data).unwrap();
         thread::scope(|scope| {
-            let finish = scope.spawn(|| tabs::finish(&web, "abcdef012345", "", true));
+            let finish =
+                scope.spawn(|| tabs::finish(&web, "abcdef012345", "", tabs::Handoff::Activated));
             drop(accept(
                 &server,
                 "POST /api/tab/finish?tab=abcdef012345&section=",
@@ -501,6 +515,37 @@ mod tests {
                 Ok(tabs::Handoff::Activated)
             ));
         });
+    }
+
+    #[test]
+    fn a_located_background_tab_is_neither_missing_nor_focused() {
+        let f = Fixture::new();
+        let server = listener();
+        let data = f.publish(&server, "first");
+        let web = f.verify(&server, &data).unwrap();
+        thread::scope(|scope| {
+            let finish = scope.spawn(|| {
+                tabs::finish(
+                    &web,
+                    "abcdef012345",
+                    "writing-history",
+                    tabs::Handoff::Background,
+                )
+            });
+            reply(
+                accept(
+                    &server,
+                    "POST /api/tab/finish?tab=abcdef012345&section=writing-history",
+                ),
+                "true",
+                "first",
+            );
+            assert!(matches!(
+                finish.join().unwrap(),
+                Ok(tabs::Handoff::Background)
+            ));
+        });
+        assert!(server.accept().is_err());
     }
 
     #[test]

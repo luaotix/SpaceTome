@@ -279,23 +279,24 @@ impl State {
         true
     }
     pub(super) fn registered_key(&mut self, token: i32, lp: isize) {
-        let id = if token == self.hotkey && token != 0 {
-            0
-        } else if let Some(r) = self.bindings.registered.iter().find(|r| r.token == token) {
+        let id = if let Some(r) = self.bindings.registered.iter().find(|r| r.token == token) {
             r.action
+        } else if space_storage::isolated_station() && token != 0 && token == self.hotkey {
+            // The synthetic station has no keyboard hook or OS registration.
+            0
         } else {
             return;
         };
         let k = get(&self.cfg, id);
         if !space_storage::isolated_station()
-            && k.mods & SPACE == 0
             && ((lp as u32 & 15) != k.mods || (lp as u32 >> 16) != k.key_code)
         {
             return;
         }
-        if id == 0 {
-            crate::activation::Trace::start(crate::activation::PANEL)
-                .delivered(|| self.dispatch_shortcut(k));
+        if let Some(view) = crate::activation::View::command(id.into()) {
+            if let Some(request) = crate::activation::Request::from_message(view) {
+                request.toggle().deliver(|| self.dispatch_shortcut(k));
+            }
         } else {
             self.dispatch_shortcut(k);
         }
@@ -319,7 +320,7 @@ impl State {
         if self.visible && self.options.recording.is_some() && unsafe { GetFocus() } == self.h {
             self.assign_function(self.options.recording.unwrap(), k);
         } else if id == 0 {
-            self.invoke()
+            crate::activation::scoped(crate::activation::PANEL, || self.invoke())
         } else {
             unsafe {
                 frame::queue(id.into());

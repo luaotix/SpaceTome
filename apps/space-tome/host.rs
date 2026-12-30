@@ -120,6 +120,8 @@ impl Host {
         self.frame.refresh();
     }
     fn stop_input(&mut self) {
+        view::panel::launcher::control(false);
+        crate::clip::control(false);
         self.input_epoch.fetch_add(1, Ordering::SeqCst);
         if let Some(mut input) = self.input.take() {
             if let Some(service) = &self.service {
@@ -179,6 +181,8 @@ impl Host {
                 )
                 .inspect_err(|_| self.shortcuts.disabled = true)?,
             );
+            view::panel::launcher::control(!self.shortcuts.disabled);
+            crate::clip::control(!self.shortcuts.disabled);
             if let (Some(service), Some(input)) = (&self.service, &self.input) {
                 let _ = service.request(Request::Recorder(input.checkpoint.clone()));
             }
@@ -196,8 +200,11 @@ impl Host {
         source: CommandSource,
     ) -> Result<(), String> {
         match tool {
-            Tool::Help => self.frame.toggle_help(),
-            Tool::Snippets => crate::clip::toggle_collection(unsafe { GetForegroundWindow() }),
+            Tool::Help => self.frame.open_help(),
+            Tool::Snippets => crate::clip::launch(
+                crate::activation::current_target(),
+                crate::commands::SNIPPETS,
+            ),
             Tool::PickColor => {
                 if let Err(error) = view::picker::show() {
                     self.warning(error);
@@ -216,6 +223,7 @@ impl Host {
                 .as_ref()
                 .ok_or("无法启动迹录")?
                 .request(Request::Show {
+                    visit: service::Visit::new(None),
                     checkpoint: self.input.is_some() && !crate::space_input::paused(),
                     page: service::Page::Home,
                 })?,
@@ -292,8 +300,8 @@ impl Host {
             }
             view::EXIT => return Ok(MessageResult::Exit),
             view::SYS_SETTINGS | view::SYS_ALERTS if space_storage::daily_mode() => unsafe {
+                view::panel::settings(false, id == view::SYS_ALERTS);
                 view::panel::network::dismiss();
-                view::panel::settings(false, id == view::SYS_ALERTS)
             },
             view::APPEARANCE if space_storage::daily_mode() => view::panel::settings(true, false),
             view::KEY_VIEW if space_storage::daily_mode() => {
@@ -301,6 +309,7 @@ impl Host {
                     .as_ref()
                     .ok_or("统计服务不可用")?
                     .request(Request::Show {
+                        visit: service::Visit::new(None),
                         checkpoint: self.input.is_some() && !crate::space_input::paused(),
                         page: service::Page::SpaceInput,
                     })?;
@@ -321,6 +330,7 @@ impl Host {
                     .as_ref()
                     .ok_or("无法启动迹录")?
                     .request(Request::Show {
+                        visit: service::Visit::new(None),
                         checkpoint: self.input.is_some() && !crate::space_input::paused(),
                         page: if id == view::APP_HISTORY {
                             service::Page::Network
@@ -396,10 +406,14 @@ impl Host {
             return MessageResult::Forward;
         }
         match message.message {
-            frame::CMD => match self.handle_command(message.wParam as u16) {
-                Ok(result) => return result,
-                Err(error) => self.warning(error),
-            },
+            frame::CMD => {
+                let id = message.wParam as u16;
+                match crate::activation::routed(id, message.lParam, || self.handle_command(id)) {
+                    Some(Ok(result)) => return result,
+                    Some(Err(error)) => self.warning(error),
+                    None => return MessageResult::Handled,
+                }
+            }
             service::HOST_NOTICE | service::PANEL_READY | service::STATUS | hooks::UPDATE => {
                 self.drain_background()
             }
@@ -522,11 +536,7 @@ impl Host {
             if message.hwnd == self.frame.main
                 && message.message == space_protocol::window::OPEN_COLLECTION
             {
-                crate::clip::legacy(
-                    unsafe { GetForegroundWindow() },
-                    message.wParam,
-                    message.lParam,
-                );
+                crate::clip::legacy(message.wParam, message.lParam);
                 continue;
             }
             if message.hwnd == self.frame.main && message.message == crate::clip::WAKE {

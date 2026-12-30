@@ -332,7 +332,32 @@ impl State {
         }
         self.invalidate();
     }
-    pub(super) fn key(&mut self, vk: u16, hwnd: HWND) -> bool {
+    pub(super) fn local_reveal(&mut self, key: Key, repeat: bool) -> bool {
+        use crate::activation::{self, Request, CLIP};
+        if key.mods & 3 == 0 || view::MODEL.with_borrow(|m| m.disabled) {
+            return false;
+        }
+        let Some(id) = crate::clip::PREFS.with_borrow(|prefs| prefs.open_binding(key)) else {
+            return false;
+        };
+        if !repeat {
+            if let Some(request) = Request::from_message(CLIP) {
+                if space_platform::activation::can_focus(
+                    self.hwnd(),
+                    cfg!(test) || space_storage::isolated_station(),
+                ) {
+                    request.toggle().deliver(|| {
+                        if self.invoke(id, None) {
+                            activation::finish("已切换页面");
+                        }
+                    });
+                }
+            }
+        }
+        true
+    }
+
+    pub(super) fn key(&mut self, vk: u16, hwnd: HWND, repeat: bool) -> bool {
         self.hint.cancel(self.hwnd(), HINT);
         if self.busy || self.editor.writing {
             return true;
@@ -391,21 +416,14 @@ impl State {
             });
             return true;
         }
+        // Global registrations are released inside SpaceTome. Resolve the
+        // very same bindings locally after the recorder, IME and editor.
+        let mods = settings::local_modifiers();
+        if self.local_reveal(Key { mods, vk }, repeat) {
+            return true;
+        }
         if self.settings {
             return false;
-        }
-        // The external hook deliberately passes the clipboard's own window
-        // through. Allow direct page switches locally without swallowing keys
-        // in the phrase editor or the shortcut recorder.
-        let mods = settings::local_modifiers();
-        if mods & 3 != 0 {
-            let prefs = super::super::settings();
-            if prefs.hotkeys {
-                if let Some(i) = prefs.panels.iter().position(|k| *k == Key { mods, vk }) {
-                    self.run(Op::Tools(if i == 0 { Tab::Emoji } else { Tab::Symbols }));
-                    return true;
-                }
-            }
         }
         if self.picker.is_some() {
             return self.picker_key(vk, hwnd, ctrl);

@@ -54,7 +54,8 @@ use menus::MenuKind;
 use store::*;
 use workspace::*;
 
-use space_protocol::window::{OPACITY, PAGE, SPACE_NOTES as CLASS, TOGGLE};
+use space_platform::activation::{self, Focus};
+use space_protocol::window::{OPACITY, PAGE, REVEAL_ONLY, SPACE_NOTES as CLASS, TOGGLE};
 fn name() -> &'static str {
     if space_storage::daily_mode() {
         "便笺"
@@ -336,6 +337,7 @@ enum SaveBase {
 }
 
 struct App {
+    return_to: activation::ReturnTo,
     visits: space_platform::navigation::History<navigation::Location>,
     h: HWND,
     find: HWND,
@@ -389,14 +391,18 @@ impl App {
     unsafe fn alert(&mut self, text: &str) {
         self.modal(|h| dialog::warn(h, text))
     }
-    unsafe fn focus(&self) {
-        SetFocus(if self.helping {
+    fn focus_target(&self) -> Focus {
+        Focus::Control(if self.helping {
             self.h
         } else if self.searching {
             self.find
         } else {
             self.docs[&self.current_file()].h
-        });
+        })
+    }
+    unsafe fn focus(&self) {
+        self.focus_target()
+            .apply(self.h, cfg!(test) || space_storage::isolated_station());
     }
     unsafe fn remember(&mut self) {
         if IsIconic(self.h) == 0 && IsZoomed(self.h) == 0 {
@@ -706,7 +712,7 @@ impl App {
                 }
             }
             WM_SETFOCUS => self.focus(),
-            WM_CLOSE => self.close(),
+            WM_CLOSE => self.close(None),
             WM_QUERYENDSESSION => {
                 self.draft();
                 self.remember();
@@ -781,15 +787,34 @@ impl App {
                 ScreenToClient(h, &mut pt);
                 self.show_context_menu(w as HWND, pt.x, pt.y);
             }
-            TOGGLE => {
-                if IsIconic(h) != 0 || !shown(h) {
-                    ShowWindow(h, SW_RESTORE);
-                    SetForegroundWindow(h);
-                    self.window_active = true;
-                    self.layout();
-                    self.focus();
+            TOGGLE | REVEAL_ONLY => {
+                use activation::{Intent, Transition};
+                let intent = if m == TOGGLE {
+                    Intent::Toggle
                 } else {
-                    PostMessageW(h, WM_CLOSE, 0, 0);
+                    Intent::Open
+                };
+                let isolated = cfg!(test) || space_storage::isolated_station();
+                let busy = self.ime
+                    || self.menu_open
+                    || self.moving.is_some()
+                    || self.pressed.is_some()
+                    || self.scroll.drag.is_some()
+                    || GetCapture() != 0;
+                match intent.resolve(h, true, busy, isolated) {
+                    Transition::Busy => report(h, w, activation::Outcome::Busy),
+                    Transition::Dismiss => self.close(Some(w)),
+                    Transition::Open | Transition::Recall => {
+                        if activation::foreground() != h {
+                            self.return_to = activation::ReturnTo::capture(h);
+                        }
+                        let attempt =
+                            activation::present(h, self.focus_target(), isolated, || true);
+                        self.window_active =
+                            activation::foreground() == h || isolated && GetActiveWindow() == h;
+                        self.layout();
+                        report(h, w, attempt.outcome);
+                    }
                 }
             }
             PAGE if matches!(w as i32, -1 | 1) => self.page(w as i32),
@@ -831,6 +856,13 @@ fn modal_checkpoint(end: bool) -> Option<bool> {
     Some(done)
 }
 unsafe extern "system" fn window(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    if let Some(result) = space_platform::window::client_frame(h, m, w) {
+        return result;
+    }
+    if matches!(m, TOGGLE | REVEAL_ONLY) && !activation::current_toggle(l) {
+        report(h, w, activation::Outcome::Superseded);
+        return 0;
+    }
     if m == space_storage::theme::CHANGED || m == WM_SHOWWINDOW && w != 0 {
         if !skin::refresh(h) && m == space_storage::theme::CHANGED {
             return 0;
@@ -860,9 +892,7 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: usize, l: isize) -> isize {
             PostQuitMessage(0);
             return 0;
         }
-        WM_NCCALCSIZE | WM_NCPAINT => return 0,
         WM_ERASEBKGND => return 1,
-        WM_NCACTIVATE => return DefWindowProcW(h, m, w, -1),
         WM_GETMINMAXINFO => {
             let info = &mut *(l as *mut MINMAXINFO);
             let dpi = GetDpiForWindow(h).max(96) as i32;
@@ -877,8 +907,11 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: usize, l: isize) -> isize {
                 return hit;
             }
         }
-        TOGGLE | WM_CLOSE if IsWindowEnabled(h) == 0 => {
+        TOGGLE | REVEAL_ONLY | WM_CLOSE if IsWindowEnabled(h) == 0 => {
             dialog::foreground(h);
+            if m != WM_CLOSE {
+                report(h, w, activation::Outcome::Busy);
+            }
             return 0;
         }
         _ => {}
@@ -890,7 +923,11 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: usize, l: isize) -> isize {
                     PostMessageW(h, RELAYOUT, 0, 0);
                     Some(0)
                 }
-                WM_CLOSE | TOGGLE | PAGE | OPACITY => Some(0),
+                TOGGLE | REVEAL_ONLY => {
+                    report(h, w, activation::Outcome::Busy);
+                    Some(0)
+                }
+                WM_CLOSE | PAGE | OPACITY => Some(0),
                 _ => None,
             };
         };
@@ -899,8 +936,17 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: usize, l: isize) -> isize {
     });
     response.unwrap_or_else(|| DefWindowProcW(h, m, w, l))
 }
-// Opening and closing only invalidate the paired host's cached lookup.
-// No HWND, note identifier or contents travel with the message.
+// Only an in-flight reveal reports the responding HWND and outcome. The
+// separate invalidation message carries no handle or document information.
+unsafe fn report(h: HWND, ticket: usize, outcome: activation::Outcome) {
+    if ticket != 0 {
+        post_host(
+            space_protocol::window::REVEAL_RESULT,
+            outcome.reply(ticket),
+            h,
+        );
+    }
+}
 unsafe fn notify_host() {
     let _ = post_host(space_protocol::window::NOTES_CHANGED, 0, 0);
 }
@@ -950,7 +996,7 @@ unsafe fn post_host(msg: u32, w: usize, l: isize) -> bool {
             && space_platform::process::image(pid).as_deref() == Some(&expected)
         {
             if msg == space_protocol::window::OPEN_COLLECTION {
-                AllowSetForegroundWindow(pid);
+                return activation::post_reveal(h, pid, msg, w, l).is_ok();
             }
             return PostMessageW(h, msg, w, l) != 0;
         }
@@ -991,11 +1037,13 @@ unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
                 if active == 0 {
                     return Ok(());
                 }
-                if GetPropW(active, endpoint.as_ptr()) != 0 {
-                    let mut pid = 0;
-                    GetWindowThreadProcessId(active, &mut pid);
-                    AllowSetForegroundWindow(pid);
-                    PostMessageW(active, TOGGLE, 0, 0);
+                let mut pid = 0;
+                if GetPropW(active, endpoint.as_ptr()) != 0
+                    && GetWindowThreadProcessId(active, &mut pid) != 0
+                    && space_platform::process::image(pid).as_deref() == Some(&exe)
+                {
+                    activation::post_toggle(active, pid, TOGGLE, 0)
+                        .map_err(|e| format!("便笺切换请求未送达。{e}"))?;
                     return Ok(());
                 }
             }
@@ -1059,6 +1107,7 @@ unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
     }
     let dpi = GetDpiForWindow(h).max(96) as i32;
     let mut a = App {
+        return_to: activation::ReturnTo::capture(h),
         visits: Default::default(),
         h,
         find,
@@ -1074,7 +1123,7 @@ unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
         worker,
         session,
         docs: BTreeMap::new(),
-        window_active: true,
+        window_active: false,
         hidden: false,
         pinned: true,
         helping: false,
@@ -1096,12 +1145,17 @@ unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
         drop(window);
         return Err("无法载入便笺。原文件未更改。".into());
     }
+    let focus = a.focus_target();
     APP.with(|slot| slot.replace(Some(a)));
-    ShowWindow(h, SW_SHOWNORMAL);
-    if !shown(h) {
-        ShowWindow(h, SW_SHOW);
-    }
-    SetForegroundWindow(h);
+    let launch = activation::Launch::read();
+    let isolated = cfg!(test) || space_storage::isolated_station();
+    let outcome = launch.show(h, focus, isolated);
+    APP.with(|slot| {
+        if let Some(a) = slot.borrow_mut().as_mut() {
+            a.window_active = activation::foreground() == h || isolated && GetActiveWindow() == h;
+        }
+    });
+    report(h, launch.ticket, outcome);
     UpdateWindow(h);
     notify_host();
     ready(h);

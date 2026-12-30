@@ -15,8 +15,9 @@ use crate::view;
 use actions::{disabled, mode_commands};
 pub(super) use art::blend;
 pub(super) use art::release;
-use art::{glyph, logo, mountains};
+use art::{glyph, mountains, Symbol};
 use badges::Mark;
+use space_theme::icons::Brand;
 
 pub(in crate::view::panel) use space_theme::{palette, Palette};
 
@@ -49,23 +50,19 @@ impl Painter<'_> {
             area,
             op,
             dashboard_entry: false,
+            icon: false,
         });
         self.state.hover == Some(op)
     }
     fn text(&mut self, r: Box2, text: &str, px: i32, color: u32, bold: bool, center: bool) {
         if self.c.dc != 0 {
-            let offset = if px < 15 {
-                self.style.secondary - 17
-            } else {
-                self.style.body - 20
-            };
             let numeric =
                 text.bytes().next().is_some_and(|c| c.is_ascii_digit()) && text.is_ascii();
             super::super::preferences::ink(
                 &self.c,
                 r,
                 text,
-                (px + offset).max(11),
+                self.style.text_size(px),
                 color,
                 if center { DT_CENTER } else { DT_LEFT },
                 bold || self.style.bold,
@@ -98,16 +95,36 @@ impl Painter<'_> {
         }
     }
     fn icon_button(&mut self, r: Box2, op: Op, name: &str, px: i32) {
-        let hot = self.area(r, op);
-        if hot {
-            self.c.surface(r, self.p.hover, 9);
+        self.icon_control(r, op, Symbol::Action(name), px);
+    }
+    fn icon_control(&mut self, r: Box2, op: Op, symbol: Symbol<'_>, px: i32) {
+        self.hits.push(Hit {
+            area: r,
+            op,
+            dashboard_entry: false,
+            icon: true,
+        });
+        if !self.c.visible(r) {
+            return;
         }
-        glyph(
-            &self.c,
-            Box2(r.0 + (r.2 - px) / 2, r.1 + (r.3 - px) / 2, px, px),
-            name,
-            if hot { self.p.strong } else { self.p.soft },
-        );
+        let underlay = if self.state.page == Page::Settings {
+            self.p.settings
+        } else if self.state.quick() && self.p.continuous() {
+            self.p.sky()
+        } else {
+            self.p.bar
+        };
+        let style = self
+            .state
+            .icon_frame(op)
+            .style(self.p, underlay, symbol.role());
+        self.c.overlay(r, style.surface, 8, style.opacity);
+        let center = |side| Box2(r.0 + (r.2 - side) / 2, r.1 + (r.3 - side) / 2, side, side);
+        if let Some(fill) = style.badge {
+            self.c
+                .surface(center((30. * style.scale).round() as i32), fill, 7);
+        }
+        art::icon(&self.c, center(px), symbol, style);
     }
     fn button(&mut self, r: Box2, name: &str, op: Op) {
         let active = self.area(r, op);
@@ -129,7 +146,13 @@ impl Painter<'_> {
                 self.p.accent,
             );
         } else {
-            self.center(r, name, 14, self.p.accent);
+            let pad = if r.2 >= 75 { 8 } else { 2 };
+            self.center(
+                Box2(r.0 + pad, r.1, r.2 - 2 * pad, r.3),
+                name,
+                14,
+                self.p.accent,
+            );
         }
     }
     fn primary(&mut self, r: Box2, name: &str, op: Op) {
@@ -249,7 +272,7 @@ impl Painter<'_> {
                     }
                     catalog::CLIP_KEYS => ("keys", self.p.strong),
                     catalog::SNIPPET_PREFS => ("drawer", self.p.strong),
-                    catalog::PICK_COLOR | catalog::COLOR_STUDIO => ("palette", 0x137b72),
+                    catalog::PICK_COLOR | catalog::COLOR_STUDIO => ("palette", self.p.active()),
                     catalog::CLIP | catalog::CLIP_EMOJI | catalog::CLIP_SYMBOLS => {
                         ("drawer", self.p.strong)
                     }
@@ -359,11 +382,8 @@ impl Painter<'_> {
         if !s.issue().is_empty()
             && !(s.page == Page::Settings && s.options.section == Section::Keys && !s.finding())
         {
-            self.c.surface(
-                Box2(20, h - 42, w - 40, 33),
-                if self.p.dark { 0x503844 } else { 0xffeddf },
-                7,
-            );
+            self.c
+                .surface(Box2(20, h - 42, w - 40, 33), self.p.danger_fill(), 7);
             self.center(
                 Box2(30, h - 42, w - 60, 33),
                 s.issue(),
@@ -433,48 +453,33 @@ impl Painter<'_> {
             );
         }
 
-        for (i, (op, kind, selected)) in [
-            (Op::Files, "everything", s.file_mode),
-            (Op::Google, "google", s.scope == Scope::Google),
-            (Op::ToggleHistory, "history", s.page == Page::History),
-            (Op::Settings, "logo", false),
+        for (i, (op, symbol, px)) in [
+            (Op::Files, Symbol::Brand(Brand::Everything), 22),
+            (Op::Google, Symbol::Brand(Brand::Google), 22),
+            (Op::ToggleHistory, Symbol::Action("history"), 22),
+            (Op::Settings, Symbol::Product, 24),
         ]
         .into_iter()
         .enumerate()
         {
-            let x = w - 194 + i as i32 * 43;
-            let area = Box2(x, 25, 38, 38);
-            let hot = self.area(area, op);
-            if hot || selected {
-                self.c.surface(
-                    area,
-                    if selected {
-                        self.p.selected
-                    } else {
-                        self.p.hover
-                    },
-                    8,
-                );
-            }
-            if kind == "logo" && (p.dark || p.continuous()) {
-                self.c.surface(Box2(x + 4, 29, 30, 30), p.strong, 7);
-                glyph(&self.c, Box2(x + 7, 32, 24, 24), "s", p.on_accent());
-            } else if kind == "logo" {
-                logo(&self.c, x + 4, 29);
-            } else {
-                glyph(&self.c, Box2(x + 8, 33, 22, 22), kind, self.p.soft);
-            }
+            self.icon_control(Box2(w - 194 + i as i32 * 43, 25, 38, 38), op, symbol, px);
         }
     }
-    fn overview_button(&mut self, back: bool) {
-        let r = if back {
-            Box2(728, 87, 78, 34)
-        } else {
-            let Some(footer) = self.state.layout().footer else {
-                return;
-            };
-            Box2(self.state.dimensions.0 - 100, footer.1 + 10, 78, 34)
-        };
+    fn home_link(&mut self, r: Box2, name: &str, op: Op) {
+        if self.area(r, op) {
+            self.c.surface(r, self.p.hover, 8);
+        }
+        let arrow = Box2(r.0 + r.2 - 22, r.1 + (r.3 - 14) / 2, 14, 14);
+        self.right(
+            Box2(r.0 + 1, r.1 - 1, r.2 - 27, r.3 + 2),
+            name,
+            13,
+            self.p.soft,
+        );
+        glyph(&self.c, arrow, "next", self.p.soft);
+    }
+    fn back_to_home(&mut self) {
+        let r = Box2(728, 87, 78, 34);
         let p = self.p;
         let hot = self.area(r, Op::ToggleExpand);
         let filled = hot || p.continuous() || self.p.art == space_theme::Art::Plain;
@@ -487,14 +492,7 @@ impl Painter<'_> {
         };
         let fg = if filled { p.on_accent() } else { p.strong };
         self.c.plate(r, bg, if filled { bg } else { p.line }, 11);
-        self.text(
-            r,
-            if back { "‹  返回" } else { "概览  ›" },
-            14,
-            fg,
-            true,
-            true,
-        );
+        self.text(r, "‹  返回", 14, fg, true, true);
     }
     fn quick(&mut self) {
         let s = self.state;
@@ -532,7 +530,7 @@ impl Painter<'_> {
             } else if white && j > 0 {
                 self.c.surface(Box2(26, y - 5, w - 52, 1), p.line, 0);
             }
-            let hot = self.area(Box2(23, y + 2, 119, 34), Op::Browse(page));
+            let hot = self.area(Box2(23, y + 2, 144, 34), Op::Browse(page));
             glyph(
                 &self.c,
                 Box2(30, y + 10, 17, 17),
@@ -540,7 +538,7 @@ impl Painter<'_> {
                 if p.dark { tint } else { p.accent },
             );
             self.text(
-                Box2(54, y + 2, 92, 33),
+                Box2(54, y + 1, 109, 35),
                 name,
                 16,
                 if hot { p.accent } else { p.ink },
@@ -555,7 +553,7 @@ impl Painter<'_> {
                 let label = prefs::key(mask, 0).label();
                 let prefix = label.trim_end_matches(" + 数字");
                 let bw = prefix.chars().count() as i32 * 9 + 30;
-                let tag = Box2(146, y + 5, bw, 25);
+                let tag = Box2(172, y + 5, bw, 25);
                 self.c.plate(
                     tag,
                     if active { p.selected } else { paper },
@@ -575,24 +573,14 @@ impl Painter<'_> {
             let end = if j == 0 { s.results.top } else { rows.len() };
             if s.has_more(layout, j == 1) {
                 let page = if end == start { Page::All } else { page };
-                let more = Box2(w - 137, y + 4, 111, 29);
-                let hot = self.area(more, Op::Browse(page));
-                if hot {
-                    self.c.surface(more, p.hover, 8);
-                }
-                self.right(
-                    Box2(w - 136, y + 3, 84, 31),
-                    if end == start {
-                        "全部应用"
-                    } else if j == 1 {
-                        "更多"
-                    } else {
-                        "查看全部"
-                    },
-                    13,
-                    p.soft,
-                );
-                glyph(&self.c, Box2(w - 48, y + 11, 14, 14), "next", p.soft);
+                let label = if end == start {
+                    "全部应用"
+                } else if j == 1 {
+                    "更多"
+                } else {
+                    "查看全部"
+                };
+                self.home_link(Box2(w - 137, y + 4, 111, 29), label, Op::Browse(page));
             }
             if end == start {
                 let empty = Box2(26, y + 43, w - 52, 76);
@@ -672,18 +660,12 @@ impl Painter<'_> {
                         true,
                     );
                 }
-                self.text(
-                    Box2(
-                        rect.0 + 2,
-                        rect.1 + if compact { 40 } else { 54 },
-                        rect.2 - 4,
-                        26,
-                    ),
+                let top = if compact { 38 } else { 51 };
+                self.item_name(
+                    Box2(rect.0 + 2, rect.1 + top, rect.2 - 4, rect.3 - top - 2),
                     &row.name,
-                    14,
-                    p.ink,
-                    false,
-                    true,
+                    15,
+                    DT_CENTER,
                 );
                 if let Some((_, after)) = s.drop_at.filter(|(index, _)| *index == i) {
                     self.c.surface(
@@ -704,7 +686,11 @@ impl Painter<'_> {
                 self.c.surface(Box2(26, footer.1, w - 52, 1), p.line, 0);
             }
             self.summary(footer);
-            self.overview_button(false);
+            self.home_link(
+                Box2(w - 100, footer.1 + (footer.3 - 34) / 2, 78, 34),
+                "概览",
+                Op::ToggleExpand,
+            );
         }
     }
 }

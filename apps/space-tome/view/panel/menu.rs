@@ -78,7 +78,8 @@ impl State {
     }
 
     fn size(self, id: u16) -> (i32, i32) {
-        let r = Box2(0, 0, WIDTH, ROW + if id == RELOAD { GAP } else { 0 }).rect(self.scale);
+        let width = WIDTH + preferences::leading().single() * 7;
+        let r = Box2(0, 0, width, ROW + if id == RELOAD { GAP } else { 0 }).rect(self.scale);
         (r.right, r.bottom)
     }
 
@@ -215,11 +216,14 @@ impl State {
             };
             let right = width - 15;
             {
-                end = right - 65;
+                let font = style.text_size(13);
+                let width = (font * 2 + 35).max(65);
+                let height = (font + 11).max(26);
+                end = right - width;
                 c.surface(
-                    Box2(end, center - 13, 65, 26),
+                    Box2(end, center - height / 2, width, height),
                     if hot { skin.card } else { fill },
-                    13,
+                    height / 2,
                 );
                 if resume {
                     c.solid(color, |brush| {
@@ -238,9 +242,9 @@ impl State {
                 }
                 preferences::ink(
                     &c,
-                    Box2(end + 23, y, 35, ROW),
+                    Box2(end + 23, y, width - 30, ROW),
                     action,
-                    style.secondary.min(16),
+                    font,
                     color,
                     DT_CENTER,
                     true,

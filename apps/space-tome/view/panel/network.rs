@@ -561,16 +561,34 @@ pub(crate) unsafe fn dismiss() {
 pub(crate) unsafe fn toggle(service: Option<&Service>) -> Result<(), String> {
     let h = HANDLE.with(Cell::get);
     if h != 0 && GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
+        crate::activation::finish("再次点击收起");
         ShowWindow(h, SW_HIDE);
         return Ok(());
     }
     show_at(true, service)
 }
 pub(crate) unsafe fn show(service: Option<&Service>) -> Result<(), String> {
-    if pinned() {
-        let h = HANDLE.with(Cell::get);
-        SetForegroundWindow(h);
-        SetFocus(h);
+    use crate::activation::{self, Transition};
+    let h = HANDLE.with(Cell::get);
+    if h == 0 {
+        return Err("无法显示应用网络".into());
+    }
+    let next = activation::transition(h, true, GetCapture() == h);
+    match next {
+        Transition::Dismiss => {
+            activation::dismiss(h);
+            return Ok(());
+        }
+        Transition::Busy => return Ok(()),
+        _ => {}
+    }
+    if next == Transition::Recall || pinned() {
+        crate::activation::show(
+            h,
+            crate::activation::View::Network,
+            pinned(),
+            space_platform::activation::Focus::Control(h),
+        );
         return Ok(());
     }
     show_at(false, service)
@@ -661,9 +679,17 @@ impl ReturnView {
 }
 unsafe fn present(h: HWND) {
     SetWindowTextW(h, wide("SpaceTome · 应用网络").as_ptr());
-    ShowWindow(h, SW_SHOW);
-    SetForegroundWindow(h);
-    SetFocus(h);
+    if !crate::activation::show(
+        h,
+        crate::activation::View::Network,
+        pinned(),
+        space_platform::activation::Focus::Control(h),
+    ) {
+        if !space_platform::activation::visible(h) {
+            VIEW.with(|v| v.take());
+        }
+        return;
+    }
     if !cfg!(test) {
         PostMessageW(h, READY, 0, 0);
         SetTimer(h, TIMER, 1000, None);
@@ -671,6 +697,9 @@ unsafe fn present(h: HWND) {
     frame::invalidate(h);
 }
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if crate::popup::transient(h, msg, wp, lp, || {}) {
+        return 0;
+    }
     let scale = width_scale(h, WIDTH);
     let mut command = None;
     let mut redraw = false;
@@ -691,11 +720,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             VIEW.with(|v| v.take());
             if msg == WM_DESTROY {
                 HANDLE.with(|s| s.set(0));
-            }
-        }
-        WM_ACTIVATE if wp as u16 == 0 => {
-            if !pinned() {
-                command = Some(Hit::Close);
             }
         }
         WM_CLOSE => command = Some(Hit::Close),
@@ -917,7 +941,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             _ => {
                 VIEW.with(|v| {
                     if let Some(s) = v.borrow_mut().as_mut() {
+                        let before = s.pinned;
                         s.act(cmd);
+                        if before != s.pinned {
+                            crate::popup::pin(h, s.pinned);
+                        }
                     }
                 });
                 redraw = true;

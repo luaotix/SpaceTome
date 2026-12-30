@@ -40,23 +40,71 @@ pub(super) fn apply(value: Style) {
     crate::clip::refresh_fonts();
 }
 pub(super) const BASE: i32 = 130;
+// Keep the editor and the settings decoder on the same limits. The last
+// range is expressed in displayed percent, not the legacy zoom multiplier.
+pub(super) const SIZES: [(i32, i32); 4] = [(13, 30), (11, 26), (18, 32), (50, 112)];
+
+/// Height added to each row above the original 20/17 layout. Hit testing,
+/// native edits and drawing must all use the same logical measurements.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Leading {
+    pub body: i32,
+    pub secondary: i32,
+}
+pub(super) fn leading() -> Leading {
+    STYLE.with_borrow(Style::leading)
+}
+impl Leading {
+    pub fn single(self) -> i32 {
+        self.body.max(self.secondary)
+    }
+    pub fn result(self, file: bool) -> i32 {
+        if file {
+            54 + self.body + self.secondary + self.single() / 2
+        } else {
+            48 + self.single()
+        }
+    }
+    pub fn history(self) -> i32 {
+        46 + self.single()
+    }
+}
 impl Style {
+    pub fn leading(&self) -> Leading {
+        Leading {
+            body: (self.body - 20).max(0),
+            secondary: (self.secondary - 17).max(0),
+        }
+    }
+    // The existing layout sizes describe roles. 14 is an ordinary secondary
+    // line, 17 is body copy. Keep the hierarchy when either setting changes.
+    pub fn text_size(&self, role: i32) -> i32 {
+        match role {
+            11..=14 => (self.secondary * role + 7) / 14,
+            15..=17 => (self.body * role + 8) / 17,
+            18..=26 => self.body + role - 17,
+            _ => role,
+        }
+        .max(11)
+    }
     // Keep the saved multiplier untouched. The launcher's former 130%
     // is now the 100% mark, including for a freshly reset appearance.
     pub fn percent(&self) -> i32 {
         (self.zoom * 100 + BASE / 2) / BASE
     }
     pub fn adjust_zoom(&mut self, delta: i32) {
-        let next = (self.percent() + delta * 5).clamp(50, 112);
+        let (min, max) = SIZES[3];
+        let next = (self.percent() + delta * 5).clamp(min, max);
         self.zoom = ((next * BASE + 50) / 100).clamp(65, 145);
     }
     pub fn scale(&self) -> f64 {
         self.zoom as f64 * self.zoom_base as f64 / 10_000.
     }
     fn valid(&self) -> bool {
-        (13..=22).contains(&self.body)
-            && (11..=19).contains(&self.secondary)
-            && (18..=32).contains(&self.numbers)
+        [self.body, self.secondary, self.numbers]
+            .into_iter()
+            .zip(SIZES)
+            .all(|(value, (lo, hi))| (lo..=hi).contains(&value))
             && (65..=145).contains(&self.zoom)
             && self.zoom_base == BASE
             && !self.digits.is_empty()
@@ -238,6 +286,19 @@ pub(super) fn ink(
     bold: bool,
     face: &str,
 ) {
+    fit(c, a, s, size, size.min(11), color, align, bold, face)
+}
+pub(super) fn fit(
+    c: &Canvas,
+    a: Box2,
+    s: &str,
+    size: i32,
+    minimum_width_size: i32,
+    color: u32,
+    align: u32,
+    bold: bool,
+    face: &str,
+) {
     unsafe {
         if s.is_empty() || !c.visible(a) {
             return;
@@ -245,6 +306,7 @@ pub(super) fn ink(
         let mut r = a.rect(c.s);
         let text = wide(s);
         let mut pixels = (size as f64 * c.s).round() as i32;
+        let floor = ((minimum_width_size as f64 * c.s).round() as i32).max(1);
         let min = ((size.min(11) as f64 * c.s).round() as i32).max(1);
         loop {
             let font = typeface::for_label(face, pixels, if bold { 600 } else { 400 });
@@ -255,10 +317,16 @@ pub(super) fn ink(
                 GetTextExtentPoint32W(c.dc, text.as_ptr(), text.len() as i32 - 1, &mut span);
                 span
             });
-            if pixels > min && (span.cx > r.right - r.left || span.cy > r.bottom - r.top + 1) {
+            if pixels > min && span.cy > r.bottom - r.top + 1 {
+                pixels = (pixels - 1)
+                    .min(pixels * (r.bottom - r.top + 1) / span.cy.max(1))
+                    .max(min);
+                continue;
+            }
+            if pixels > floor && span.cx > r.right - r.left {
                 pixels = (pixels - 1)
                     .min(pixels * (r.right - r.left) / span.cx.max(1))
-                    .max(min);
+                    .max(floor);
                 continue;
             }
             SetTextColor(c.dc, rgb(color));
@@ -269,7 +337,15 @@ pub(super) fn ink(
                     text.as_ptr(),
                     -1,
                     &mut r,
-                    DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | align,
+                    DT_SINGLELINE
+                        | DT_VCENTER
+                        | DT_NOPREFIX
+                        | align
+                        | if align & DT_PATH_ELLIPSIS != 0 {
+                            0
+                        } else {
+                            DT_END_ELLIPSIS
+                        },
                 );
             }
             break;
@@ -287,6 +363,34 @@ mod tests {
             assert!(!accepts(text), "{text}");
         }
         assert!(!accepts(&"字".repeat(129)));
+    }
+    #[test]
+    fn large_text_round_trips_and_line_boxes_grow_with_each_role() {
+        let mut s = Style::default();
+        for (body, secondary) in [
+            (13, 11),
+            (20, 17),
+            (22, 19),
+            (26, 22),
+            (30, 26),
+            (13, 26),
+            (30, 11),
+        ] {
+            s.body = body;
+            s.secondary = secondary;
+            let saved = Style::decode(&serde_json::to_vec(&s).unwrap()).unwrap();
+            assert!(saved == s);
+            assert_eq!(s.text_size(17), body);
+            assert_eq!(s.text_size(14), secondary);
+            assert!(s.leading().result(true) >= body + secondary + 17);
+            assert!(s.leading().result(false) >= body + 28);
+            assert_eq!(saved.percent(), 100);
+        }
+        for (body, secondary) in [(12, 17), (31, 17), (20, 10), (20, 27)] {
+            s.body = body;
+            s.secondary = secondary;
+            assert!(Style::decode(&serde_json::to_vec(&s).unwrap()).is_err());
+        }
     }
     #[test]
     fn displayed_zoom_preserves_all_existing_window_scales() {

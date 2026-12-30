@@ -163,10 +163,16 @@ impl Painter<'_> {
     }
     pub(super) fn typography_aside(&mut self, x: i32) {
         let p = self.p;
-        self.text(Box2(x, 94, 215, 34), "适用范围", 17, p.ink, true, false);
-        self.label(Box2(x, 142, 215, 34), "保存后更新主面板字体", 14, p.soft);
-        self.label(Box2(x, 176, 215, 34), "取色窗口同步字体设置", 14, p.soft);
-        self.label(Box2(x, 210, 215, 34), "缩放仅作用于主面板", 14, p.soft);
+        self.text(Box2(x, 94, 215, 38), "适用范围", 17, p.ink, true, false);
+        self.label(Box2(x, 142, 215, 36), "主面板和取色共用字体", 14, p.soft);
+        self.label(Box2(x, 180, 215, 36), "缩放仅作用于主面板", 14, p.soft);
+        self.text(Box2(x, 355, 215, 38), "字号范围", 17, p.ink, true, false);
+        for (i, name) in ["正文", "辅助", "统计数字"].into_iter().enumerate() {
+            let (lo, hi) = crate::view::panel::preferences::SIZES[i];
+            let y = 408 + i as i32 * 46;
+            self.label(Box2(x, y, 101, 40), name, 14, p.soft);
+            self.right(Box2(x + 102, y, 99, 40), &format!("{lo}–{hi}"), 14, p.ink);
+        }
         self.button(
             Box2(x, 272, 190, 42),
             "返回外观与主题",

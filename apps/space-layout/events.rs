@@ -82,10 +82,53 @@ impl App {
             if self.state.message.starts_with("正在启动布局") {
                 self.state.message.clear();
             }
+        } else if m.hwnd == h
+            && matches!(m.message, TOGGLE | REVEAL_ONLY | SENT_TOGGLE | SENT_REVEAL)
+        {
+            use activation::{Intent, Transition};
+            let result = if !activation::current_toggle(m.lParam) {
+                Outcome::Superseded
+            } else if self.quitting || self.pending.is_some() {
+                // Applying a layout intentionally hides its controller until
+                // completion. A shortcut cannot reopen it mid-transaction.
+                Outcome::Busy
+            } else {
+                let intent = if matches!(m.message, TOGGLE | SENT_TOGGLE) {
+                    Intent::Toggle
+                } else {
+                    Intent::Open
+                };
+                let protected = self.restore.is_some()
+                    || self.state.naming().is_some()
+                    || self.state.prompt().is_some()
+                    || self.state.menu().is_some()
+                    || self.state.press.is_some()
+                    || self.edit.is_some()
+                    || self.picker.is_some()
+                    || matches!(self.state.page, Page::Edit | Page::Add | Page::Pick)
+                    || GetCapture() != 0
+                    || navigation::composing(h);
+                match intent.resolve(
+                    h,
+                    true,
+                    protected,
+                    cfg!(test) || space_storage::isolated_station(),
+                ) {
+                    Transition::Busy => Outcome::Busy,
+                    Transition::Dismiss => {
+                        self.quitting = true;
+                        Outcome::Closing
+                    }
+                    Transition::Open | Transition::Recall => self.show_panel(),
+                }
+            };
+            self.report(m.wParam, result);
+            if result == Outcome::Closing {
+                self.return_to.dismiss(h);
+            }
         } else if m.hwnd == h && m.message == ACTION {
             match m.wParam {
                 QUIT => self.quitting = true,
-                BACK => self.show_panel(),
                 VISIT_PREVIOUS => self.travel(space_platform::navigation::Direction::Back),
                 VISIT_NEXT => self.travel(space_platform::navigation::Direction::Forward),
                 WIDTH..=223 if self.state.page == Page::Edit => self.update_fields(),

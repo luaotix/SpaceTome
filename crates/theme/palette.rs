@@ -4,9 +4,9 @@ use super::{Art, Material};
 /// are in thousandths of the window height so short controls and tall panels
 /// share the same soft falloff without starting a new gradient in each card.
 type Stops = &'static [(u16, [u32; 5])];
-/// Surface stops, optional light ribbon and the per-channel amplitude
-/// of an optional mist layer. The renderer has no theme or module IDs.
-pub type Mesh = (Stops, Option<[u32; 3]>, Option<[u8; 3]>);
+/// Surface stops, light ribbon, mist and refracted light. The renderer
+/// only receives colours and amplitudes, never theme or module IDs.
+pub type Mesh = (Stops, Option<[u32; 3]>, Option<[u8; 3]>, Option<[u8; 3]>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Glaze {
     pub regular: Stops,
@@ -14,6 +14,7 @@ pub struct Glaze {
     pub compact: Stops,
     pub light: Option<[u32; 3]>,
     pub mist: Option<[u8; 3]>,
+    pub ice: Option<[u8; 3]>,
 }
 
 // Smaller panels need more room for the colour at the lower edge. The
@@ -61,10 +62,28 @@ const POLAR: [(u16, [u32; 5]); 8] = [
     (1000, [0x132a40, 0x153449, 0x1a4055, 0x1c465b, 0x243f68]),
 ];
 
+// Cold slate at the top, diffuse light above the centre and a teal
+// reflection on the lower right. Even the brightest area stays below Nord 5.
+const SNOW: [(u16, [u32; 5]); 12] = [
+    (0, [0xbfcfe0; 5]),
+    (38, [0xbfcfe0; 5]),
+    (116, [0xc1d0e1, 0xc6d4e4, 0xc9d7e6, 0xc6d7e6, 0xbfd4e3]),
+    (260, [0xc9d4e4, 0xd1dbea, 0xd6e0ec, 0xd4e2ec, 0xc9dfea]),
+    (424, [0xd1d9e7, 0xd9dfe9, 0xd9e2ec, 0xd3e1eb, 0xc6dce7]),
+    (582, [0xd0d9e7, 0xd4ddea, 0xd1deea, 0xcadae7, 0xbfd5e3]),
+    (722, [0xc7d3e4, 0xcad8e7, 0xccdce8, 0xc5dbe6, 0xbfd9e2]),
+    (812, [0xc0cfe1, 0xc6d6e6, 0xcadbe7, 0xc6dce5, 0xb9d5df]),
+    (894, [0xbccce0, 0xc5d4e5, 0xc9dce7, 0xbdd6e1, 0xb0cddc]),
+    (939, [0xbacbdf, 0xc2d4e5, 0xc1d9e5, 0xb9d4df, 0xadcbdb]),
+    (976, [0xb5c7dd, 0xbacae1, 0xbad3e3, 0xb6d2de, 0xb2cfdc]),
+    (1000, [0xb0c3da, 0xb6c9df, 0xb2ccde, 0xb0cedc, 0xa9c5d9]),
+];
+
 /// State and chart colours belong to the theme, independent of its artwork.
 /// Legacy light palettes may retain individual controls' light alert colours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Accents {
+    on_accent: u32,
     warning: Option<u32>,
     danger: Option<u32>,
     active: u32,
@@ -73,6 +92,7 @@ struct Accents {
     groups: [u32; 6],
 }
 const LIGHT: Accents = Accents {
+    on_accent: 0xffffff,
     warning: None,
     danger: None,
     active: 0x087552,
@@ -119,6 +139,7 @@ impl Palette {
                 },
                 g.light,
                 g.mist,
+                g.ice,
             )
         })
     }
@@ -131,7 +152,7 @@ impl Palette {
             mix(row[i], row[i + 1], u - i as f64)
         }))
     }
-    fn surface_row(self, y: f64, height: i32) -> Option<[u32; 5]> {
+    pub(super) fn surface_row(self, y: f64, height: i32) -> Option<[u32; 5]> {
         let (stops, ..) = self.surface(height)?;
         let pos = y.clamp(0., 1.) * 1000.;
         let i = stops
@@ -149,11 +170,7 @@ impl Palette {
         }
     }
     pub fn on_accent(self) -> u32 {
-        if self.dark {
-            0x102237
-        } else {
-            0xffffff
-        }
+        self.accents.on_accent
     }
     pub fn warning(self, light: u32) -> u32 {
         self.accents.warning.unwrap_or(light)
@@ -165,7 +182,7 @@ impl Palette {
         if self.dark {
             0x29465e
         } else {
-            0xffffff
+            self.on_accent()
         }
     }
 }
@@ -176,8 +193,10 @@ pub(super) const SENYU: Palette = Palette {
         compact: &lift(CELADON, 115),
         light: None,
         mist: Some([34, 19, 26]),
+        ice: None,
     }),
     accents: &Accents {
+        on_accent: 0xffffff,
         warning: Some(0x854d12),
         danger: Some(0xac353b),
         active: 0x005c44,
@@ -211,8 +230,10 @@ pub(super) const NORD: Palette = Palette {
         compact: &lift(POLAR, 70),
         light: Some([0x8bffdf, 0x52d5e3, 0x92acff]),
         mist: None,
+        ice: None,
     }),
     accents: &Accents {
+        on_accent: 0x102237,
         warning: Some(0xffcd87),
         danger: Some(0xff9d94),
         active: 0x92f3db,
@@ -238,6 +259,43 @@ pub(super) const NORD: Palette = Palette {
     settings: 0x11283d,
     card: 0x182f45,
     blue: 0xaeccff,
+};
+pub(super) const NORD_LIGHT: Palette = Palette {
+    glaze: Some(Glaze {
+        regular: &SNOW,
+        popup: &lift(SNOW, 38),
+        compact: &lift(SNOW, 70),
+        light: None,
+        mist: None,
+        ice: Some([13, 9, 6]),
+    }),
+    accents: &Accents {
+        on_accent: 0xe5edf5,
+        warning: Some(0x6a3d08),
+        danger: Some(0x782b41),
+        active: 0x105054,
+        meter_mid: 0x576e3c,
+        series: [0x105054, 0x30467b],
+        groups: [0x214a6d, 0x105054, 0x5e3a6e, 0x6a3d08, 0x782b41, 0x3b4d25],
+    },
+    art: Art::Snow,
+    material: Material::Solid,
+    dark: false,
+    paper: 0xd2deea,
+    bar: 0xbfcfe0,
+    ink: 0x202d40,
+    soft: 0x34485f,
+    accent: 0x244b6b,
+    strong: 0x1f4566,
+    line: 0xa2b6cc,
+    rim: 0x708ba8,
+    even: 0xc5d4e4,
+    selected: 0xacc9e1,
+    hover: 0xbdd5e7,
+    field: 0xe1e9f1,
+    settings: 0xcbd9e8,
+    card: 0xdce5ef,
+    blue: 0x30467b,
 };
 pub(super) const GLASS: Palette = Palette {
     glaze: None,
@@ -365,6 +423,7 @@ impl Palette {
         serde_json::json!({
             "dark":self.dark,"frosted":self.frosted(),"continuous":self.continuous(),
             "mist":self.glaze.is_some_and(|g|g.mist.is_some()),
+            "ice":self.glaze.is_some_and(|g|g.ice.is_some()),
             "colors":{"paper":hex(self.paper),"bar":hex(self.bar),"ink":hex(self.ink),
             "muted":hex(self.soft),"line":hex(self.line),"rim":hex(self.rim),
             "field":hex(self.field),"card":hex(self.card),"hover":hex(self.hover),

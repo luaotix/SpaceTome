@@ -86,7 +86,9 @@ pub(crate) fn show() -> Result<(), String> {
             }
         }
     }
-    space_platform::picker::pick_start(
+    let origin = crate::activation::Stamp::at(space_platform::activation::foreground());
+    let was_active = space_platform::picker::active();
+    let result = space_platform::picker::pick_start(
         space_storage::isolated_station(),
         super::panel::color_fonts(),
         readout(),
@@ -98,7 +100,20 @@ pub(crate) fn show() -> Result<(), String> {
                 }
             },
         },
-    )
+        || origin.current(),
+    );
+    crate::activation::finish(if result.is_err() {
+        "取色启动失败"
+    } else if was_active {
+        "再次按键收起"
+    } else if !space_platform::picker::active() {
+        "前台已变化"
+    } else if space_storage::isolated_station() {
+        "隔离预览"
+    } else {
+        "已置前并聚焦"
+    });
+    result
 }
 
 #[test]

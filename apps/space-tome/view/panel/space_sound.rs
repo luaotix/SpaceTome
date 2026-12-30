@@ -86,6 +86,7 @@ pub(crate) unsafe fn exercise(h: HWND, expanded: impl Fn(HWND)) {
     test_ctrl_d(h, false);
     show();
     SendMessageW(h, WM_ACTIVATE, 0, 0);
+    crate::popup::flush_blur(h);
     assert!(shown(h));
     VIEW.with(|v| assert!(!v.borrow().as_ref().unwrap().expanded));
     test_d(h, false, false);
@@ -94,8 +95,17 @@ pub(crate) unsafe fn exercise(h: HWND, expanded: impl Fn(HWND)) {
     test_ctrl_d(h, false);
     assert!(shown(h));
     SendMessageW(h, WM_ACTIVATE, 0, 0);
+    crate::popup::flush_blur(h);
     assert!(!shown(h));
     VIEW.with(|v| assert!(v.borrow().is_none()));
+    show();
+    let stale = crate::popup::fixture_down(h, true).unwrap();
+    show();
+    DispatchMessageW(&stale);
+    assert!(shown(h));
+    DispatchMessageW(&crate::popup::fixture_down(h, true).unwrap());
+    assert!(!shown(h));
+    assert!(crate::popup::fixture_down(h, true).is_none());
 }
 
 #[cfg(test)]
@@ -271,9 +281,21 @@ pub(crate) unsafe fn show() {
     if h == 0 {
         return;
     }
-    if shown(h) && VIEW.with(|v| v.borrow().as_ref().is_some_and(|s| s.pinned)) {
-        SetForegroundWindow(h);
-        SetFocus(h);
+    use crate::activation::{self, Transition};
+    let pinned = VIEW.with(|v| v.borrow().as_ref().is_some_and(|s| s.pinned));
+    let next = activation::transition(h, true, GetCapture() == h);
+    match next {
+        Transition::Dismiss => return activation::dismiss(h),
+        Transition::Busy => return,
+        _ => {}
+    }
+    if next == Transition::Recall || shown(h) && pinned {
+        crate::activation::show(
+            h,
+            crate::activation::View::Mixer,
+            pinned,
+            space_platform::activation::Focus::Control(h),
+        );
         return;
     }
     let mut anchor = zeroed();
@@ -283,11 +305,15 @@ pub(crate) unsafe fn show() {
         return;
     }
     VIEW.with(|slot| slot.replace(Some(view)));
-    ShowWindow(h, SW_SHOW);
-    SetForegroundWindow(h);
-    SetFocus(h);
-    if shown(h) {
+    if crate::activation::show(
+        h,
+        crate::activation::View::Mixer,
+        false,
+        space_platform::activation::Focus::Control(h),
+    ) {
         frame::invalidate(h);
+    } else if !shown(h) {
+        VIEW.with(|slot| slot.take());
     }
 }
 
@@ -641,6 +667,9 @@ unsafe fn navigate(h: HWND, f: impl FnOnce(&mut View)) {
         v.edited = false;
         let dragging = v.drag.is_some();
         f(v);
+        if v.pinned != before.5 {
+            crate::popup::pin(h, v.pinned);
+        }
         released = dragging && v.drag.is_none();
         if v.edited || before != state(v) {
             frame::invalidate(h);
@@ -668,6 +697,9 @@ unsafe fn interact(h: HWND, action: impl FnOnce(&mut View)) {
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if crate::popup::transient(h, msg, wp, lp, || BLURRED.set(GetTickCount64())) {
+        return 0;
+    }
     if space_platform::navigation::handle(msg, wp, lp, |direction| {
         navigate(h, |v| v.travel(direction));
     }) {
@@ -687,13 +719,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             VIEW.with(|slot| slot.take());
             worker::reap(std::time::Duration::from_millis(180));
             HANDLE.with(|slot| slot.set(0));
-        }
-        WM_ACTIVATE if wp as u16 == 0 && shown(h) => {
-            if VIEW.with(|v| v.borrow().as_ref().is_some_and(|s| s.pinned)) {
-                return 0;
-            }
-            BLURRED.with(|v| v.set(GetTickCount64()));
-            ShowWindow(h, SW_HIDE);
         }
         SAMPLE_READY => {
             navigate(h, |v| {

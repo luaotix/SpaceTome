@@ -43,7 +43,8 @@ def png(width, height, scanlines):
 def snapshot(hwnd, work, seq, name, module="Clip"):
     # Only SpaceTome may paint its own child controls on the invisible station.
     time.sleep(.12)
-    assert send(hwnd, 0x8000+620, seq, 0)
+    header = send(hwnd, 0x8000+620, seq, 0)
+    assert header
     assert module in ("Clip","Host")
     bmp = (work / "frames" / f"{seq:02}-{module}.bmp").read_bytes()
     offset, = struct.unpack_from("<I",bmp,10)
@@ -62,6 +63,8 @@ def snapshot(hwnd, work, seq, name, module="Clip"):
     (dest/name).write_bytes(png(width,abs(height),b''.join(lines)))
     # Reuse the bounded capture slot after preserving this frame as a PNG.
     (work / "frames" / f"{seq:02}-{module}.bmp").unlink()
+    # Each scenario owns its palette. The screenshot name is shared.
+    return header - 1
 
 
 class Source:
@@ -160,6 +163,13 @@ def exercise():
                             paper=None,text_px=27),ensure_ascii=False).encode("utf8")
     library.parent.mkdir(parents=True,exist_ok=True)
     library.write_bytes(saved)
+    # Exercise the full clipboard workflow with a light module pinned to a
+    # dark host, including nested menus, editor selections and confirmations.
+    appearance = profile / 'Config/SpaceTome/theme.json'
+    appearance.parent.mkdir(parents=True, exist_ok=True)
+    appearance.write_text(json.dumps(dict(Version=1, Theme="Nord", Modules={
+        "SpaceClip": dict(Mode="Fixed", Theme="NordLight")
+    })), encoding='utf8')
     migrate(profile,[work/'Modules/SpaceData/SpaceData.exe','--daily'])
     print('PASS offline profile conversion, value-by-value check and repeat refusal')
     board = Source()
@@ -200,14 +210,31 @@ def exercise():
         # Enter via a real search result. Reopening below covers the host menu command.
         panel = wait(lambda: window("SpaceTome.Launcher"), 'launcher')
         query_field = wait(lambda: get_child(panel, 700), 'launcher query')
-        _check(post(panel, 0x312, 1, 0x200004))
-        wait(lambda: visible(query_field), 'show launcher')
-        term = c.create_unicode_buffer("剪藏")
-        _check(send(query_field, 0x0c, 0, c.addressof(term)))
-        wait(lambda:text(query_field) == term.value, 'search for clip')
-        time.sleep(.25)
-        _check(post(query_field, 0x100, 13, 0))
-        _check(post(query_field, 0x101, 13, 0xc0000001))
+        prop = _api(u, "GetPropW", w.HANDLE, w.HWND, w.LPCWSTR)
+
+        def launcher(key):
+            return prop(panel, "SpaceTome.Fixture." + key) or 0
+
+        def home():
+            # ShowWindow can expose the edit before the launcher has focus.
+            assert window("SpaceTome.Launcher") == panel
+            wait(lambda: not visible(panel) and not launcher("Generation"), "launcher hidden")
+            _check(post(panel, 0x312, 1, 0x200004))
+            wait(lambda: visible(query_field) and launcher("Generation") and launcher("Focus")
+                 and launcher("View") == 1 and not text(query_field), "ready launcher home")
+
+        def open_result(label):
+            home()
+            generation = launcher("Generation")
+            term = c.create_unicode_buffer(label)
+            _check(send(query_field, 0x0c, 0, c.addressof(term)))
+            wait(lambda: launcher("Generation") not in (0, generation) and launcher("Focus")
+                 and launcher("View") == 0 and launcher("Selected") == 1 and launcher("Matches")
+                 and text(query_field) == label, "ready search result " + label)
+            _check(post(query_field, 0x100, 13, 0))
+            _check(post(query_field, 0x101, 13, 0xc0000001))
+
+        open_result("剪藏")
         view = wait(lambda: window("SpaceTome.Clip"), "clip")
         wait(lambda: visible(view), 'window')
         assert not visible(panel)
@@ -238,7 +265,7 @@ def exercise():
             _check(send(get_child(view,control), 12, 0, c.addressof(buf)))
 
         def snap(name):
-            snapshot(view, work, 1, name)
+            return snapshot(view, work, 1, name)
 
         body = get_child(view, BODY_ID)
         left = a+158
@@ -481,7 +508,9 @@ def exercise():
         field(503,"写作素材")
         key(13,target=get_child(view,503))
         wait(lambda:query('select name from tags')==[('写作素材',)],'group')
-        snap('clip.png')
+        card = snap('clip.png')
+        assert card == 0xdce5ef, ("pinned Nord Light card", hex(card))
+        print("PASS clipboard keeps its pinned Nord Light theme")
         previous=board.seq()
         right(a+176,174)
         snap("clip-context.png")
@@ -751,17 +780,23 @@ def exercise():
         for label,glyph in [("表情","😀"),("符号","，")]:
             _check(post(view,0x10,0,0))
             wait(lambda:not visible(view),'hide before search')
-            _check(post(panel,0x312,1,0x200004))
-            wait(lambda:visible(query_field),'show launcher again')
-            term=c.create_unicode_buffer(label)
-            _check(send(query_field,0x0c,0,c.addressof(term)))
-            time.sleep(.28)
-            key_down=post(query_field,0x100,13,0)
-            _check(key_down)
-            _check(post(query_field,0x101,13,0xc0000001))
+            open_result(label)
             wait(lambda:visible(view) and not visible(panel),'direct launch '+label)
-            ready("emoji" if label == "表情" else "symbols", "category")
+            tab = "emoji" if label == "表情" else "symbols"
+            ready(tab, "category")
+            # The internal tool is now first in Recents. A real change of
+            # window and category must occur on release, without typing Enter.
+            _check(post(view, 0x10, 0, 0))
+            wait(lambda: not visible(view), "hide tool before home confirmation")
+            home()
+            assert launcher("QuickItems") and launcher("Selected") == 1
+            assert send(panel, 0x8000+622, 32, 1) == 1
+            assert visible(panel) and not visible(view)
+            assert send(panel, 0x8000+622, 32, 0) == 1
+            wait(lambda: visible(view) and not visible(panel), "space reopens " + label)
+            ready(tab, "category")
             copy_tool(glyph)
+        print("PASS home space reopens the actual emoji and symbol views after Enter search")
         # Clear only one tab. Cancellation must be a no-op.
         click(a+60,103,queued=True)
         ready("symbols","recent")

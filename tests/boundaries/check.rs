@@ -229,7 +229,13 @@ impl<'ast> Visit<'ast> for Scan {
     fn visit_use_rename(&mut self, item: &'ast syn::UseRename) {
         if matches!(
             item.ident.to_string().as_str(),
-            "SetWinEventHook" | "CreateThread" | "spawn" | "spawn_blocking" | "block_in_place"
+            "SetWinEventHook"
+                | "SetForegroundWindow"
+                | "AllowSetForegroundWindow"
+                | "CreateThread"
+                | "spawn"
+                | "spawn_blocking"
+                | "block_in_place"
         ) {
             self.problems.push(format!(
                 "keep the registration name visible: {}",
@@ -243,6 +249,29 @@ impl<'ast> Visit<'ast> for Scan {
             let name = target.path.segments.last().unwrap().ident.to_string();
             match name.as_str() {
                 "SetWinEventHook" => self.current.hooks += 1,
+                "SetForegroundWindow" | "AllowSetForegroundWindow" => {
+                    // The hidden menu owner and the user's chosen external
+                    // layout target are not SpaceTome window reveals.
+                    // These three test modules are gated by the parent file.
+                    let permitted = matches!(
+                        self.file.as_str(),
+                        "apps/space-notes/snippets.rs"
+                            | "apps/space-notes/snippets/startup.rs"
+                            | "apps/space-tome/view/panel/launcher/fixture.rs"
+                    ) || self.file == "crates/platform/activation.rs"
+                        || (name == "SetForegroundWindow"
+                            && matches!(
+                                (self.file.as_str(), self.current.name.as_str()),
+                                ("apps/space-tome/frame.rs", "track")
+                                    | ("crates/layout-core/native.rs", "activate")
+                            ));
+                    if !permitted {
+                        self.problems.push(format!(
+                            "{}: use space_platform::activation",
+                            self.current.name
+                        ));
+                    }
+                }
                 "spawn_blocking" | "block_in_place" => self.current.blocking(call.args.last()),
                 "hook" if self.file == registry::POSITION => self.current.helpers += 1,
                 "CreateThread"
@@ -280,7 +309,11 @@ impl<'ast> Visit<'ast> for Scan {
                 .ident
                 .to_string()
                 .as_str(),
-            "SetWinEventHook" | "spawn_blocking" | "block_in_place"
+            "SetWinEventHook"
+                | "SetForegroundWindow"
+                | "AllowSetForegroundWindow"
+                | "spawn_blocking"
+                | "block_in_place"
         ) || path.ends_with("thread::spawn")
             || self.file == registry::POSITION && path == "hook"
         {
@@ -292,6 +325,8 @@ impl<'ast> Visit<'ast> for Scan {
         let tokens = code(&mac.tokens);
         if [
             "SetWinEventHook(",
+            "SetForegroundWindow(",
+            "AllowSetForegroundWindow(",
             "thread::spawn(",
             "spawn_blocking",
             "block_in_place",
@@ -488,6 +523,8 @@ fn production_boundaries() {
                 "spawn",
                 "block_in_place",
                 "SetWinEventHook",
+                "SetForegroundWindow",
+                "AllowSetForegroundWindow",
                 "CreateThread",
                 "CreateRemoteThread",
                 "_beginthread",

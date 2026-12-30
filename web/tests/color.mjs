@@ -98,6 +98,18 @@ try {
     assert.deepEqual(await styles(selector),['Consolas','700','17px'],selector);
   for (const selector of ['#sample','#books','#current','.name'])
     assert(await p.locator(selector).first().evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector);
+  await p.evaluate(()=>window.setFonts({...window.baseStyle,body:30,secondary:26,numbers:32,bold:true}));
+  assert.equal((await styles('#query'))[2],'20px');
+  for (const selector of ['#sample','#books','#current','.name','#query'])
+    assert(await p.locator(selector).first().evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.scrollHeight<=el.clientHeight+1),selector);
+  assert.equal(await hex(),'#00F2B1');
+  assert.deepEqual(await p.locator('.tile:has(.name)').evaluateAll(tiles=>tiles.flatMap(tile=>{
+    const r = tile.getBoundingClientRect();
+    const name = tile.querySelector('.name').getBoundingClientRect();
+    const number = tile.querySelector('small').getBoundingClientRect();
+    return name.bottom <= number.top && name.right < r.right && number.bottom <= r.bottom ? [] : [tile.textContent];
+  })),[]);
+  console.log('PASS large typography at 30/26 preserves color, search and library');
   await p.evaluate(()=>window.setFonts(window.baseStyle));
   assert.deepEqual(await styles('#query'),['文渊黑体 VF','400','16.5px']);
   assert.equal(await hex(),'#00F2B1');
@@ -284,11 +296,11 @@ try {
   const current = await hex();
   const beforeFrame = await field('current').evaluate(el => el.style.backgroundColor);
   await field('hex').fill('#32');
-  for (const [continuous, light, mist] of [[true,true,false],[true,false,true],[true,false,false],[false,false,false]]) {
-    const state = await p.evaluate(([continuous, light, mist]) => {
-      const frame = {dark:light,frosted:!continuous,continuous,mist,motion:1,
+  for (const [continuous, light, mist, ice] of [[true,true,false,false],[true,false,true,false],[true,false,false,true],[true,false,false,false],[false,false,false,false]]) {
+    const state = await p.evaluate(([continuous, light, mist, ice]) => {
+      const frame = {dark:light,frosted:!continuous,continuous,mist,ice,motion:1,
         edge:light ? document.createElement('canvas').toDataURL().split(',')[1] : undefined,
-        colors:{paper:'#eff8f1',bar:'#f8f8f2',even:'#e4f4eb',blue:'#12609a',
+        colors:{card:'#dce5ef',paper:'#eff8f1',bar:'#f8f8f2',even:'#e4f4eb',blue:'#12609a',
           shallows:'#c4eada',deep:'#93dacc',accent:'#006a52'}};
       window.chrome.webview.dispatchEvent(new MessageEvent('message',{data:'theme:'+JSON.stringify(frame)}));
       return [document.documentElement.hasAttribute('data-continuous'),
@@ -296,7 +308,7 @@ try {
         getComputedStyle(document.querySelector('main')).backgroundImage.includes('rgb(147, 218, 204)'),
         getComputedStyle(document.querySelector('main')).backgroundImage.includes('data:image/png;base64,'),
         document.activeElement.id,document.querySelector('#current').style.backgroundColor];
-    }, [continuous, light, mist]);
+    }, [continuous, light, mist, ice]);
     assert.deepEqual(state,[continuous, continuous, continuous, light, 'hex',beforeFrame]);
     assert.equal(await hex(),'#32');
     const edgeState = () => p.evaluate(() => {
@@ -334,17 +346,18 @@ try {
         assert.equal(await hex(),'#32');
       }
       console.log('PASS edge motion, reduced motion, hidden, input pause and restored draft');
-    } else if (mist) {
-      assert.deepEqual(await edgeState(),['1','lake-drift','paused','none']);
-      const drift = await p.evaluate(() => {
+    } else if (mist || ice) {
+      const name = ice ? 'ice-light' : 'lake-drift';
+      assert.deepEqual(await edgeState(),['1',name,'paused','none']);
+      const drift = await p.evaluate(name => {
         const main = document.querySelector('main');
-        const layers = main.getAnimations({subtree:true}).filter(a => a.animationName === 'lake-drift');
+        const layers = main.getAnimations({subtree:true}).filter(a => a.animationName === name);
         if (layers.length !== 2) throw new Error('Missing haze or reflection');
         return [0, 640, 1520].map(t => {
           for (const a of layers) a.currentTime = t;
-          return ['::before','::after'].map(part => getComputedStyle(main,part).transform);
+          return ['::before','::after'].map(part => getComputedStyle(main,part)[name === 'ice-light' ? 'opacity' : 'transform']);
         });
-      });
+      },name);
       for (let i=0;i<2;i++) assert.equal(new Set(drift.map(frame => frame[i])).size,3);
       for (const media of [{reducedMotion:'reduce'},{reducedMotion:'no-preference',forcedColors:'active'}]) {
         await p.emulateMedia(media);
@@ -353,12 +366,12 @@ try {
       await p.emulateMedia({reducedMotion:'no-preference',forcedColors:'none'});
       for (const mode of [0,2,1]) {
         await p.evaluate(value=>window.chrome.webview.dispatchEvent(new MessageEvent('message',{data:'motion:'+value})),mode);
-        assert.equal((await edgeState())[1],mode ? 'lake-drift' : 'none');
+        assert.equal((await edgeState())[1],mode ? name : 'none');
         assert.equal(await hex(),'#32');
         assert.equal(await field('current').evaluate(el=>el.style.backgroundColor),beforeFrame);
         assert.equal(await field('hex').evaluate(el=>document.activeElement===el),true);
       }
-      console.log('PASS two drifting mist layers, pause, reduced motion, forced colors, hidden, swatch and draft');
+      console.log('PASS',name,'layers, pause, reduced motion, forced colors, hidden, swatch and draft');
     } else assert.equal((await edgeState())[1],'none');
   }
   await field('hex').press('Escape');

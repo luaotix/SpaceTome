@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import struct
@@ -315,7 +316,10 @@ def make_icon_fixture(root):
     from ctypes import wintypes as w
     write(files/'fixture.rs', 'fn main(){let f=std::env::current_exe().unwrap().with_file_name("unexpected-run");std::fs::write(f,"1").unwrap();}')
     output=files/"IconSample.exe"
-    subprocess.run([ROOT/".tools/sdk/bin/rustc.exe", "--edition=2021", "fixture.rs","-o",output],
+    # Direct rustc calls otherwise miss the checkout's private linker and SDK.
+    flags = os.environ.get("CARGO_ENCODED_RUSTFLAGS")
+    args = flags.split("\x1f") if flags else []
+    subprocess.run([ROOT/".tools/sdk/bin/rustc.exe", "--edition=2021", *args, "fixture.rs", "-o", output],
                    cwd=files,check=True,creationflags=subprocess.CREATE_NO_WINDOW,timeout=90)
     assert output.resolve()==output and output.is_relative_to(ROOT/".artifacts")
     kernel=c.WinDLL("kernel32",use_last_error=True)

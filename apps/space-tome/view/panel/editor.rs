@@ -100,11 +100,18 @@ impl Editor {
         }
     }
     fn render(&mut self, c: &Canvas) {
+        let appearance = self.page() == Page::Appearance;
         let ui = &mut self.ui;
+        // Reaching or leaving a size limit changes the number of enabled
+        // buttons. Keep keyboard focus on its action across the rebuild.
+        let focus = ui.focus.and_then(|i| ui.controls.get(i)).map(|v| v.0);
         ui.header(c);
         match &mut self.content {
             Content::Appearance(page) => page.render(ui, c),
             Content::SpaceMonitor(page) => page.render(ui, c),
+        }
+        if appearance {
+            ui.focus = focus.and_then(|op| ui.controls.iter().position(|v| v.0 == op));
         }
         if let Some((_, a)) = ui.focus.and_then(|i| ui.controls.get(i)) {
             unsafe { ring(c, *a, 8, theme().strong) }
@@ -158,9 +165,10 @@ fn label(c: &Canvas, r: Box2, text: &str, px: i32, ink: u32, align: u32, bold: b
     }
     let style = style();
     let size = match px {
-        11 | 12 => style.secondary - 4,
-        13..=15 => style.body + px - 19,
-        20 => style.body,
+        11 | 12 => style.text_size(13),
+        13 => style.text_size(14),
+        14 | 15 => style.text_size(16),
+        20 => style.text_size(20),
         _ => px,
     };
     preferences::ink(
@@ -226,9 +234,11 @@ pub(super) fn pick(x: i32, y: i32) -> u16 {
     })
     .unwrap_or(0)
 }
+pub(super) fn edit_target() -> Option<HWND> {
+    inspect(|p| p.ui.field.as_ref().map(|f| f.h)).flatten()
+}
 pub(super) unsafe fn focus_edit() -> bool {
-    let h = inspect(|p| p.ui.field.as_ref().map(|f| f.h)).flatten();
-    if let Some(h) = h {
+    if let Some(h) = edit_target() {
         SetFocus(h);
         true
     } else {

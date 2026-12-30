@@ -154,7 +154,12 @@ pub fn instance(root: &Path, desktop: bool) -> io::Result<Option<Instance>> {
                     && GetWindowThreadProcessId(h, &mut pid) != 0
                     && path(pid).is_some_and(|p| p.eq_ignore_ascii_case(&exe.to_string_lossy()))
                 {
-                    PostMessageW(h, space_protocol::window::TOGGLE, 0, 0);
+                    space_platform::activation::post_toggle(
+                        h,
+                        pid,
+                        space_protocol::window::TOGGLE,
+                        0,
+                    )?;
                     break;
                 }
             }

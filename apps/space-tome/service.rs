@@ -60,8 +60,9 @@ impl HostNotices {
                             ipc::ReadoutClick::Network => crate::view::TOGGLE_NETWORK,
                             ipc::ReadoutClick::Settings => crate::view::SYS_SETTINGS,
                         };
-                        let delivered =
-                            unsafe { PostMessageW(main, crate::frame::CMD, id as usize, 0) } != 0;
+                        // This ACK covers admission to the UI queue only. The
+                        // receiving window confirms activation independently.
+                        let delivered = crate::activation::forward(main, id);
                         let ack = if delivered {
                             ipc::Ack::Confirmed
                         } else {
@@ -197,6 +198,35 @@ mod session;
 use session::Session;
 mod tabs;
 mod traffic;
+// The supervisor may be busy saving counts or reconnecting. Carry the UI
+// request through that wait; never select a tab for a later foreground.
+#[derive(Clone, Copy)]
+pub(crate) struct Visit {
+    trace: crate::activation::Trace,
+    origin: crate::activation::Stamp,
+    after_hide: Option<HWND>,
+    start: Instant,
+}
+impl Visit {
+    pub(crate) fn new(after_hide: Option<HWND>) -> Self {
+        let origin = crate::activation::Stamp::at(crate::activation::current_target());
+        let trace = crate::activation::take_trace(crate::activation::View::Browser);
+        trace.mark("等待迹录");
+        Self {
+            trace,
+            origin,
+            after_hide,
+            start: Instant::now(),
+        }
+    }
+    fn allowed(self, browser: Option<HWND>) -> bool {
+        let fg = space_platform::activation::foreground();
+        self.start.elapsed() < Duration::from_secs(6)
+            && self.origin.down == crate::popup::down_sequence()
+            && (fg == self.origin.target || self.after_hide == Some(fg) || browser == Some(fg))
+    }
+}
+
 pub enum Request {
     Traffic {
         start: chrono::NaiveDate,
@@ -208,6 +238,7 @@ pub enum Request {
     Panel(mpsc::Sender<Option<Totals>>),
     Overview(overview::Job),
     Show {
+        visit: Visit,
         checkpoint: bool,
         page: Page,
     },
@@ -240,7 +271,12 @@ impl Commands {
         })
     }
     pub fn send(&self, request: Request) -> Result<(), mpsc::SendError<Request>> {
-        self.tx.send(request)?;
+        if let Err(error) = self.tx.send(request) {
+            if let Request::Show { visit, .. } = &error.0 {
+                visit.trace.mark("请求投递失败");
+            }
+            return Err(error);
+        }
         self.ready.signal();
         Ok(())
     }
@@ -534,7 +570,12 @@ fn supervise(
             break;
         }
         match request.take() {
-            Some(Request::Show { checkpoint, page }) => {
+            Some(Request::Show {
+                visit,
+                checkpoint,
+                page,
+            }) => {
+                visit.trace.mark("已送达");
                 if checkpoint
                     && !flush_confirmed(recorder.as_ref(), &mut closing)
                     && !*closing.borrow()
@@ -550,14 +591,19 @@ fn supervise(
                             return;
                         }
                         let _ = rt.spawn_blocking(move || {
-                            if show(&session, page, &mut guard, &stop).is_err()
-                                && !*stop.borrow()
-                            {
-                                notify("暂时无法打开迹录网页。请稍后重试，并检查 Chrome 或 Chromium 版 Edge。", true);
+                            match show(&session, page, &mut guard, &stop, visit) {
+                                Ok(result) => visit.trace.mark(result),
+                                Err(_) => {
+                                    visit.trace.mark("迹录请求未完成");
+                                    if !*stop.borrow() {
+                                        notify("暂时无法打开迹录网页。请稍后重试，并检查 Chrome 或 Chromium 版 Edge。", true);
+                                    }
+                                }
                             }
                         }).await;
                     });
                 } else {
+                    visit.trace.mark("迹录服务未就绪");
                     notify("未能启动迹录，请检查本地统计服务。", true);
                 }
             }
@@ -808,8 +854,9 @@ fn show(
     page: Page,
     opened: &mut Option<(Endpoint, Instant)>,
     stop: &Closing,
-) -> Result<()> {
-    show_with(session, page, opened, stop, |target| {
+    visit: Visit,
+) -> Result<&'static str> {
+    show_with(session, page, opened, stop, visit, |target| {
         launch_browser(session, target)
     })
 }
@@ -819,8 +866,9 @@ fn show_with(
     page: Page,
     opened: &mut Option<(Endpoint, Instant)>,
     stop: &Closing,
+    visit: Visit,
     launch: impl FnOnce(&str) -> Result<()>,
-) -> Result<()> {
+) -> Result<&'static str> {
     let until = Instant::now() + Duration::from_secs(3);
     let section = match page {
         Page::Home => "",
@@ -834,14 +882,22 @@ fn show_with(
     // Only the lookup may reconnect. Browser launch and navigation are final.
     loop {
         ensure!(!*stop.borrow(), "本体正在退出");
+        if !visit.allowed(None) {
+            return Ok("前台变化或请求过期");
+        }
         ensure!(Instant::now() < until, "迹录启动超时");
         if let Ok(web) = session.web() {
             let since = opening_since(opened.as_ref(), web.endpoint());
-            match tabs::activate(&web, section, since, stop, until)? {
+            match tabs::activate(&web, section, since, stop, until, visit)? {
                 tabs::Handoff::Reconnect => {}
-                tabs::Handoff::Activated => {
+                tabs::Handoff::Cancelled => return Ok("前台变化或请求过期"),
+                state @ (tabs::Handoff::Activated | tabs::Handoff::Background) => {
                     *opened = Some((web.endpoint().clone(), Instant::now()));
-                    return Ok(());
+                    return Ok(if matches!(state, tabs::Handoff::Activated) {
+                        "已置前·自管焦点"
+                    } else {
+                        "已找到标签·未置前"
+                    });
                 }
                 tabs::Handoff::Missing => {
                     let mut target = web.endpoint().url.clone();
@@ -851,9 +907,12 @@ fn show_with(
                     }
                     ensure!(!*stop.borrow(), "本体正在退出");
                     if web.validate().is_ok() {
+                        if !visit.allowed(None) {
+                            return Ok("前台变化或请求过期");
+                        }
                         launch(&target)?;
                         *opened = Some((web.endpoint().clone(), Instant::now()));
-                        return Ok(());
+                        return Ok("已请求浏览器打开");
                     }
                 }
             }

@@ -18,7 +18,7 @@ use windows_sys::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             HiDpi::*,
-            Input::KeyboardAndMouse::{GetFocus, GetKeyState, SetFocus, VK_SHIFT},
+            Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT},
             WindowsAndMessaging::*,
         },
     },
@@ -196,8 +196,9 @@ pub enum Target {
         copy: fn(u32, usize) -> bool,
         edit: fn(u32),
     },
-    // Called once after the overlay closes, including Escape, focus loss and display changes.
-    Editor(fn(Option<u32>)),
+    // The editor can reclaim focus only if the overlay still owned it
+    // when the user completed or explicitly cancelled the operation.
+    Editor(fn(Option<u32>, bool)),
 }
 
 // Keep callbacks, user32 activation and destruction outside the borrow.
@@ -247,6 +248,7 @@ pub fn pick_start(
     fonts: Fonts,
     readout: Readout,
     target: Target,
+    current: impl Fn() -> bool,
 ) -> Result<(), String> {
     if active() {
         pick_end(None);
@@ -357,13 +359,17 @@ pub fn pick_start(
     }
     with_overlay(|o| o.hwnd = h);
     unsafe {
-        ShowWindow(h, if fixture { SW_SHOWNOACTIVATE } else { SW_SHOW });
-        if !fixture {
-            SetForegroundWindow(h);
-            if GetForegroundWindow() == h {
-                SetFocus(h);
+        if fixture {
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+        } else {
+            use crate::activation::{self, Focus, Outcome};
+            if !current() {
+                take_overlay(h);
+                DestroyWindow(h);
+                return Ok(());
             }
-            if GetForegroundWindow() != h || GetFocus() != h {
+            if activation::present(h, Focus::Control(h), false, || true).outcome != Outcome::Focused
+            {
                 // Never leave an inert topmost capture over another application.
                 if take_overlay(h).is_some() {
                     DestroyWindow(h);
@@ -395,12 +401,13 @@ fn pick_end(color: Option<u32>) {
     let Some(gone) = take_overlay(h) else {
         return;
     };
+    let return_focus = gone.fixture || crate::activation::foreground() == h;
     unsafe {
         DestroyWindow(h);
     }
     drop(gone);
     if let Target::Editor(done) = target {
-        done(color);
+        done(color, return_focus);
     }
 }
 
@@ -432,9 +439,10 @@ struct Card {
     bar: Rect,
     swatch: Rect,
     readout: Rect,
+    split: i32,
 }
 impl Card {
-    fn new(dpi: i32, zoom: i32) -> Self {
+    fn new(dpi: i32, zoom: i32, fonts: &Fonts) -> Self {
         let inset = px(7, dpi);
         let side = MAG_CELLS * zoom;
         let top = inset;
@@ -445,11 +453,16 @@ impl Card {
             bottom: top + side,
         };
         let top = grid.bottom;
+        // Reserve space for two baselines independently. Never change
+        // the zoom, the grid or the sampled source rectangle for text.
+        let title_extra = (fonts.body - 20).max(fonts.numbers - 20).max(0);
+        let coordinate_extra = (fonts.secondary - 17).max(0);
+        let split = top + px(25 + title_extra, dpi);
         let bar = Rect {
             left: inset,
             top,
             right: inset + side,
-            bottom: top + px(46, dpi),
+            bottom: split + px(21 + coordinate_extra, dpi),
         };
         let small = zoom < px(18, dpi);
         let chip = px(if small { 21 } else { 28 }, dpi);
@@ -458,6 +471,7 @@ impl Card {
         Self {
             width: side + 2 * inset,
             height: bar.bottom + inset,
+            split,
             inset,
             grid,
             bar,
@@ -492,7 +506,7 @@ struct Lens {
 }
 impl Lens {
     fn new(dpi: i32, zoom: i32, fonts: &Fonts) -> Result<Self, String> {
-        let card = Card::new(dpi, zoom);
+        let card = Card::new(dpi, zoom, fonts);
         let screen = crate::gdi::WindowDc::get(0);
         let buffer = Layer::new(screen.raw(), card.width, card.height).ok_or("放大镜初始化失败")?;
         let font = |height: i32, weight, family| unsafe {
@@ -504,29 +518,32 @@ impl Lens {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
         let digits = wide(&fonts.digits);
         let ui = wide(&fonts.ui);
-        let fit = |samples: &[&str], width: i32, size: i32, weight, family: &[u16]| {
-            let mut height = px(size, dpi);
-            loop {
-                let face = font(
-                    height,
-                    if fonts.bold { 700 } else { weight },
-                    family.as_ptr(),
-                );
-                if samples
-                    .iter()
-                    .all(|s| unsafe { text_width(buffer.raw(), &face, s) } <= width)
-                    || height <= px(6, dpi)
-                {
-                    return face;
+        let fit =
+            |samples: &[&str], width: i32, max_height: i32, size: i32, weight, family: &[u16]| {
+                let mut height = px(size, dpi);
+                loop {
+                    let face = font(
+                        height,
+                        if fonts.bold { 700 } else { weight },
+                        family.as_ptr(),
+                    );
+                    if samples.iter().all(|s| {
+                        let (w, h) = unsafe { text_extent(buffer.raw(), &face, s) };
+                        w <= width && h <= max_height
+                    }) || height <= px(6, dpi)
+                    {
+                        return face;
+                    }
+                    height -= 1;
                 }
-                height -= 1;
-            }
-        };
+            };
         let available = card.readout.right - card.readout.left;
-        let size = (fonts.numbers * 3 / 4).clamp(13, 19);
+        let size = (fonts.numbers * 3 / 4).max(13);
+        let title_height = card.split - card.bar.top - px(3, dpi);
         let title = fit(
             &["#888888", "#DDDDDD", "#FFFFFF"],
             available,
+            title_height,
             size,
             600,
             &digits,
@@ -534,13 +551,15 @@ impl Lens {
         let error = fit(
             &["复制失败", "打开失败"],
             available,
-            (fonts.body - 5).clamp(11, 17),
+            title_height,
+            (fonts.body * 3 / 4).max(11),
             600,
             &ui,
         );
         let detail = fit(
             &["rgb(255, 255, 255)", "rgb(188, 188, 188)"],
             available,
+            title_height,
             size - 2,
             600,
             &digits,
@@ -548,7 +567,8 @@ impl Lens {
         let coords = fit(
             &["X  -32768", "Y  -32768"],
             available / 2 - px(2, dpi),
-            (fonts.secondary - 5).clamp(10, 14),
+            card.bar.bottom - px(4, dpi) - card.split,
+            (fonts.secondary * 3 / 4).max(10),
             400,
             &digits,
         );
@@ -958,7 +978,7 @@ impl Overlay {
     }
 }
 
-unsafe fn text_width(dc: HDC, font: &Object, sample: &str) -> i32 {
+unsafe fn text_extent(dc: HDC, font: &Object, sample: &str) -> (i32, i32) {
     let _font = Selection::select(dc, font.raw());
     let text: Vec<u16> = sample.encode_utf16().collect();
     let mut r: Rect = zeroed();
@@ -969,19 +989,22 @@ unsafe fn text_width(dc: HDC, font: &Object, sample: &str) -> i32 {
         &mut r,
         DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT,
     );
-    r.right - r.left
+    (r.right - r.left, r.bottom - r.top)
 }
 
 unsafe fn draw_readout(o: &Overlay, dc: HDC, rgb: u32) {
     let lens = &o.lens;
     let bar = lens.card.bar;
     let Rect { left, right, .. } = lens.card.readout;
-    let mid = bar.top + px(25, lens.dpi);
+    let mid = lens.card.split;
     SetBkMode(dc, TRANSPARENT as i32);
     let label = |font: &Object, ink, text: &str, mut bounds: Rect| {
         #[cfg(test)]
         assert!(
-            text_width(dc, font, text) <= bounds.right - bounds.left,
+            {
+                let (w, h) = text_extent(dc, font, text);
+                w <= bounds.right - bounds.left && h <= bounds.bottom - bounds.top
+            },
             "{text} exceeds its column at {} dpi",
             lens.dpi
         );
@@ -1029,7 +1052,7 @@ unsafe fn draw_readout(o: &Overlay, dc: HDC, rgb: u32) {
             &format!("{axis}  {n}"),
             Rect {
                 left: x,
-                top: mid - px(1, lens.dpi),
+                top: mid,
                 right: end,
                 bottom: bar.bottom - px(4, lens.dpi),
             },
@@ -1090,7 +1113,7 @@ unsafe extern "system" fn pick_proc(hwnd: isize, msg: u32, wp: usize, lp: isize)
             }
             return 0;
         }
-        WM_RBUTTONDOWN | WM_DISPLAYCHANGE | WM_CANCELMODE => {
+        WM_CLOSE | WM_RBUTTONDOWN | WM_DISPLAYCHANGE | WM_CANCELMODE => {
             pick_end(None);
             return 0;
         }
@@ -1171,7 +1194,7 @@ unsafe extern "system" fn pick_proc(hwnd: isize, msg: u32, wp: usize, lp: isize)
             // before it destroyed the window, so this finds none then
             let gone = take_overlay(hwnd);
             if let Some(Target::Editor(done)) = gone.map(|o| o.target) {
-                done(None);
+                done(None, false);
             }
         }
         _ => {}

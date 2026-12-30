@@ -69,19 +69,23 @@ fn launch(paused: Paused) -> Result<()> {
     Ok(())
 }
 pub fn show(action: HostCommand) -> Result<()> {
+    let origin = space_platform::activation::foreground();
     if find()?.is_none() {
         launch(Paused::default())?;
     }
     let start = Instant::now();
     loop {
-        if let Some((h, _process)) = find()? {
-            unsafe {
-                ensure!(
-                    PostMessageW(h, CMD, action as usize, 0) != 0,
-                    "工具窗口无法接收命令"
-                );
+        if let Some((h, process)) = find()? {
+            if unsafe { GetPropW(h, wide(DESKTOP_MARK).as_ptr()) } != 0 {
+                if space_platform::activation::foreground() != origin {
+                    return Ok(());
+                }
+                let pid =
+                    unsafe { windows_sys::Win32::System::Threading::GetProcessId(process.raw()) };
+                space_platform::activation::post_reveal(h, pid, CMD, action as usize, 0)
+                    .context("工具窗口无法接收命令")?;
+                return Ok(());
             }
-            return Ok(());
         }
         ensure!(
             start.elapsed() < Duration::from_secs(6),

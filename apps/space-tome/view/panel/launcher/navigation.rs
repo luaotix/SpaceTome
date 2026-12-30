@@ -157,9 +157,8 @@ impl State {
         }
     }
 
-    pub(super) fn travel(&mut self, direction: Direction) {
-        if !self.visible
-            || self.modal
+    pub(super) fn interaction_busy(&self) -> bool {
+        self.modal
             || self.composing
             || self.drag
             || self.down.is_some()
@@ -170,7 +169,10 @@ impl State {
                     || self.options.confirm.is_some())
             || self.native_page.is_some() && !editor::can_navigate()
             || unsafe { GetCapture() != 0 }
-        {
+    }
+
+    pub(super) fn travel(&mut self, direction: Direction) {
+        if !self.visible || self.interaction_busy() {
             return;
         }
         let Some(target) = self.visits.travel_if(direction, self.visit(), |v, here| {

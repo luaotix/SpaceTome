@@ -1,4 +1,5 @@
 use super::*;
+use space_theme::icons::{Brand, Role, Style as IconStyle};
 use windows_sys::Win32::Graphics::GdiPlus as gp;
 
 pub(crate) fn blend(a: u32, b: u32, t: f64) -> u32 {
@@ -160,12 +161,73 @@ pub(super) fn mountains(c: &Canvas, r: Box2) {
     });
     raster(c, r, 880, 116, data);
 }
-pub(super) fn logo(c: &Canvas, x: i32, y: i32) {
-    c.surface(Box2(x, y, 30, 30), 0x155149, 6);
-    glyph(c, Box2(x + 3, y + 3, 24, 24), "s", 0xedfaf8);
+#[derive(Clone, Copy)]
+pub(super) enum Symbol<'a> {
+    Action(&'a str),
+    Brand(Brand),
+    Product,
+}
+impl Symbol<'_> {
+    pub(super) fn role(self) -> Role {
+        match self {
+            Self::Action(_) => Role::Action,
+            Self::Brand(brand) => Role::Brand(brand),
+            Self::Product => Role::Product,
+        }
+    }
+}
+
+pub(super) fn icon(c: &Canvas, r: Box2, symbol: Symbol<'_>, style: IconStyle) {
+    match symbol {
+        Symbol::Brand(brand) => brand_mark(c, r, brand, style),
+        Symbol::Product => draw_glyph(c, r, "s", style.ink, style.scale),
+        Symbol::Action(name) => draw_glyph(c, r, name, style.ink, style.scale),
+    }
+}
+
+fn brand_mark(c: &Canvas, r: Box2, brand: Brand, style: IconStyle) {
+    let Some(g) = c.graphics() else { return };
+    let (ctx, pen) = (g.graphics(), g.pen());
+    let scale = c.s as f32;
+    let d = scale * r.2 as f32 * style.scale / 24.;
+    let x = |v: f32| (r.0 as f32 + r.2 as f32 / 2.) * scale + (v - 12.) * d;
+    let y = |v: f32| (r.1 as f32 + r.3 as f32 / 2.) * scale + (v - 12.) * d;
+    let colors = brand.colors();
+    // One pass at a fixed weight, including intermediate hover frames.
+    let width = Brand::STROKE_WIDTH;
+    unsafe {
+        let color = |i: usize| {
+            gp::GdipSetPenColor(pen, 0xff000000 | style.tone(colors[i]));
+        };
+        gp::GdipSetPenWidth(pen, (d * width).max(1.));
+        match brand {
+            Brand::Everything => {
+                color(0);
+                gp::GdipDrawEllipse(ctx, pen, x(6.), y(2.5), 15.5 * d, 15.5 * d);
+                gp::GdipDrawLine(ctx, pen, x(8.25), y(15.75), x(2.6), y(21.4));
+            }
+            Brand::Google => {
+                gp::GdipSetPenStartCap(pen, gp::LineCapFlat);
+                gp::GdipSetPenEndCap(pen, gp::LineCapFlat);
+                for (i, (start, sweep)) in [(152., 56.), (206., 114.), (45., 109.), (0., 48.)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    color(i);
+                    gp::GdipDrawArc(ctx, pen, x(2.7), y(2.7), 18.6 * d, 18.6 * d, start, sweep);
+                }
+                gp::GdipDrawLine(ctx, pen, x(11.6), y(12.), x(21.3 + width / 2.), y(12.));
+                gp::GdipSetPenStartCap(pen, gp::LineCapRound);
+                gp::GdipSetPenEndCap(pen, gp::LineCapRound);
+            }
+        }
+    }
 }
 
 pub(super) fn glyph(c: &Canvas, r: Box2, kind: &str, color: u32) {
+    draw_glyph(c, r, kind, color, 1.);
+}
+fn draw_glyph(c: &Canvas, r: Box2, kind: &str, color: u32, zoom: f32) {
     if !c.visible(r) {
         return;
     }
@@ -173,9 +235,10 @@ pub(super) fn glyph(c: &Canvas, r: Box2, kind: &str, color: u32) {
         let Some(g) = c.graphics() else { return };
         let (ctx, pen) = (g.graphics(), g.pen());
         let scale = c.s as f32;
-        let d = scale * r.2 as f32 / 24.;
-        let x = |v: f32| r.0 as f32 * scale + v * d;
-        let y = |v: f32| r.1 as f32 * scale + v * d;
+        let d = scale * r.2 as f32 * zoom / 24.;
+        let inset = scale * r.2 as f32 * (1. - zoom) / 2.;
+        let x = |v: f32| r.0 as f32 * scale + inset + v * d;
+        let y = |v: f32| r.1 as f32 * scale + inset + v * d;
         let style = |col: u32, w: f32| {
             gp::GdipSetPenColor(pen, 0xff000000 | col);
             gp::GdipSetPenWidth(pen, (d * w).max(1.));
@@ -228,27 +291,6 @@ pub(super) fn glyph(c: &Canvas, r: Box2, kind: &str, color: u32) {
             "search" => {
                 ring(2., 2., 15., 15.);
                 line(15., 15., 22., 22.);
-            }
-            "everything" => {
-                style(0xf77d00, 3.9);
-                ring(7., 3., 14., 14.);
-                line(8., 16., 2.5, 21.5);
-            }
-            "google" => {
-                gp::GdipSetPenStartCap(pen, gp::LineCapFlat);
-                gp::GdipSetPenEndCap(pen, gp::LineCapFlat);
-                for (start, sweep, c) in [
-                    (152., 56., 0xfbbc05),
-                    (206., 114., 0xea4335),
-                    (45., 109., 0x34a853),
-                    (0., 48., 0x4285f4),
-                ] {
-                    style(c, 4.1);
-                    arc(3.6, 3.6, 16.8, 16.8, start, sweep);
-                }
-                line(11.9, 12., 22.3, 12.);
-                gp::GdipSetPenStartCap(pen, gp::LineCapRound);
-                gp::GdipSetPenEndCap(pen, gp::LineCapRound);
             }
             "clock" | "history" => {
                 if kind == "clock" {

@@ -27,7 +27,16 @@ pub(super) fn activate_existing(exe: &Path) -> Result<bool, String> {
     let existing = native::own_window(frame::MAIN, exe);
     if existing != 0 {
         unsafe {
-            PostMessageW(existing, frame::CMD, crate::view::panel::OPEN as usize, 0);
+            let mut pid = 0;
+            GetWindowThreadProcessId(existing, &mut pid);
+            space_platform::activation::post_reveal(
+                existing,
+                pid,
+                frame::CMD,
+                crate::view::panel::OPEN as usize,
+                0,
+            )
+            .map_err(|_| "无法通知已运行的主程序。")?;
         }
         return Ok(true);
     }

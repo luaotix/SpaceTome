@@ -83,25 +83,6 @@ pub(super) fn receive(event: Notice) {
         with(|s| s.receive(event));
     }
 }
-pub(super) fn toggle_collection(target: HWND) -> bool {
-    visible()
-        && with(|s| {
-            if s.hwnd() == target
-                && s.history.query.shelf.collection()
-                && s.picker.is_none()
-                && !s.settings
-                && s.editor.prompt.is_none()
-                && !s.pinned
-                && !s.gestures()
-            {
-                s.hide(true);
-                true
-            } else {
-                false
-            }
-        })
-        .unwrap_or(false)
-}
 pub(super) fn open(
     target: HWND,
     message: Option<&'static str>,
@@ -113,31 +94,43 @@ pub(super) fn open(
         HANDLE.store(state.hwnd(), Ordering::Release);
         VIEW.with(|v| v.replace(Some(state)));
     }
+    // First creation can load fonts and GDI+. Never transfer a later click
+    // or a newly selected application into the old paste session.
+    if !crate::activation::ready() {
+        return Ok(());
+    }
     let h = HANDLE.load(Ordering::Acquire);
-    with(|s| {
-        if target != h {
+    let Some(Some((fixed, focus))) = with(|s| {
+        let editing = s.editor.prompt.is_some() || s.gestures() || s.editor.writing;
+        if !s.invoke(id, label) {
+            return None;
+        }
+        // A local page change never makes the clipboard its own paste target.
+        if target != h && target != 0 && !editing {
             s.target = Target::new(target);
         }
-        s.enter(id, label);
         if let Some(msg) = message {
             s.note(msg);
         }
-    });
-    let fixed = with(|s| s.pinned).unwrap_or(false);
-    crate::activation::show(h, crate::activation::CLIP, fixed, |activate| unsafe {
-        let focus = with(|s| {
-            if s.editor.prompt.is_some_and(Prompt::has_field) {
-                s.controls.field
-            } else {
-                h
-            }
-        })
-        .unwrap_or(h);
-        if activate {
-            SetFocus(focus);
+        let focus = if s.editor.prompt.is_some_and(Prompt::has_field) {
+            s.controls.field
+        } else {
+            h
+        };
+        Some((s.pinned, focus))
+    }) else {
+        return Ok(());
+    };
+    if crate::activation::show(
+        h,
+        crate::activation::CLIP,
+        fixed,
+        space_platform::activation::Focus::Control(focus),
+    ) {
+        unsafe {
+            PostMessageW(h, REDRAW, 0, 0);
         }
-        PostMessageW(h, REDRAW, 0, 0);
-    });
+    }
     Ok(())
 }
 pub(crate) fn refresh_fonts() {
@@ -183,7 +176,7 @@ pub(super) fn filter(msg: &MSG) -> bool {
     {
         return true;
     }
-    with(|s| s.key(msg.wParam as u16, msg.hwnd)).unwrap_or(false)
+    with(|s| s.key(msg.wParam as u16, msg.hwnd, msg.lParam & (1 << 30) != 0)).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -192,6 +185,71 @@ pub(crate) fn exercise_popup(target: HWND) {
     let show = || open(target, None, crate::commands::CLIP, None).unwrap();
     show();
     let h = HANDLE.load(Ordering::Acquire);
+    let history = Key { mods: 2, vk: 86 };
+    let remapped = Key { mods: 5, vk: 75 };
+    let emoji = Key { mods: 3, vk: 69 };
+    let symbols = Key { mods: 6, vk: 83 };
+    let old_preferences = super::PREFS.replace(settings::Settings {
+        recording: true,
+        panels: [emoji, symbols],
+        ..Default::default()
+    });
+    let local = |key, repeat| with(|s| s.local_reveal(key, repeat)).unwrap();
+    assert!(local(history, true) && visible(), "held key must not close");
+    with(|s| s.shelf(Shelf::Slots)).unwrap();
+    assert!(local(history, false) && visible());
+    assert!(with(|s| s.history.query.shelf == Shelf::History).unwrap());
+    with(|s| s.shelf(Shelf::Group(42))).unwrap();
+    assert!(local(history, false) && !visible());
+    show();
+    assert!(local(emoji, false) && visible());
+    assert!(with(|s| s.picker.as_ref().unwrap().tab == Tab::Emoji).unwrap());
+    assert!(local(symbols, false) && visible());
+    assert!(with(|s| s.picker.as_ref().unwrap().tab == Tab::Symbols).unwrap());
+    assert!(local(symbols, true) && visible());
+    assert!(local(symbols, false) && !visible());
+    show();
+    show();
+    assert!(visible(), "explicit open is idempotent");
+    with(|s| s.editor.prompt = Some(Prompt::Phrase(0))).unwrap();
+    assert!(local(history, false) && visible());
+    with(|s| {
+        assert!(matches!(s.editor.prompt.take(), Some(Prompt::Phrase(0))));
+        s.pin(true);
+    })
+    .unwrap();
+    super::PREFS.with_borrow_mut(|p| p.set_key(0, remapped));
+    assert!(!local(history, false) && visible());
+    assert!(local(remapped, false) && !visible());
+    let collection = || {
+        crate::activation::Request::new(
+            crate::activation::CLIP,
+            space_platform::activation::foreground(),
+        )
+        .toggle()
+        .deliver(|| open(target, None, crate::commands::SNIPPETS, None).unwrap())
+        .unwrap();
+    };
+    show();
+    collection();
+    assert!(visible() && with(|s| s.history.query.shelf.collection()).unwrap());
+    collection();
+    assert!(!visible());
+    super::PREFS.set(old_preferences);
+    println!("PASS clip mapped history, emoji, symbols, snippets, pin, repeat, rebind, editor and explicit open");
+    show();
+    unsafe {
+        let mut outer = zeroed();
+        let mut inner = zeroed();
+        assert_ne!(GetWindowRect(h, &mut outer), 0);
+        for active in [0, 1, 0, 1] {
+            SendMessageW(h, WM_NCACTIVATE, active, 0);
+            SendMessageW(h, WM_NCPAINT, 1, 0);
+            assert_ne!(GetClientRect(h, &mut inner), 0);
+            assert_eq!(inner.right, outer.right - outer.left);
+            assert_eq!(inner.bottom, outer.bottom - outer.top);
+        }
+    }
     let down = |outside| unsafe {
         DispatchMessageW(&fixture_down(h, outside).unwrap());
     };

@@ -1,17 +1,121 @@
 //! Delayed hints are visual only. A number can be used on the very first keydown.
 use super::*;
 use space_platform::hint::{Content, Popup, Style as HintStyle};
+use space_theme::icons::{self, Transition};
 
 pub(super) const NUMBERS: usize = 16;
 pub(super) const TIP: usize = 17;
+pub(super) const ICONS: usize = 18;
 #[derive(Default)]
 pub(super) struct Feedback {
     pub active: Option<usize>,
     pending: Option<(usize, Instant)>,
     pub tip: Popup,
+    icons: Vec<(Op, Transition)>,
+    pub(super) ticking: bool,
 }
 
 impl State {
+    fn icon_state(&self, op: Op) -> icons::State {
+        let hovered = self.hover == Some(op);
+        icons::State {
+            hovered,
+            selected: match op {
+                Op::Files => self.file_mode,
+                Op::Google => self.scope == Scope::Google,
+                Op::ToggleHistory => self.page == Page::History,
+                _ => false,
+            },
+            pressed: hovered && self.down.is_some_and(|(held, _, _)| held == op),
+            disabled: false,
+        }
+    }
+    pub(super) fn icon_frame(&self, op: Op) -> icons::Frame {
+        self.feedback
+            .icons
+            .iter()
+            .find(|(a, _)| *a == op)
+            .map_or_else(
+                || {
+                    icons::State {
+                        pressed: false,
+                        ..self.icon_state(op)
+                    }
+                    .frame()
+                },
+                |(_, icon)| icon.frame(),
+            )
+    }
+    pub(super) fn stop_icons(&mut self) {
+        self.feedback.icons.clear();
+        if std::mem::take(&mut self.feedback.ticking) {
+            unsafe {
+                KillTimer(self.h, ICONS);
+            }
+        }
+    }
+    // The artwork clock may be off or suspended while typing. Only controls
+    // whose state changes request frames, without waking the data sampler.
+    pub(super) fn sync_icons(&mut self, motion: space_theme::Motion) {
+        if motion == space_theme::Motion::Off || !self.visible || self.h == 0 || self.modal {
+            self.stop_icons();
+            return;
+        }
+        self.feedback
+            .icons
+            .retain(|(op, _)| self.hits.iter().any(|h| h.icon && h.op == *op));
+        let now = Instant::now();
+        for hit in self.hits.iter().filter(|h| h.icon) {
+            let target = self.icon_state(hit.op);
+            if let Some((_, icon)) = self.feedback.icons.iter_mut().find(|(op, _)| *op == hit.op) {
+                icon.set(target, motion, now);
+            } else if target != icons::State::default() {
+                let mut icon = Transition::default();
+                icon.set(target, motion, now);
+                self.feedback.icons.push((hit.op, icon));
+            }
+        }
+        self.feedback
+            .icons
+            .retain(|(_, icon)| icon.running() || icon.frame() != icons::Frame::default());
+        let moving = self.feedback.icons.iter().any(|(_, icon)| icon.running());
+        if moving && !self.feedback.ticking {
+            if !space_platform::gdi::motion::allowed()
+                || unsafe { SetTimer(self.h, ICONS, 16, None) } == 0
+            {
+                self.stop_icons();
+                return;
+            }
+            self.feedback.ticking = true;
+        } else if !moving && self.feedback.ticking {
+            unsafe {
+                KillTimer(self.h, ICONS);
+            }
+            self.feedback.ticking = false;
+        }
+    }
+    pub(super) fn advance_icons(&mut self, now: Instant) {
+        if !self.feedback.ticking {
+            return;
+        }
+        let mut moving = false;
+        for i in 0..self.feedback.icons.len() {
+            let (op, icon) = &mut self.feedback.icons[i];
+            if icon.running() {
+                icon.advance(now);
+                moving |= icon.running();
+                let dirty = *op;
+                self.damage(Some(dirty));
+            }
+        }
+        if !moving {
+            unsafe {
+                KillTimer(self.h, ICONS);
+            }
+            self.feedback.ticking = false;
+        }
+    }
+
     pub(super) fn number_masks(&self) -> [u32; 2] {
         if self.display().is_some()
             || self.page == Page::Settings
@@ -236,7 +340,7 @@ impl State {
         HintStyle {
             scale: self.scale,
             face: &face.font,
-            size: face.secondary - 3,
+            size: face.text_size(13),
             bold: face.bold,
             surface: p.card,
             border: p.rim,
@@ -254,6 +358,10 @@ impl State {
         }
     }
     pub(super) fn feedback_timer(&mut self, id: usize) {
+        if id == ICONS {
+            self.advance_icons(Instant::now());
+            return;
+        }
         if id == TIP {
             self.tip_timer(Popup::pointer(self.h));
             return;

@@ -13,7 +13,7 @@ impl State {
     }
     // Interactions repaint their previous and new target. Hovering a row
     // never hides the keyboard selection. Chart cursors update the values.
-    pub(super) fn damage(&self, op: Option<Op>) {
+    pub(in super::super) fn damage(&self, op: Option<Op>) {
         let Some(op) = op else { return };
         let dirty = |b: Box2| {
             let r = Box2(b.0 - 3, b.1 - 3, b.2 + 6, b.3 + 6).rect(self.scale);
@@ -56,6 +56,11 @@ impl State {
             WM_LBUTTONDOWN => {
                 self.dismiss_tip();
                 self.layer(None);
+                if hit.as_ref().is_some_and(|h| h.icon) {
+                    self.damage(self.hover);
+                    self.hover = op;
+                    self.damage(op);
+                }
                 self.down = op.map(|op| (op, x, y));
                 if self.down.is_some() {
                     unsafe {
@@ -150,6 +155,11 @@ impl State {
             }
             WM_LBUTTONUP => {
                 let down = self.down.take();
+                if let Some((op, _, _)) = down {
+                    if self.hits.iter().any(|h| h.icon && h.op == op) {
+                        self.damage(Some(op));
+                    }
+                }
                 let drag = mem::take(&mut self.drag);
                 let dest = self.drop_at.take();
                 if down.is_some() {

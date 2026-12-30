@@ -553,6 +553,13 @@ impl Print {
     }
     fn reference(&mut self, j: usize) {
         let peak = self.input.scale(j);
+        let color = if self.palette.dark {
+            [0x72b6b2, 0x8ba4d2][j]
+        } else if self.palette.continuous() {
+            mix(self.palette.series()[j], self.palette.paper, 0.30)
+        } else {
+            LIGHT[j]
+        };
         let fade = if self.input.focus.is_some_and(|m| m != j) {
             0.18
         } else {
@@ -576,17 +583,7 @@ impl Print {
                     self.palette.paper,
                     0.65 * fade,
                 );
-                self.stroke(
-                    px,
-                    y,
-                    0.58 * (1. + slope * slope).sqrt(),
-                    if self.palette.dark {
-                        [0x72b6b2, 0x8ba4d2][j]
-                    } else {
-                        LIGHT[j]
-                    },
-                    fade,
-                )
+                self.stroke(px, y, 0.58 * (1. + slope * slope).sqrt(), color, fade)
             }
         }
     }
@@ -700,7 +697,7 @@ pub(super) fn draw(
         let x = if input.cutoff() > W as f64 / 2. {
             34
         } else {
-            W - 154
+            W - 181
         };
         for dx in [0, 8, 16] {
             c.block(Box2(x + dx, TOP + 16, 5, 2), sub, 0);

@@ -57,7 +57,7 @@ throw "no matching browser menu item for $action"
 """
 
 
-def browser_copy(exe, url, root, after):
+def browser_copy(exe, url, root, source, after):
     path = root / ('user-' + exe.stem)
     assert not path.exists()
     args = [str(exe), f'--user-data-dir={path}', '--no-first-run', '--no-default-browser-check',
@@ -111,7 +111,11 @@ def browser_copy(exe, url, root, after):
         for msg,key in [(0x200,0),(0x204,2),(0x205,0)]:
             event(msg,key,point)
         time.sleep(.72)
+        # Invoke can return before the browser publishes the data. Start the
+        # storage deadline only after the private clipboard actually changes.
+        previous=source.seq()
         print(exe.name,invoke(action))
+        wait(lambda:source.seq()!=previous,exe.stem+" "+action+" clipboard publication",10)
         after(exe.stem,action)
 
     hwnd=None
@@ -309,7 +313,7 @@ def exercise():
         for exe in [Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe',
                     Path(os.environ['ProgramFiles(x86)'])/'Microsoft/Edge/Application/msedge.exe']:
             assert exe.is_file()
-            browser_copy(exe,url,root,after)
+            browser_copy(exe,url,root,source,after)
         time.sleep(.75)
         with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
             last=conn.execute("SELECT kind,source,link FROM items ORDER BY recent DESC LIMIT 1").fetchone()
@@ -319,7 +323,10 @@ def exercise():
         wait(lambda: not visible(body), 'local image replaces address preview')
         click(sidebar+10+3.5*max(42,min(54,(split-sidebar-94)//5)),107)
         wait(lambda: visible(body) and text(body)==url, 'address bar in link category')
-        snapshot(view,root,1,'clip.png')
+        # This fixture follows the global Senyu theme, including after recovery.
+        card = snapshot(view,root,1,'clip.png')
+        assert card == 0xf7fbf5, ("global Senyu card", hex(card))
+        print("PASS recovered clipboard follows the Senyu theme")
         click(width-46,108)
         snapshot(view,root,5,'clip-light.png')
         _check(post(view,0x100,27,0))

@@ -31,7 +31,7 @@ mod shortcuts;
 mod sites;
 pub(crate) use shortcuts::{file_bindings, refresh_bindings};
 mod window;
-pub(crate) use keys::Keys;
+pub(crate) use keys::{control, Keys};
 pub use window::external_settings;
 pub(super) use window::{create, Launcher};
 pub(crate) use window::{
@@ -230,6 +230,7 @@ struct Hit {
     area: Box2,
     op: Op,
     dashboard_entry: bool,
+    icon: bool,
 }
 struct Index {
     apps: Vec<Row>,
@@ -464,6 +465,7 @@ struct State {
     glass: glass::Glass,
     buffer: buffer::Buffer,
     fonts: Vec<Object>,
+    edit_heights: [i32; 2],
     brushes: Vec<Object>,
     style_key: (i32, String),
     path: PathBuf,
@@ -557,6 +559,7 @@ impl State {
             glass: glass::Glass::default(),
             buffer: buffer::Buffer::default(),
             fonts: vec![],
+            edit_heights: [0; 2],
             brushes: vec![],
             style_key: (0, String::new()),
             path,
@@ -716,7 +719,11 @@ impl State {
             && self.page != Page::Settings
             && unsafe { GetFocus() } == self.edits[0];
         if focused {
-            keys::numbers(self.number_masks(), self.cfg.number_delay);
+            keys::numbers(
+                self.number_masks(),
+                self.cfg.number_delay,
+                self.quick_selection().is_some(),
+            );
         }
         keys::editor(if !focused {
             0

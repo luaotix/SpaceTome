@@ -14,8 +14,16 @@ impl Host {
         // A failed settings write may replace the input thread and its queue.
         while let Some(event) = self.input.as_ref().and_then(InputThread::next_event) {
             let result = match event {
-                Event::Command { tool, modes } => {
-                    self.handle_tool(tool, modes, CommandSource::GlobalShortcut)
+                Event::Command {
+                    tool,
+                    modes,
+                    request,
+                } => {
+                    let mut run = || self.handle_tool(tool, modes, CommandSource::GlobalShortcut);
+                    match request {
+                        Some(request) => request.deliver(run).unwrap_or(Ok(())),
+                        None => run(),
+                    }
                 }
                 Event::Candidate {
                     target,

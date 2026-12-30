@@ -3,6 +3,10 @@ mod files;
 mod media;
 mod native;
 mod qc;
+mod reveal;
+#[cfg(test)]
+pub(crate) use reveal::exercise_registrations;
+pub(crate) use reveal::{control, foreground_changed, hotkey};
 mod settings;
 mod tools;
 mod transfer;
@@ -21,7 +25,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::HWND,
-    UI::WindowsAndMessaging::{GetForegroundWindow, PostMessageW, MSG, WM_APP},
+    UI::WindowsAndMessaging::{MSG, WM_APP},
 };
 use worker::{Action, Job, Notice, Queue, Worker};
 
@@ -36,7 +40,7 @@ static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::ne
 thread_local! {
     static MAIN:Cell<HWND>=const{Cell::new(0)};
     static SERVICE:RefCell<Option<Worker>>=const{RefCell::new(None)};
-    static HELD:Cell<[bool;256]>=const{Cell::new([false;256])};
+    static HELD:Cell<[Option<Stroke>;256]>=const{Cell::new([None;256])};
     static PREFS:RefCell<Settings>=RefCell::new(Settings::default());
     static ERROR:Cell<Option<&'static str>>=const{Cell::new(None)};
 }
@@ -77,7 +81,9 @@ fn configure(prefs: Settings, save: bool) -> Output<()> {
         });
         PREFS.with(|s| *s.borrow_mut() = prefs);
         Ok(())
-    })
+    })?;
+    foreground_changed();
+    Ok(())
 }
 fn send(job: Job) -> bool {
     ROUTE
@@ -126,6 +132,7 @@ pub fn init(main: HWND) -> Session {
 }
 impl Drop for Session {
     fn drop(&mut self) {
+        control(false);
         ACTIVE.store(false, Ordering::Release);
         if let Ok(mut r) = ROUTE.write() {
             *r = None;
@@ -141,29 +148,31 @@ pub fn open(target: HWND) {
 pub(crate) fn key_overlap(mods: u32, code: u32) -> Option<&'static str> {
     settings().overlap(mods, code)
 }
-pub fn toggle_collection(target: HWND) {
-    if !ui::toggle_collection(target) {
-        launch(target, crate::commands::SNIPPETS);
-    }
-}
 pub fn open_label(target: HWND, id: u32) {
     open_view(target, crate::commands::SNIPPETS, Some(id));
 }
-pub fn legacy(target: HWND, action: usize, label: isize) {
+pub fn legacy(action: usize, label: isize) {
     use crate::commands::*;
-    match action {
+    let Some(request) = crate::activation::Request::from_message(crate::activation::CLIP) else {
+        return;
+    };
+    let target = request.origin.target;
+    request.deliver(|| match action {
         0 => launch(target, SNIPPETS),
         1 => launch(target, NEW_SNIPPET),
         2 => launch(target, FAVORITES),
         3 => launch(target, SNIPPET_PREFS),
         4 if label > 0 => open_label(target, label as u32),
         _ => {}
-    }
+    });
 }
 pub fn launch(target: HWND, id: u16) {
     open_view(target, id, None);
 }
 fn open_view(target: HWND, id: u16, label: Option<u32>) {
+    crate::activation::scoped(crate::activation::CLIP, || open_current(target, id, label));
+}
+fn open_current(target: HWND, id: u16, label: Option<u32>) {
     if MAIN.get() == 0 {
         return;
     }
@@ -182,15 +191,15 @@ fn open_view(target: HWND, id: u16, label: Option<u32>) {
 // Resolve a foreground-cache miss on the UI thread. Only opening a panel
 // can use this path. Paste and slot actions still require a known app in the hook.
 pub(crate) fn dispatched(wp: usize, target: HWND) {
-    use crate::commands::{CLIP, CLIP_EMOJI, CLIP_SYMBOLS};
-    let id = wp as u16;
-    if !matches!(id, CLIP | CLIP_EMOJI | CLIP_SYMBOLS) {
-        return;
+    if let Some(request) = reveal::fallback(wp, target) {
+        deliver(request);
     }
-    let trace = crate::activation::Trace((wp >> 16) as u32);
-    trace.delivered(|| {
-        if target == 0 || unsafe { GetForegroundWindow() } != target {
-            crate::activation::finish("前台已变化");
+}
+fn deliver(request: reveal::Request) {
+    let target = request.intent.origin.target;
+    request.intent.deliver(|| {
+        if target == 0 {
+            crate::activation::finish("无前台窗口");
             return;
         }
         let prefs = settings();
@@ -206,10 +215,10 @@ pub(crate) fn dispatched(wp: usize, target: HWND) {
         });
         if let Some(reason) = rejected {
             crate::activation::finish(reason);
-        } else if !prefs.hotkeys || (id == CLIP && !prefs.recording) {
-            crate::activation::finish("快捷键已停用");
+        } else if prefs.open_binding(request.key) != Some(request.id) {
+            crate::activation::finish("快捷键已变更");
         } else {
-            launch(target, id);
+            open_view(target, request.id, None);
         }
     });
 }
@@ -241,40 +250,41 @@ pub fn filter(msg: &MSG) -> bool {
     ui::filter(msg)
 }
 
-// Existing low-level hook. No clipboard content, process lookup, blocking lock or disk
-// access on this path. If delivery is impossible, let the application have it.
-pub fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> bool {
+// The engine observes both edges even when Windows owns the physical chord.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Stroke {
+    System,
+    Consume,
+}
+pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<Stroke> {
     if vk >= 256 {
-        return false;
+        return None;
     }
     let index = vk as usize;
-    if HELD.get()[index] {
+    if let Some(stroke) = HELD.get()[index] {
         if !down {
             let mut held = HELD.get();
-            held[index] = false;
+            held[index] = None;
             HELD.set(held);
         }
-        return true;
+        return Some(if down { Stroke::Consume } else { stroke });
     }
     if !down || repeat || !ACTIVE.load(Ordering::Acquire) || !matches!(vk,48..=57|65..=90|112..=123)
     {
-        return false;
+        return None;
     }
     let key = Key {
         mods: settings::modifiers(),
         vk,
     };
     if key.mods & 3 == 0 || hwnd == 0 || ui::owns(hwnd) {
-        return false;
+        return None;
     }
     let Ok(lock) = ROUTE.try_read() else {
-        return false;
+        return None;
     };
-    let Some(route) = lock.as_ref() else {
-        return false;
-    };
-    // Never queue a user-initiated reveal behind thumbnails or database notices.
-    let sent = if let Some(id) = route.settings.open_binding(key) {
+    let route = lock.as_ref()?;
+    let stroke = if let Some(id) = route.settings.open_binding(key) {
         let trace = crate::activation::Trace::start(crate::activation::CLIP);
         let allowed = crate::focus::with_app(hwnd, |app| {
             if app == "unknown" {
@@ -286,25 +296,11 @@ pub fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> bool {
         });
         if !allowed {
             trace.mark("应用范围排除");
-            return false;
+            return None;
         }
-        let sent = unsafe {
-            PostMessageW(
-                route.queue.post.main,
-                OPEN,
-                ((trace.0 as usize) << 16) | id as usize,
-                hwnd,
-            ) != 0
-        };
-        if !sent {
-            trace.mark("请求投递失败");
-        }
-        sent
+        reveal::press(route.queue.post.main, hwnd, key, id, trace)?
     } else {
-        let Some(index_key) = crate::focus::with_app(hwnd, |name| route.settings.lookup(key, name))
-        else {
-            return false;
-        };
+        let index_key = crate::focus::with_app(hwnd, |name| route.settings.lookup(key, name))?;
         let target = Target::new(hwnd);
         let action = match index_key {
             1 => Action::Paste(
@@ -319,12 +315,11 @@ pub fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> bool {
             .queue
             .jobs
             .try_send(Job::Action(action, native::sequence()))
-            .is_ok()
+            .ok()?;
+        Stroke::Consume
     };
-    if sent {
-        let mut held = HELD.get();
-        held[index] = true;
-        HELD.set(held);
-    }
-    sent
+    let mut held = HELD.get();
+    held[index] = Some(stroke);
+    HELD.set(held);
+    Some(stroke)
 }

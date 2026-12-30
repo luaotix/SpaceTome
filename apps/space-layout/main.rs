@@ -1,5 +1,6 @@
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 use space_layout_core::{model, native, store};
+use space_platform::activation::{self, Focus, Outcome};
 // Window creation and resources live in ui.rs. Follow input through
 // events -> input -> actions, persisted changes through plans / restore.
 // See docs/native-ui.md and docs/space-layout.md for the rendering path.
@@ -24,6 +25,7 @@ use windows_sys::Win32::{
 
 const TIMER: usize = 41;
 struct App {
+    return_to: activation::ReturnTo,
     visits: space_platform::navigation::History<navigation::Location>,
     ui: Ui,
     state: State,
@@ -56,6 +58,7 @@ impl App {
             Scope::Examples(examples(&mut ui)?)
         };
         let mut app = Self {
+            return_to: activation::ReturnTo::capture(ui.h),
             visits: Default::default(),
             ui,
             state,
@@ -89,18 +92,41 @@ impl App {
             app.record_pair()?;
         }
         app.refresh_ui();
-        ShowWindow(app.ui.h, SW_SHOW);
-        SetFocus(app.ui.h);
+        let launch = activation::Launch::read();
+        let h = app.ui.h;
+        let result = launch.show(
+            h,
+            Focus::Control(h),
+            cfg!(test) || space_storage::isolated_station(),
+        );
+        app.report(launch.ticket, result);
         Ok(app)
     }
-    unsafe fn show_panel(&mut self) {
-        self.refresh_theme();
-        ShowWindow(self.ui.h, SW_RESTORE);
-        if matches!(self.scope, Scope::Desktop) {
-            SetForegroundWindow(self.ui.h);
-        } else {
-            SetActiveWindow(self.ui.h);
+
+    fn report(&self, ticket: usize, result: Outcome) {
+        if ticket != 0 && matches!(self.scope, Scope::Desktop) {
+            post_host(
+                space_protocol::window::REVEAL_RESULT,
+                result.reply(ticket),
+                self.ui.h,
+            );
         }
+    }
+
+    unsafe fn show_panel(&mut self) -> Outcome {
+        self.refresh_theme();
+        let h = self.ui.h;
+        if activation::foreground() != h {
+            self.return_to = activation::ReturnTo::capture(h);
+        }
+        let target = self.ui.restore_focus();
+        activation::present(
+            h,
+            Focus::Control(target),
+            cfg!(test) || space_storage::isolated_station(),
+            || true,
+        )
+        .outcome
     }
 }
 struct Restoring {

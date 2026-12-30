@@ -45,7 +45,13 @@ pub const RELOAD_LAYOUT: u32 = WM_APP + 112;
 /// Open a collection view. Only legacy action code and numeric tag ID cross this boundary.
 pub const OPEN_COLLECTION: u32 = WM_APP + 127;
 pub const NOTES_CHANGED: u32 = WM_APP + 115;
+/// An optional reveal ticket and foreground HWND accompany TOGGLE. Zeroes
+/// retain the legacy local contract. Replies are diagnostic only.
 pub const TOGGLE: u32 = WM_APP + 31;
+pub const REVEAL_RESULT: u32 = WM_APP + 128;
+/// Explicit navigation uses the same ticket and foreground contract as
+/// TOGGLE, but may never close a window already in the foreground.
+pub const REVEAL_ONLY: u32 = WM_APP + 129;
 pub const PAGE: u32 = WM_APP + 32;
 pub const OPACITY: u32 = WM_APP + 33;
 

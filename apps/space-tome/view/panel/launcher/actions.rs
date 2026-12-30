@@ -238,8 +238,10 @@ impl State {
             | catalog::CLIP_KEYS
             | catalog::SNIPPET_PREFS => {
                 let target = self.previous;
-                self.auto_hide(true);
+                // Keep foreground until the destination is ready. Its paste
+                // target belongs to the original application.
                 crate::clip::launch(target, id);
+                self.auto_hide(false);
             }
             catalog::SETTINGS => self.perform(Op::Settings),
             catalog::MACHINE => self.main_page(Some(Tab::Monitor)),
@@ -263,6 +265,7 @@ impl State {
                     _ => service::Page::Sound,
                 };
                 let request = Request::Show {
+                    visit: service::Visit::new((!self.pinned).then_some(self.previous)),
                     page,
                     checkpoint: !crate::space_input::paused(),
                 };
@@ -311,8 +314,8 @@ impl State {
             Source::SnippetTag { id, .. } => {
                 let target = self.previous;
                 self.opened(&row);
-                self.auto_hide(true);
                 crate::clip::open_label(target, id);
+                self.auto_hide(false);
                 return;
             }
             Source::Tool(id) => {
@@ -647,10 +650,81 @@ impl State {
     }
 }
 
-// While the global space engine is paused, the focused EDIT receives real
-// space key events. Delay that tap only until release. With the engine active,
-// taps are already replayed by the host, so they must pass unchanged.
+#[test]
+fn space_confirmation_only_on_an_empty_quick_grid() {
+    let mut s = State::new(0, [0; 5], None);
+    assert_eq!(s.quick_selection(), None);
+    s.results.rows = catalog::tools(false);
+    assert_eq!(s.quick_selection(), Some(Op::Row(0)));
+    s.results.selected = 1;
+    assert_eq!(s.quick_selection(), Some(Op::Row(1)));
+    s.results.selected = s.results.rows.len() - 1;
+    assert_eq!(s.quick_selection(), Some(Op::Row(s.results.rows.len() - 1)));
+    s.results.selected = s.results.rows.len();
+    assert_eq!(s.quick_selection(), None);
+    s.results.selected = 0;
+    for query in [" ", "\t", "  日", "A", ">"] {
+        s.query = query.into();
+        assert_eq!(s.quick_selection(), None);
+    }
+    s.query.clear();
+    for scope in [Scope::Google, Scope::Files] {
+        s.scope = scope;
+        assert_eq!(s.quick_selection(), None);
+    }
+    s.scope = Scope::Apps;
+    assert_eq!(s.quick_selection(), Some(Op::Row(0)));
+    s.picker = Some(Picker::Kind);
+    assert_eq!(s.quick_selection(), None);
+    s.picker = None;
+    s.expanded = Some(Tab::Today);
+    assert_eq!(s.quick_selection(), None);
+    s.expanded = None;
+    for page in [
+        Page::Settings,
+        Page::History,
+        Page::Recent,
+        Page::Pins,
+        Page::All,
+    ] {
+        s.page = page;
+        assert_eq!(s.quick_selection(), None);
+    }
+}
+
 impl State {
+    pub(super) fn quick_selection(&self) -> Option<Op> {
+        (self.quick() && self.picker.is_none() && self.results.selected < self.results.rows.len())
+            .then_some(Op::Row(self.results.selected))
+    }
+
+    // Just like Enter, use the keyboard selection, never the pointer hover.
+    // Read the actual EDIT as well: its change notification may still be queued.
+    pub(super) fn confirm_space(&mut self, third: bool) {
+        let Some(op) = self.quick_selection() else {
+            return;
+        };
+        if self.interaction_busy()
+            || !self.visible
+            || unsafe { GetFocus() != self.edits[0] || GetWindowTextLengthW(self.edits[0]) != 0 }
+        {
+            return;
+        }
+        // An external candidate window can precede WM_IME_STARTCOMPOSITION.
+        // Preserve the normal space/third-candidate output only for that IME.
+        if !space_storage::isolated_station() && crate::native::is_composing(self.h) {
+            if !disabled() && unsafe { GetForegroundWindow() } == self.h {
+                if let Err(error) = space_keys::output::chord(if third { "3" } else { "Space" }) {
+                    self.error(&error);
+                }
+            }
+            return;
+        }
+        self.perform(op);
+    }
+
+    // Pausing the global engine gives the focused EDIT the physical events.
+    // Resolve the same tap on release. Replayed text is never a command.
     fn paused_pick(&mut self, vk: u16, down: bool, mods: u32, repeat: bool) -> bool {
         let masks = self.number_masks();
         if let Some((prefix, at, used)) = self.paused_space {
@@ -659,17 +733,24 @@ impl State {
                     self.paused_space = None;
                     self.layer(None);
                     if !used && at.elapsed().as_millis() < self.cfg.number_delay as u128 {
-                        self.insert_space();
+                        if self.quick_selection().is_some() {
+                            if mods == 0 {
+                                self.confirm_space(false);
+                            }
+                        } else {
+                            self.insert_space();
+                        }
                     }
                 }
                 return true;
             }
-            if let Some(pos) = keys::digit(vk) {
+            if let (Some(pos), Some(group)) = (
+                keys::digit(vk),
+                masks.iter().position(|&m| m == prefs::SPACE),
+            ) {
                 if down && !repeat && !used {
                     self.paused_space = Some((prefix, at, true));
-                    if let Some(group) = masks.iter().position(|&m| m == prefs::SPACE) {
-                        self.choose_number(group, pos);
-                    }
+                    self.choose_number(group, pos);
                 }
                 return true;
             }
@@ -680,7 +761,10 @@ impl State {
                     return true;
                 }
                 self.paused_space = None;
-                if !used && at.elapsed().as_millis() < self.cfg.number_delay as u128 {
+                if !used
+                    && self.quick_selection().is_none()
+                    && at.elapsed().as_millis() < self.cfg.number_delay as u128
+                {
                     self.insert_space();
                 }
             }
@@ -690,9 +774,15 @@ impl State {
             && mods == 0
             && disabled()
         {
-            if let Some(group) = masks.iter().position(|&m| m == prefs::SPACE) {
+            let group = masks.iter().position(|&m| m == prefs::SPACE);
+            let confirm = self.quick_selection().is_some();
+            if confirm && !space_storage::isolated_station() && crate::native::is_composing(self.h)
+            {
+                return false;
+            }
+            if group.is_some() || confirm {
                 self.paused_space = Some((vk, Instant::now(), false));
-                self.layer(Some(group));
+                self.layer(group);
                 return true;
             }
         }

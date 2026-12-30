@@ -16,14 +16,17 @@ use space_platform::{
     window::WindowClass,
 };
 use space_protocol::window::{LayoutMode, LAYOUT_MODE};
-pub use space_protocol::window::{SPACE_LAYOUT as MAIN, TOGGLE};
+pub use space_protocol::window::{REVEAL_ONLY, SPACE_LAYOUT as MAIN, TOGGLE};
 use theme::Palette;
 use windows_sys::Win32::{Graphics::Gdi::*, UI::Controls::*};
 pub const DESKTOP_TITLE: &str = "窗序 · SpaceLayout";
 const BLUE: u32 = 0x846342;
 pub const ACTION: u32 = WM_APP + 32;
 pub const REFLOW: u32 = WM_APP + 33;
-pub const BACK: usize = 111;
+// Sent messages bypass the owner loop. Relay them once without deciding
+// which page can be dismissed in the window procedure.
+pub const SENT_TOGGLE: u32 = WM_APP + 36;
+pub const SENT_REVEAL: u32 = WM_APP + 37;
 pub const VISIT_PREVIOUS: usize = 112;
 pub const VISIT_NEXT: usize = 113;
 pub const QUIT: usize = 110;
@@ -53,6 +56,9 @@ thread_local! {
     // EN_CHANGE runs synchronously inside SetWindowTextW. The callback
     // needs only the identity of the edit, never a second borrow of App.
     static WRITING_EDIT: std::cell::Cell<HWND> = const { std::cell::Cell::new(0) };
+    // GetFocus may already be null after a minimize. Remember the selected
+    // field, never its contents, and let the owner validate it on restore.
+    static LAST_FIELD: std::cell::Cell<HWND> = const { std::cell::Cell::new(0) };
 }
 
 pub struct Ui {
@@ -105,6 +111,9 @@ unsafe extern "system" fn sample_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
 }
 
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = space_platform::window::client_frame(h, msg, wp) {
+        return result;
+    }
     // Sent browser commands bypass GetMessage. Hand them back to the owner
     // loop just like ordinary control notifications.
     if space_platform::navigation::handle(msg, wp, lp, |direction| {
@@ -145,7 +154,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             GetStockObject(DC_BRUSH)
         }
         WM_ERASEBKGND => 1,
-        WM_NCCALCSIZE => 0,
         WM_NCHITTEST => {
             let mut r: RECT = zeroed();
             GetWindowRect(h, &mut r);
@@ -173,18 +181,36 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             code as isize
         }
         WM_DESTROY => {
+            LAST_FIELD.set(0);
             RemovePropW(h, wide("SpaceLayout.Theme").as_ptr());
             RemovePropW(h, wide(LAYOUT_MODE).as_ptr());
             RemovePropW(h, wide(space_protocol::window::LAYOUT_REQUEST).as_ptr());
             RemovePropW(h, wide("SpaceLayout.Schemes").as_ptr());
             0
         }
-        TOGGLE if GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE == 0 || IsIconic(h) != 0 => {
-            PostMessageW(h, ACTION, BACK, 0);
+        TOGGLE | REVEAL_ONLY => {
+            if IsWindowEnabled(h) != 0 && activation::current_toggle(lp) {
+                let relay = if msg == TOGGLE {
+                    SENT_TOGGLE
+                } else {
+                    SENT_REVEAL
+                };
+                PostMessageW(h, relay, wp, lp);
+            }
             0
         }
-        WM_CLOSE | TOGGLE => {
+        WM_CLOSE => {
             PostMessageW(h, ACTION, QUIT, 0);
+            0
+        }
+        WM_SETFOCUS => {
+            if IsIconic(h) == 0 {
+                LAST_FIELD.set(0);
+            }
+            DefWindowProcW(h, msg, wp, lp)
+        }
+        WM_COMMAND if (wp >> 16) as u32 == EN_SETFOCUS => {
+            LAST_FIELD.set(lp);
             0
         }
         WM_COMMAND if (wp >> 16) as u32 == EN_CHANGE => {
@@ -426,6 +452,22 @@ impl Ui {
             let previous = WRITING_EDIT.replace(h);
             SetWindowTextW(h, value.as_ptr());
             WRITING_EDIT.set(previous);
+        }
+    }
+    pub unsafe fn restore_focus(&self) -> HWND {
+        let current = GetFocus();
+        let field = if IsChild(self.h, current) != 0 {
+            current
+        } else {
+            LAST_FIELD.get()
+        };
+        if IsChild(self.h, field) != 0
+            && IsWindowEnabled(field) != 0
+            && space_platform::activation::visible(field)
+        {
+            field
+        } else {
+            self.h
         }
     }
     pub unsafe fn focus_input(&self, id: usize) {

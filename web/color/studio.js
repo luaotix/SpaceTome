@@ -86,8 +86,8 @@ function applyFonts({ui,digits,body,secondary,numbers,bold}) {
   // Preserve the fixed editor geometry. Host defaults 20/17/20 correspond
   // to 14/13/14 CSS pixels in this view, before its own window scaling.
   const size = (n,lo,hi) => Math.max(lo,Math.min(hi,n))+'px';
-  root.setProperty('--body',size(14+(body-20)*0.5,11,16));
-  root.setProperty('--small',size(13+(secondary-17)*0.5,10,15));
+  root.setProperty('--body',size(body <= 22 ? 14+(body-20)*0.5 : 15+(body-22)*0.375,11,18));
+  root.setProperty('--small',size(secondary <= 19 ? 13+(secondary-17)*0.5 : 14+(secondary-19)*0.375,10,17));
   root.setProperty('--number',size(14+(numbers-20)*0.25,13,17));
   root.setProperty('--regular',bold ? '700' : '400');
   root.setProperty('--emphasis',bold ? '700' : '600');
@@ -96,13 +96,13 @@ function applyFonts({ui,digits,body,secondary,numbers,bold}) {
 // current library filter, scroll position and unfinished numeric input.
 function setMotion(level) {
   const el = document.documentElement;
-  if ((level === 1 || level === 2) && (el.hasAttribute('data-mist') || el.style.getPropertyValue('--suite-edge')))
+  if ((level === 1 || level === 2) && (el.hasAttribute('data-mist') || el.hasAttribute('data-ice') || el.style.getPropertyValue('--suite-edge')))
     el.dataset.motion = String(level);
   else
     delete el.dataset.motion;
   host?.postMessage('motion-probe:'+(el.dataset.motion || '0'));
 }
-function applyTheme({dark, frosted, continuous = false, colors, edge, mist = false, motion = 0}) {
+function applyTheme({dark, frosted, continuous = false, colors, edge, mist = false, ice = false, motion = 0}) {
   const el = document.documentElement;
   for (const [key,value] of Object.entries(colors)) {
     if (/^[a-z-]+$/.test(key) && /^#[0-9a-f]{6}$/i.test(value))
@@ -113,6 +113,7 @@ function applyTheme({dark, frosted, continuous = false, colors, edge, mist = fal
   el.toggleAttribute('data-frosted', frosted);
   el.toggleAttribute('data-continuous', continuous);
   el.toggleAttribute('data-mist', continuous && mist === true);
+  el.toggleAttribute('data-ice', continuous && ice === true);
   if (continuous && typeof edge === 'string' && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(edge))
     el.style.setProperty('--suite-edge', 'url("data:image/png;base64,'+edge+'")');
   else

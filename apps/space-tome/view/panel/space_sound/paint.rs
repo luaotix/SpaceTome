@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn draw(c: &Canvas, v: &View) {
     let skin = crate::view::appearance::colors(space_theme::Module::Sound);
     let st = style();
-    let size = (st.secondary - 4).clamp(12, 14);
+    let size = st.text_size(11);
     c.block(Box2(0, 0, WIDTH + 1, v.height() + 1), skin.card, 0);
     let divider = v.app_top() - 5;
     if skin.continuous() {
@@ -34,7 +34,7 @@ pub(super) fn draw(c: &Canvas, v: &View) {
         c,
         Box2(12, 1, 36, 28),
         "混音",
-        14,
+        st.text_size(13),
         skin.ink,
         DT_LEFT,
         true,
@@ -111,7 +111,7 @@ pub(super) fn draw(c: &Canvas, v: &View) {
             c,
             Box2(197, 2, 29, 28),
             &format!("{}/{}", v.first / CAP + 1, v.apps().div_ceil(CAP)),
-            11,
+            st.text_size(11),
             skin.soft,
             DT_CENTER,
             false,
@@ -273,7 +273,7 @@ fn draw_row(c: &Canvas, v: &View, i: usize, st: &Style) {
         c,
         Box2(237, y, 31, STEP),
         &level.percent.to_string(),
-        if master { 17 } else { 14 },
+        if master { st.numbers } else { st.text_size(12) },
         if level.muted {
             skin.danger(0x96543b)
         } else {

@@ -39,6 +39,7 @@ pub enum Event {
     Command {
         tool: Tool,
         modes: Modes,
+        request: Option<crate::activation::Request>,
     },
     Candidate {
         target: HWND,
@@ -137,16 +138,19 @@ impl HookState {
         let repeat = down && self.engine.down(vk);
         // A physical space key belongs to SpaceTome's existing number layer.
         // Still release keys already claimed before that layer was entered.
-        if (!down
+        let clip_edge = !down
             || (!self.engine.down(VK_SPACE)
-                && (!self.engine.modes.split || !self.engine.down(VK_F13))))
-            && crate::clip::shortcut(target, vk, down, repeat)
+                && (!self.engine.modes.split || !self.engine.down(VK_F13)));
+        if let Some(stroke) = clip_edge
+            .then(|| crate::clip::shortcut(target, vk, down, repeat))
+            .flatten()
         {
             self.engine.observe(vk, down);
             if down && !repeat {
                 self.input_epoch.fetch_add(1, Ordering::Relaxed);
             }
-            return true;
+            // A registered chord must reach Windows to produce WM_HOTKEY.
+            return stroke == crate::clip::Stroke::Consume;
         }
         let action = self.panel.edge(&mut self.engine, target, vk, down, repeat);
         if down && !(repeat && action == Action::Consume) {
@@ -218,6 +222,8 @@ impl HookState {
             Action::Command(tool) => self.host.send(Event::Command {
                 tool,
                 modes: self.engine.modes,
+                request: crate::activation::View::tool(tool)
+                    .map(|view| crate::activation::Request::new(view, target).toggle()),
             }),
             Action::Candidate => self.host.send(Event::Candidate {
                 target,

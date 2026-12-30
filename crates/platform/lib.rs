@@ -1,4 +1,5 @@
 //! Windows primitives shared across processes. No application or runtime dependencies.
+pub mod activation;
 pub mod change;
 pub mod clipboard;
 pub mod com;

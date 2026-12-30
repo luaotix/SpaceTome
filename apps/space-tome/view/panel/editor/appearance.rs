@@ -42,13 +42,14 @@ impl State {
             Op::Next if ui.offset + 9 < typeface::names().len() => ui.offset += 9,
             Op::Step(3, delta) => self.style.adjust_zoom(delta),
             Op::Step(i, delta) => {
-                let (v, min, max, step) = match i {
-                    0 => (&mut self.style.body, 13, 22, 1),
-                    1 => (&mut self.style.secondary, 11, 19, 1),
-                    2 => (&mut self.style.numbers, 18, 32, 1),
+                let v = match i {
+                    0 => &mut self.style.body,
+                    1 => &mut self.style.secondary,
+                    2 => &mut self.style.numbers,
                     _ => return false,
                 };
-                *v = (*v + delta * step).clamp(min, max);
+                let (min, max) = preferences::SIZES[i];
+                *v = (*v + delta).clamp(min, max);
             }
             Op::Bold => self.style.bold ^= true,
             _ => (),
@@ -88,43 +89,39 @@ impl State {
     fn appearance(&self, ui: &mut Ui, c: &Canvas) {
         let st = self.style.clone();
         let p = theme();
-        let bg = if p.dark { p.selected } else { p.strong };
-        c.surface(Box2(18, 61, 360, 89), bg, 14);
-        for (x, name, data) in [(37, "今日打字", "2,182"), (213, "今日按键", "6,868")] {
-            preferences::ink(
-                c,
-                Box2(x, 68, 145, 27),
-                name,
-                st.body,
-                if p.dark {
-                    p.ink
-                } else {
-                    print::mix(bg, 0xffffff, 0.8)
-                },
-                DT_LEFT,
-                st.bold,
-                &st.font,
-            );
-            preferences::ink(
-                c,
-                Box2(x, 91, 147, 49),
-                data,
-                st.numbers,
-                if p.dark {
-                    if x == 37 {
-                        p.strong
-                    } else {
-                        p.blue
-                    }
-                } else {
-                    0xffffff
-                },
-                DT_LEFT,
-                true,
-                &st.digits,
-            );
-        }
-        c.surface(Box2(193, 78, 1, 55), print::mix(bg, 0xffffff, 0.29), 0);
+        // Preview all three independent roles, on their real reading surface.
+        c.plate(Box2(18, 61, 360, 89), p.paper, p.rim, 14);
+        preferences::ink(
+            c,
+            Box2(36, 67, 170, 40),
+            "今日概览",
+            st.body,
+            p.ink,
+            DT_LEFT,
+            st.bold,
+            &st.font,
+        );
+        preferences::ink(
+            c,
+            Box2(36, 108, 170, 35),
+            "按键次数",
+            st.secondary,
+            p.soft,
+            DT_LEFT,
+            st.bold,
+            &st.font,
+        );
+        c.surface(Box2(210, 80, 1, 51), p.line, 0);
+        preferences::ink(
+            c,
+            Box2(221, 78, 143, 54),
+            "6,868",
+            st.numbers,
+            p.strong,
+            DT_CENTER,
+            true,
+            &st.digits,
+        );
         card(c, 161, 264);
         ui.row(
             c,
@@ -151,11 +148,18 @@ impl State {
         {
             let y = 249 + i as i32 * 44;
             rule(c, y);
-            ui.step(c, y, s, v, i)
+            ui.step(c, y, s, v, i, Some(preferences::SIZES[i]))
         }
         rule(c, 381);
         ui.toggle(c, 381, "文字加粗", st.bold, Op::Bold);
         card(c, 437, 51);
-        ui.step(c, 440, "面板缩放", st.percent(), 3);
+        ui.step(
+            c,
+            440,
+            "面板缩放",
+            st.percent(),
+            3,
+            Some(preferences::SIZES[3]),
+        );
     }
 }

@@ -2,6 +2,7 @@
 
 mod lake;
 mod radiance;
+mod snow;
 mod surge;
 pub use radiance::Exposure;
 
@@ -42,6 +43,9 @@ impl Panorama {
         assert_eq!(out.len(), w * h);
         if self.kind == super::Art::Aurora {
             return self.fjord(view, w, out);
+        }
+        if self.kind == super::Art::Snow {
+            return self.snow(view, w, out);
         }
         let scale = w as f64 / view.width as f64;
         let span = view.span as f64 * scale;
@@ -101,6 +105,78 @@ impl Panorama {
                     p
                 };
                 *pixel = if blend < 256 { lerp(sky, p, blend) } else { p };
+            }
+        }
+    }
+
+    /// Centre the island in the free part of the heading. The headland and
+    /// lighthouse stay at the same scale on both axes. Only the distant
+    /// mountains at the sides expand to fill the wider layouts.
+    fn snow(&self, frame: Framing, w: usize, out: &mut [u32]) {
+        let dpi = w as f64 / frame.width as f64;
+        let span = frame.span as f64 * dpi;
+        let columns = axis(
+            self.width,
+            w,
+            snow::ANCHOR,
+            frame.center as f64 * dpi,
+            span,
+            0.12,
+        );
+        let shore = frame.horizon as f64;
+        let clear = frame.clear as f64;
+        // Keep the top of the tower inside the gap above the first pin.
+        let waterline = snow::waterline(frame);
+        let height = frame.span as f64 * self.height as f64 / self.width as f64;
+        // The panorama is a layer over the same mesh as the rest of the
+        // suite. It must not replace the lower half with a flat colour.
+        let columns: Vec<_> = columns
+            .into_iter()
+            .enumerate()
+            .map(|(x, (u, g))| {
+                let t = (x as f64 + 0.5) * 4. / w as f64;
+                let edge = ((u as f64 / self.width as f64 - 0.55).abs() - 0.28).max(0.);
+                (
+                    u,
+                    g,
+                    t as usize,
+                    (t.fract() * 256.) as u32,
+                    1. - (edge * 3.).min(0.68),
+                )
+            })
+            .collect();
+        for (y, row) in out.chunks_exact_mut(w).enumerate() {
+            let pos = (y as f64 + 0.5) / dpi;
+            if pos < clear {
+                row.fill(frame.sky);
+                continue;
+            }
+            let depth = (pos - waterline) / height;
+            let source = (snow::SHORE + depth) * self.height as f64;
+            let (v, f) = sample(source, self.height);
+            let a = &self.pixels[v * self.width..];
+            let b = &a[self.width..];
+            // Uninterrupted sky behind the native input. Quiet the ridge
+            // behind recent captions, and let the lake end in snow grey.
+            let sky = ((pos - clear) / (shore - clear).max(1.)).clamp(0., 1.);
+            let ridge = ((-depth - 0.11) * 7.).clamp(0., 1.);
+            let lake = ((depth - 0.035) * 3.1).clamp(0., 1.);
+            let mesh = super::palette::NORD_LIGHT
+                .surface_row(
+                    (pos - clear) / (frame.height as f64 - clear).max(1.),
+                    frame.height,
+                )
+                .unwrap();
+            let opacity = (sky * 1.55).min(1.) * (1. - ridge * 0.77) * (1. - lake);
+            for (pixel, &(u, g, i, t, veil)) in row.iter_mut().zip(&columns) {
+                let base = lerp(mesh[i], mesh[i + 1], t);
+                *pixel = if opacity > 0. {
+                    let color = lerp(lerp(a[u], a[u + 1], g), lerp(b[u], b[u + 1], g), f);
+                    let frost = lerp(0x4f7599, color, 198);
+                    lerp(base, frost, (opacity * veil * 256.) as u32)
+                } else {
+                    base
+                };
             }
         }
     }
@@ -341,6 +417,25 @@ mod tests {
                 };
                 let mut pixels = vec![0; (width * height) as usize];
                 art.paint(view, width as usize, height as usize, &mut pixels);
+                if art.kind == crate::Art::Snow {
+                    assert_eq!(art.opening_count(), snow::OPENINGS);
+                    assert!(pixels[..(view.clear * width) as usize]
+                        .iter()
+                        .all(|&p| p == view.sky));
+                    // The slate cap of the lighthouse is the darkest part
+                    // of this pale picture, between the caption and pins.
+                    let (pos, _) = pixels
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, p)| **p >> 16)
+                        .unwrap();
+                    let (x, y) = (pos as i32 % width, pos as i32 / width);
+                    assert!(
+                        (x - center).abs() < span / 24 && (horizon - 32..horizon).contains(&y),
+                        "lighthouse at {x}, {y} for {view:?}"
+                    );
+                    continue;
+                }
                 if art.kind == crate::Art::Aurora {
                     // The light that identifies the island must stay above
                     // the shore and out of the two rows of applications.

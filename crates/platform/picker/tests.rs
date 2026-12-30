@@ -31,7 +31,7 @@ fn magnifier_keeps_center_pixel_at_edges_and_across_dpi() {
         wheel: 0,
         format: 0,
         failed: None,
-        target: Target::Editor(|_| {}),
+        target: Target::Editor(|_, _| {}),
         fixture: true,
         lens: Lens::new(96, ZOOM[1], &fonts).unwrap(),
         fonts,
@@ -104,6 +104,37 @@ fn magnifier_keeps_center_pixel_at_edges_and_across_dpi() {
             }
             save(&o, &format!("jflib-picker-{dpi}"));
         }
+        for dpi in [96, 120, 144, 192] {
+            let zoom = px(ZOOM[1], dpi);
+            let large = Fonts {
+                ui: o.fonts.ui.clone(),
+                digits: o.fonts.digits.clone(),
+                body: 30,
+                secondary: 26,
+                numbers: 32,
+                bold: true,
+            };
+            let standard = Card::new(dpi, zoom, &o.fonts);
+            o.scale = dpi;
+            o.lens = Lens::new(dpi, zoom, &large).unwrap();
+            let grid = o.lens.card.grid;
+            assert_eq!(grid.bottom, standard.grid.bottom);
+            assert_eq!(o.lens.card.width, standard.width);
+            assert!(o.lens.card.height > standard.height);
+            for format in 0..=2 {
+                o.format = format;
+                draw_lens(&o);
+                assert_eq!(
+                    GetPixel(
+                        o.lens.buffer.raw(),
+                        grid.left + MAG_CELLS * zoom / 2,
+                        grid.top + MAG_CELLS * zoom / 2
+                    ),
+                    0xb1f200
+                );
+            }
+        }
+        save(&o, "grid-large-type");
         o.scale = 144;
         o.lens = Lens::new(o.scale, px(ZOOM[1], o.scale), &o.fonts).unwrap();
         o.mag = mag_rect(o.px, o.py, &o.lens.card, o.dib.w, o.dib.h, o.scale);

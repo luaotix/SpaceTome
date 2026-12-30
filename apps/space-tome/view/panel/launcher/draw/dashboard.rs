@@ -40,6 +40,7 @@ impl Painter<'_> {
             area,
             op,
             dashboard_entry: true,
+            icon: false,
         });
         self.state.dashboard_key.or(self.state.hover) == Some(op)
     }
@@ -90,7 +91,7 @@ impl Painter<'_> {
             glyph(&self.c, Box2(x + 16, 95, 18, 18), icon, color);
             self.text(Box2(x + 43, 86, 48, 36), title, 16, color, active, false);
         }
-        self.overview_button(true);
+        self.back_to_home();
         if p.continuous() {
             self.c.surface(Box2(26, 132, 776, 1), p.line, 0);
             if tab == Tab::Today {
@@ -122,14 +123,20 @@ impl Painter<'_> {
         let net = s.stats.monitor.as_deref();
         let n = metrics.len() as i32;
         let available = footer.2 - 90;
-        let prefix = if (available - 56) / n >= 150 { 56 } else { 0 };
+        let label = (self.style.secondary * 2 + 8).max(40);
+        let room = label + 110;
+        let prefix = if (available - label - 12) / n >= room {
+            label + 12
+        } else {
+            0
+        };
         let step = ((available - prefix) / n).min(235);
-        let y = footer.1 + 27;
-        let with_icons = step >= 150;
-        let stacked = step < 132;
+        let y = footer.1 + footer.3 / 2;
+        let with_icons = step >= room;
+        let stacked = step < label + 92;
         if prefix > 0 {
             self.label(
-                Box2(26, y - 17, 48, 34),
+                Box2(26, y - 17, label, 34),
                 if metrics.iter().any(Metric::live) {
                     "摘要"
                 } else {
@@ -159,7 +166,7 @@ impl Painter<'_> {
             if i > 0 {
                 self.c.surface(Box2(x - 1, y - 9, 1, 18), p.rim, 0);
             }
-            let r = Box2(x + 2, y - 23, step - 5, 46);
+            let r = Box2(x + 2, footer.1 + 3, step - 5, footer.3 - 6);
             if self.area(r, Op::Summary(i)) {
                 self.c.surface(r, p.hover, 8)
             }
@@ -178,48 +185,29 @@ impl Painter<'_> {
                 .unwrap_or(false);
             let ink = if pending { p.warning(0xa76026) } else { p.soft };
             let cell = if stacked {
-                self.center(Box2(x + 2, y - 24, step - 4, 22), name, 12, ink);
-                Box2(x + 2, y - 3, step - 4, 25)
+                self.center(
+                    Box2(x + 2, footer.1 + 2, step - 4, footer.3 / 2 - 3),
+                    name,
+                    12,
+                    ink,
+                );
+                Box2(x + 2, y - 1, step - 4, footer.3 / 2)
             } else {
                 let left = if with_icons { 31 } else { 7 };
-                self.label(Box2(x + left, y - 17, 40, 34), name, 14, ink);
-                Box2(x + left + 39, y - 17, step - left - 45, 34)
+                self.label(Box2(x + left, y - 17, label, 34), name, 14, ink);
+                Box2(x + left + label, y - 17, step - left - label - 6, 34)
             };
-            self.fitted_number(cell, &value, stacked);
+            super::super::super::preferences::ink(
+                &self.c,
+                cell,
+                &value,
+                self.style.numbers,
+                p.ink,
+                if stacked { DT_CENTER } else { DT_LEFT },
+                true,
+                &self.style.digits,
+            );
         }
-    }
-    fn fitted_number(&self, r: Box2, value: &str, center: bool) {
-        if self.c.dc == 0 {
-            return;
-        }
-        let utf16: Vec<_> = value.encode_utf16().collect();
-        let mut px = (self.style.numbers - 5).clamp(13, 19);
-        let face = &self.style.digits;
-        // Readings have variable unit widths. Fit the whole value including the unit.
-        unsafe {
-            while px > 10 {
-                let f = typeface::for_label(face, (px as f64 * self.c.s).round() as i32, 700);
-                let _font = Selection::select(self.c.dc, f.raw());
-                let mut span = zeroed();
-                if GetTextExtentPoint32W(self.c.dc, utf16.as_ptr(), utf16.len() as i32, &mut span)
-                    == 0
-                    || span.cx + 1 <= (r.2 as f64 * self.c.s).round() as i32
-                {
-                    break;
-                }
-                px -= 1;
-            }
-        }
-        super::super::super::preferences::ink(
-            &self.c,
-            r,
-            value,
-            px,
-            self.p.ink,
-            if center { DT_CENTER } else { DT_LEFT },
-            true,
-            face,
-        );
     }
     fn overview(&mut self) {
         let s = self.state;
@@ -316,7 +304,7 @@ impl Painter<'_> {
                 let size = if active {
                     self.style.numbers + 3
                 } else {
-                    self.style.secondary + 1
+                    (self.style.secondary + 1).min(self.style.numbers)
                 };
                 super::super::super::preferences::ink(
                     &self.c,
@@ -415,6 +403,9 @@ impl Painter<'_> {
             }
         }
         readings.extend([(1, "下行"), (0, "上行")]);
+        // The network popup and hourly series use download first. Live
+        // readings arrive in the reverse order.
+        let [down, up] = p.series();
         let step = 776 / readings.len() as i32;
         for (i, (index, label)) in readings.into_iter().enumerate() {
             let x = 26 + i as i32 * step;
@@ -426,7 +417,11 @@ impl Painter<'_> {
                 Box2(x + 5, 230, step - 10, 39),
                 stats.reading(index),
                 20,
-                if index == 1 { p.blue } else { p.strong },
+                match index {
+                    1 => down,
+                    0 => up,
+                    _ => p.strong,
+                },
                 true,
                 true,
             );
@@ -441,18 +436,22 @@ impl Painter<'_> {
         .enumerate()
         {
             let x = 29 + i as i32 * 195;
-            let color = if i == 0 {
-                p.blue
-            } else if i == 1 {
-                p.strong
+            let color = p.series().get(i).copied().unwrap_or(p.ink);
+            // Move the value below the label when a single line would
+            // shrink either role. The plot retains its original hit area.
+            if self.style.secondary * 4 + self.style.body * 4 > 166 {
+                if i < 2 {
+                    self.c.surface(Box2(x + 18, 310, 14, 4), color, 2);
+                }
+                self.text(Box2(x + 36, 295, 120, 32), name, 14, p.soft, false, true);
+                self.text(Box2(x + 6, 327, 179, 36), &value, 16, color, true, true);
             } else {
-                p.ink
-            };
-            if i < 2 {
-                self.c.surface(Box2(x, 325, 14, 4), color, 2)
+                if i < 2 {
+                    self.c.surface(Box2(x, 325, 14, 4), color, 2)
+                }
+                self.label(Box2(x + 20, 308, 75, 38), name, 14, p.soft);
+                self.text(Box2(x + 103, 308, 85, 38), &value, 16, color, true, false);
             }
-            self.label(Box2(x + 20, 308, 69, 38), name, 14, p.soft);
-            self.text(Box2(x + 89, 308, 99, 38), &value, 16, color, true, false);
         }
         let r = Box2(50, 367, 726, 103);
         self.area(r, Op::Plot);
@@ -586,7 +585,14 @@ impl Painter<'_> {
         } else if let Some(warning) = warning {
             (warning, p.warning(0xa76026))
         } else {
-            ("SpaceTome 运行中", p.accent)
+            (
+                if self.style.secondary > 19 {
+                    "运行中"
+                } else {
+                    "SpaceTome 运行中"
+                },
+                p.accent,
+            )
         };
         if self.area(Box2(20, y + 10, 159, 36), Op::Command(catalog::RUN_STATE)) {
             self.c.surface(Box2(20, y + 10, 159, 36), p.hover, 8);
@@ -608,13 +614,13 @@ impl Painter<'_> {
                 if i == 1 && !crate::view::MODEL.with(|m| m.borrow().modes.split) {
                     continue;
                 }
-                let x = 229 + 145 * i as i32;
-                let r = Box2(x, y + 10, if i == 0 { 126 } else { 169 }, 36);
+                let x = if i == 0 { 219 } else { 373 };
+                let r = Box2(x, y + 10, if i == 0 { 148 } else { 195 }, 36);
                 let hot = self.area(r, Op::Command(id));
                 if hot {
                     self.c.surface(r, p.hover, 8)
                 }
-                self.label(Box2(x + 9, y + 10, r.2 - 48, 36), name, 14, p.soft);
+                self.label(Box2(x + 9, y + 10, r.2 - 55, 36), name, 14, p.soft);
                 let x = x + r.2 - 38;
                 self.c.surface(
                     Box2(x, y + 20, 30, 16),
@@ -773,7 +779,7 @@ impl Painter<'_> {
                 (r.3 + 1) as f32 * scale,
                 gp::CombineModeIntersect,
             );
-            for (i, color) in [self.p.blue, self.p.strong].into_iter().enumerate() {
+            for (i, color) in self.p.series().into_iter().enumerate() {
                 if let Some(v) = &data[i] {
                     if self.p.art == space_theme::Art::Hills {
                         for line in 2..13 {

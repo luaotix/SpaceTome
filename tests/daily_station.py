@@ -896,6 +896,35 @@ def exercise():
         wait(lambda:not path.exists(),"save request")
         assert count()==count0+1
         print("PASS service crash, live shortcut host, automatic restart, offline batch, duplicate")
+        class GuiInfo(c.Structure):
+            _fields_=[("cb",w.DWORD),("flags",w.DWORD),("active",w.HWND),("focus",w.HWND),
+                      ("capture",w.HWND),("menu",w.HWND),("move",w.HWND),("caret",w.HWND),("bounds",w.RECT)]
+        gui=_api(u,"GetGUIThreadInfo",w.BOOL,w.DWORD,c.POINTER(GuiInfo))
+        is_iconic=_api(u,"IsIconic",w.BOOL,w.HWND)
+        def focus_of(h):
+            info=GuiInfo()
+            info.cb=c.sizeof(info)
+            thread=get_pid(h,None)
+            return info.focus if thread and gui(thread,c.byref(info)) else None
+        def receipt(h,last=0):
+            def received():
+                v=prop(h,"SpaceTome.Test.RevealReply")
+                return v if v and v!=last else None
+            v=wait(received,"host validated companion reply")
+            # This station has no global foreground. Inspect the receiving
+            # thread's exact focus independently of its activation report.
+            assert v>>8 and (v&255) in (2,5),v
+            return v
+        def stale_toggle(h):
+            # An intentionally wrong origin must neither close nor restore.
+            _check(post(h,0x801f,0,host))
+            time.sleep(.08)
+            assert visible(h) and not is_iconic(h)
+        def open_only(h):
+            # A direct navigation request must not close the frontmost window.
+            _check(post(h,0x8000+129,0,0))
+            time.sleep(.08)
+            assert visible(h) and not is_iconic(h)
         def close_notes(window_handle):
             owner=w.DWORD()
             _check(get_pid(window_handle,c.byref(owner)))
@@ -920,18 +949,33 @@ def exercise():
             send(h,13,len(buf),c.addressof(buf))
             return buf.value.replace("\r\n","\n").replace("\r","\n")
         assert sorted(body(h) for h in editors)==sorted((profile/"Data/SpaceNotes"/name).read_text("utf-8-sig") for name in active)
+        previous=receipt(paper)
+        wait(lambda:focus_of(paper) in editors,"notes initial focus in the document")
+        stale_toggle(paper)
+        open_only(paper)
+        _check(post(paper,0x112,0xF020,0))
+        wait(lambda:is_iconic(paper),"minimize notes")
+        command(40)
+        wait(lambda:window("SpaceNotes.Window")==paper and visible(paper) and not is_iconic(paper),"restore same paper")
+        receipt(paper,previous)
+        wait(lambda:focus_of(paper) in editors,"notes restored the document focus")
+        print("PASS verified F2 cold and minimized receipts, exact RichEdit focus and stale request")
         command(41)
         layouts=wait(lambda:window("SpaceLayout.Window"),"F7")
         wait(lambda:visible(layouts),"layout visible")
         schemes=wait(lambda:prop(layouts,"SpaceLayout.Schemes"), "layout render")-1
         assert schemes>=0
         if layout: assert schemes>0
-        is_iconic=_api(u,"IsIconic",w.BOOL,w.HWND)
+        previous=receipt(layouts)
+        stale_toggle(layouts)
+        open_only(layouts)
         _check(post(layouts,0x112,0xF020,0))
         wait(lambda:is_iconic(layouts),"minimize layout")
         command(41)
         wait(lambda:window("SpaceLayout.Window")==layouts and visible(layouts) and not is_iconic(layouts),"restore minimized layout")
-        print("PASS host restores minimized layout without a second tray icon")
+        receipt(layouts,previous)
+        wait(lambda:focus_of(layouts)==layouts,"layout keyboard focus restored")
+        print("PASS host restores minimized layout without a second tray icon, verified F7 receipts and focus")
         rename_layout(layouts, 2)
         # A direct second launch uses the layout process's own lookup path.
         duplicate = [program / EXES["SpaceLayout.exe"], "--daily"]

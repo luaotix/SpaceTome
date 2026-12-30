@@ -1,5 +1,12 @@
-//! Shared activation for the launcher and clipboard. One foreground request per reveal,
+//! Shared activation for interactive tools. One foreground request per reveal,
 //! no polling, synthetic input, attached input queues or permanent topmost flag.
+mod request;
+use request::CURRENT;
+pub(crate) use request::{
+    current_target, forward, ready, routed, scoped, Posted, Request, RequestSlot, Stamp,
+};
+use space_platform::activation::{self as native, Focus, Outcome};
+pub(crate) use space_platform::activation::{Intent, Transition};
 use std::{
     cell::Cell,
     sync::{
@@ -10,18 +17,74 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
-    UI::{
-        Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled, SetFocus},
-        WindowsAndMessaging::*,
-    },
+    UI::{Input::KeyboardAndMouse::GetFocus, WindowsAndMessaging::*},
 };
 
 pub(crate) const CHECK: u32 = WM_APP + 323;
 pub(crate) const CAPACITY: usize = 32;
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum View {
     Panel,
     Clip,
+    Mixer,
+    Network,
+    Guide,
+    Color,
+    Picker,
+    Notes,
+    Layout,
+    Browser,
+    Shortcut,
+}
+impl View {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Panel => "主面板",
+            Self::Clip => "剪藏",
+            Self::Mixer => "混音",
+            Self::Network => "应用网络",
+            Self::Guide => "操作表",
+            Self::Color => "调色",
+            Self::Picker => "屏幕取色",
+            Self::Notes => "便笺",
+            Self::Layout => "窗序",
+            Self::Browser => "迹录",
+            Self::Shortcut => "组合键",
+        }
+    }
+
+    pub fn command(id: u16) -> Option<Self> {
+        use crate::{commands, frame, view};
+        match id {
+            0 | view::panel::OPEN | view::SYS_SETTINGS | view::SYS_ALERTS | view::APPEARANCE => {
+                Some(Self::Panel)
+            }
+            view::TOGGLE_NETWORK => Some(Self::Network),
+            view::MONITOR | view::APP_HISTORY | view::KEY_VIEW => Some(Self::Browser),
+            commands::CLIP => Some(Self::Clip),
+            commands::COLOR_STUDIO => Some(Self::Color),
+            frame::TOOLS_HELP => Some(Self::Guide),
+            _ => commands::tool(id).and_then(Self::tool),
+        }
+    }
+
+    pub fn tool(tool: space_core::engine::Tool) -> Option<Self> {
+        use space_core::engine::Tool;
+        Some(match tool {
+            Tool::Help => Self::Guide,
+            Tool::Snippets => Self::Clip,
+            Tool::Mixer => Self::Mixer,
+            Tool::Monitor | Tool::Settings => Self::Panel,
+            Tool::AppNetwork => Self::Network,
+            Tool::PickColor => Self::Picker,
+            Tool::Jilu => Self::Browser,
+            Tool::SpaceLayout => Self::Layout,
+            Tool::SpaceNotes => Self::Notes,
+            Tool::ToggleWordMode | Tool::ToggleThirdCandidate | Tool::PageUp | Tool::PageDown => {
+                return None
+            }
+        })
+    }
 }
 pub(crate) use View::{Clip as CLIP, Panel as PANEL};
 const RETRY_WINDOW: Duration = Duration::from_millis(400);
@@ -56,14 +119,17 @@ static HISTORY: Mutex<[Option<Entry>; CAPACITY]> = Mutex::new([None; CAPACITY]);
 // on the UI, allocate strings or retain a key, HWND, title or application name.
 impl Trace {
     pub fn start(view: View) -> Self {
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        // Zero identifies legacy, unticketed deliveries in the window protocol.
+        let id = loop {
+            let n = NEXT.fetch_add(1, Ordering::Relaxed);
+            if n != 0 {
+                break n;
+            }
+        };
         if let Ok(mut history) = HISTORY.try_lock() {
             history[id as usize % CAPACITY] = Some(Entry {
                 id,
-                name: match view {
-                    PANEL => "主面板",
-                    CLIP => "剪藏",
-                },
+                name: view.name(),
                 start: Instant::now(),
                 wait: None,
                 recheck: false,
@@ -81,11 +147,16 @@ impl Trace {
                 .filter(|e| e.id == self.0)
             {
                 e.total = e.start.elapsed().as_millis().min(u32::MAX as u128) as u32;
-                if result == "已送达" {
+                if result == "已送达" && e.wait.is_none() {
                     e.wait = Some(e.total);
                 }
                 if result == "待核对应用" {
                     e.recheck = true;
+                }
+                match result {
+                    "系统热键" => e.name = "剪藏·键",
+                    "备用唤出" => e.name = "剪藏·备",
+                    _ => {}
                 }
                 e.result = match (result, e.recheck) {
                     ("已置前并聚焦", true) => "核对应用后已置前",
@@ -105,17 +176,113 @@ impl Trace {
             }
         }
     }
-    pub fn delivered(self, run: impl FnOnce()) {
-        self.mark("已送达");
-        let old = CURRENT.replace(Some(self));
-        run();
-        if CURRENT.replace(old).is_some() {
-            self.mark("当前操作占用");
+    pub fn identify(self, view: View) {
+        if let Ok(mut history) = HISTORY.try_lock() {
+            if let Some(e) = history[self.0 as usize % CAPACITY]
+                .as_mut()
+                .filter(|e| e.id == self.0)
+            {
+                if e.name == View::Shortcut.name() {
+                    e.name = view.name();
+                }
+            }
         }
     }
 }
 
+/// Only an in-flight handoff holds a process identity. A reply can complete
+/// its own trace once; it never triggers a launch, focus change or toggle.
+#[derive(Clone, Copy)]
+struct Peer {
+    trace: Trace,
+    pid: u32,
+    sent: Instant,
+}
+thread_local! {
+    static PEERS: Cell<[Option<Peer>; 2]> = const { Cell::new([None; 2]) };
+}
+pub(crate) fn take_trace(view: View) -> Trace {
+    let trace = CURRENT
+        .take()
+        .map_or_else(|| Trace::start(view), |r| r.trace);
+    trace.identify(view);
+    trace
+}
+
+pub(crate) fn sent(view: View, trace: Trace, pid: u32, granted: bool) {
+    let mut peers = PEERS.get();
+    let i = usize::from(view == View::Layout);
+    if let Some(old) = peers[i].replace(Peer {
+        trace,
+        pid,
+        sent: Instant::now(),
+    }) {
+        old.trace.mark("已被新请求替代");
+    }
+    PEERS.set(peers);
+    trace.mark(if granted {
+        "已发送·待窗口确认"
+    } else {
+        "未获授权·待窗口确认"
+    });
+}
+
+const PEER_TIMEOUT: Duration = Duration::from_secs(6);
+pub(crate) fn peer_result(reply: usize, h: HWND) {
+    let Some((ticket, outcome)) = Outcome::decode(reply) else {
+        return;
+    };
+    let mut peers = PEERS.get();
+    let Some(slot) = peers
+        .iter_mut()
+        .find(|s| s.is_some_and(|p| p.trace.0 == ticket))
+    else {
+        return;
+    };
+    let Some(peer) = *slot else { return };
+    let mut pid = 0;
+    if h == 0 || unsafe { GetWindowThreadProcessId(h, &mut pid) } == 0 || pid != peer.pid {
+        return;
+    }
+    *slot = None;
+    PEERS.set(peers);
+    if peer.sent.elapsed() > PEER_TIMEOUT {
+        peer.trace.mark("未收到窗口确认");
+        return;
+    }
+    if space_storage::isolated_station() {
+        // The synthetic station can verify a real round trip without
+        // inspecting any process memory or keeping a production property.
+        unsafe {
+            SetPropW(
+                h,
+                crate::native::wide("SpaceTome.Test.RevealReply").as_ptr(),
+                reply as isize,
+            );
+        }
+    }
+    peer.trace.mark(match outcome {
+        Outcome::Focused if native::foreground() == h => "已置前并聚焦",
+        Outcome::Focused => "聚焦后前台变化",
+        Outcome::Foreground => "已置前·自管焦点",
+        Outcome::Hidden => "窗口未显示",
+        Outcome::Background => "已显示·未取得前台",
+        Outcome::Unfocused => "输入焦点未就绪",
+        Outcome::Closing => "已请求收起",
+        Outcome::Superseded => "前台变化或请求过期",
+        Outcome::Busy => "窗口正在处理操作",
+    });
+}
+
 pub(crate) fn recent() -> Vec<Entry> {
+    let mut peers = PEERS.get();
+    for slot in &mut peers {
+        if let Some(p) = slot.filter(|p| p.sent.elapsed() > PEER_TIMEOUT) {
+            p.trace.mark("未收到窗口确认");
+            *slot = None;
+        }
+    }
+    PEERS.set(peers);
     let Ok(history) = HISTORY.lock() else {
         return Vec::new();
     };
@@ -131,7 +298,8 @@ struct Check {
     trace: Trace,
     window: HWND,
     previous: HWND,
-    focus: HWND,
+    focus: Focus,
+    focused: bool,
     shown: Instant,
     acquired: bool,
     was_front: bool,
@@ -141,16 +309,48 @@ struct Check {
 }
 
 thread_local! {
-    static CURRENT: Cell<Option<Trace>> = const { Cell::new(None) };
     static PENDING: Cell<Option<Check>> = const { Cell::new(None) };
+    // Only the guide and the two standalone popups lack their own navigation
+    // target. Never put a return address in history or keep one while hidden.
+    static RETURNS: std::cell::RefCell<Vec<(HWND, native::ReturnTo)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn intent() -> Intent {
+    CURRENT.get().map_or(Intent::Open, |r| r.intent)
+}
+
+/// Resolve only on the owner thread and before resetting the page or editor.
+/// A recall keeps the live view. Each owner still controls how it closes.
+pub(crate) fn transition(h: HWND, same: bool, protected: bool) -> Transition {
+    if !ready() {
+        return Transition::Busy;
+    }
+    let next = intent().resolve(
+        h,
+        same,
+        protected,
+        cfg!(test) || space_storage::isolated_station(),
+    );
+    match next {
+        Transition::Dismiss => finish("再次按键收起"),
+        Transition::Busy => finish("当前操作占用"),
+        Transition::Open | Transition::Recall => {}
+    }
+    next
 }
 
 pub(crate) fn finish(reason: &'static str) {
-    if let Some(trace) = CURRENT.take() {
-        trace.mark(reason);
+    if let Some(request) = CURRENT.take() {
+        request.trace.mark(reason);
     }
 }
+pub(crate) fn dismiss(h: HWND) {
+    let previous = RETURNS.with_borrow(|views| views.iter().find(|v| v.0 == h).map(|v| v.1));
+    previous.unwrap_or_default().dismiss(h);
+}
+
 pub(crate) fn cancel(h: HWND) {
+    RETURNS.with_borrow_mut(|views| views.retain(|v| v.0 != h));
     crate::popup::hidden(h, "主动收起");
     if let Some(check) = PENDING.get().filter(|c| c.window == h) {
         PENDING.set(None);
@@ -159,71 +359,94 @@ pub(crate) fn cancel(h: HWND) {
     }
 }
 
-// Match the two views' own visibility state, even on an invisible test desktop.
-// Foreground ownership is checked separately and never inferred from this bit.
 fn shown(h: HWND) -> bool {
-    unsafe { GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
+    native::visible(h)
 }
 
-fn owns_focus(h: HWND, focus: HWND) -> bool {
-    focus == h || (focus != 0 && unsafe { IsChild(h, focus) != 0 })
-}
-
-pub(crate) fn show(h: HWND, view: View, fixed: bool, focus: impl FnOnce(bool)) {
-    let trace = CURRENT.take().unwrap_or_else(|| Trace::start(view));
+// The caller chooses an exact control before presenting a window. Never
+// learn the destination from the result of a possibly failed SetFocus.
+pub(crate) fn show(h: HWND, view: View, fixed: bool, focus: Focus) -> bool {
+    if !ready() {
+        return false;
+    }
+    let request = CURRENT
+        .take()
+        .unwrap_or_else(|| Request::new(view, native::foreground()));
+    let trace = request.trace;
+    trace.identify(view);
     if let Some(old) = PENDING.take() {
         old.disarm();
         old.trace.mark("已被新请求替代");
     }
-    let previous = unsafe { GetForegroundWindow() };
     let started = Instant::now();
-    let down = crate::popup::down_sequence();
-    crate::popup::shown(h, view, trace, fixed);
-    unsafe {
-        if IsIconic(h) != 0 {
-            ShowWindow(h, SW_RESTORE);
-        } else if !shown(h) {
-            ShowWindow(h, SW_SHOWNOACTIVATE);
-        }
-        let current = GetForegroundWindow();
-        let acquired = current == h
-            || (down == crate::popup::down_sequence()
-                && (current == previous || current == 0)
-                && SetForegroundWindow(h) != 0);
-        // SetFocus can itself activate a window. Do not call it to defeat a
-        // foreground denial. Test desktops have no system foreground.
-        let foreground = GetForegroundWindow();
-        focus(
-            down == crate::popup::down_sequence()
-                && (foreground == h
-                    || (foreground == 0 && (cfg!(test) || space_storage::isolated_station()))),
-        );
-        let child = GetFocus();
-        if !shown(h) {
-            crate::popup::hidden(h, "显示失败");
-            trace.mark("窗口未显示");
-            return;
-        }
-        trace.mark(if acquired {
-            "等待焦点确认"
-        } else {
-            "首次置前未成功"
+    let down = request.origin.down;
+    if matches!(view, View::Guide | View::Mixer | View::Network) && native::foreground() != h {
+        let back = native::ReturnTo::capture(h);
+        RETURNS.with_borrow_mut(|views| {
+            views.retain(|v| v.0 != h);
+            views.push((h, back));
         });
-        PENDING.set(Some(Check {
-            trace,
-            window: h,
-            previous,
-            focus: child,
-            shown: started,
-            acquired,
-            was_front: current == h || GetForegroundWindow() == h,
-            down,
-            settling: false,
-        }));
-        if PostMessageW(h, CHECK, trace.0 as usize, 0) == 0 {
-            PENDING.set(None);
-            trace.mark("确认投递失败");
+    }
+    crate::popup::shown(h, view, trace, fixed);
+    let attempt = native::present(
+        h,
+        focus,
+        cfg!(test) || space_storage::isolated_station(),
+        || {
+            down == crate::popup::down_sequence()
+                && (request.origin.current() || native::foreground() == h)
+        },
+    );
+    if attempt.outcome == Outcome::Hidden {
+        RETURNS.with_borrow_mut(|views| views.retain(|v| v.0 != h));
+        crate::popup::hidden(h, "显示失败");
+        trace.mark("窗口未显示");
+        return false;
+    }
+    if PENDING.get().is_some() {
+        trace.mark("已被新请求替代");
+        return true;
+    }
+    trace.mark(if attempt.accepted {
+        "等待焦点确认"
+    } else {
+        "首次置前未成功"
+    });
+    PENDING.set(Some(Check {
+        trace,
+        window: h,
+        previous: attempt.previous,
+        focus,
+        focused: attempt.outcome == Outcome::Focused,
+        shown: started,
+        acquired: attempt.accepted,
+        was_front: attempt.was_front,
+        down,
+        settling: false,
+    }));
+    if unsafe { PostMessageW(h, CHECK, trace.0 as usize, 0) } == 0 {
+        PENDING.set(None);
+        trace.mark("确认投递失败");
+    }
+    true
+}
+
+pub(crate) fn message(h: HWND, msg: u32, w: usize) -> bool {
+    match msg {
+        CHECK => {
+            confirm(h, w);
+            true
         }
+        WM_TIMER => settled(h, w),
+        WM_SHOWWINDOW if w == 0 => {
+            cancel(h);
+            false
+        }
+        WM_DESTROY => {
+            cancel(h);
+            false
+        }
+        _ => false,
     }
 }
 
@@ -283,34 +506,28 @@ fn covered(h: HWND) -> bool {
 
 fn focused(c: Check, success: &'static str) {
     let h = c.window;
-    unsafe {
-        if GetForegroundWindow() != h {
-            c.trace.mark("前台已变化");
-            return;
-        }
-        if !c.settling
-            && c.down == crate::popup::down_sequence()
-            && !owns_focus(h, GetFocus())
-            && c.shown.elapsed() <= RETRY_WINDOW
-        {
-            let target = if owns_focus(h, c.focus)
-                && IsWindowVisible(c.focus) != 0
-                && IsWindowEnabled(c.focus) != 0
-            {
-                c.focus
-            } else {
-                h
-            };
-            SetFocus(target);
-        }
-        c.trace.mark(if !owns_focus(h, GetFocus()) {
-            "输入焦点未就绪"
-        } else if covered(h) {
-            "已聚焦·中心被遮挡"
-        } else {
-            success
-        });
+    // A real click, a deliberate keyboard focus change or a different foreground
+    // always wins. Only complete a focus transfer that never succeeded.
+    let actual = unsafe { GetFocus() };
+    if !c.settling
+        && !c.focused
+        && c.down == crate::popup::down_sequence()
+        && c.shown.elapsed() <= RETRY_WINDOW
+        && (actual == 0 || actual == h)
+    {
+        c.focus.apply(h, false);
     }
+    c.trace.mark(match c.focus.observe(h) {
+        Outcome::Hidden | Outcome::Closing => "窗口已收起",
+        Outcome::Busy => "窗口正在处理操作",
+        Outcome::Superseded => "前台已变化",
+        Outcome::Background => "前台已变化",
+        Outcome::Unfocused if c.focused => "输入焦点已变化",
+        Outcome::Unfocused => "输入焦点未就绪",
+        Outcome::Foreground => "已置前·自管焦点",
+        Outcome::Focused if covered(h) => "已聚焦·中心被遮挡",
+        Outcome::Focused => success,
+    });
 }
 
 // A queued acknowledgement is not proof of foreground ownership. After a

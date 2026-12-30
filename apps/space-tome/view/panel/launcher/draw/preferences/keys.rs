@@ -192,8 +192,8 @@ impl Painter<'_> {
                                 .surface(Box2(244, y + 3, 618, height - 6), p.selected, 9);
                         }
                         glyph(&self.c, Box2(260, mid - 10, 20, 20), "clock", p.accent);
-                        self.label(Box2(294, y, 188, height), "编号显示延迟", 15, p.ink);
-                        self.label(Box2(435, y, 176, height), "快按无需等待", 13, p.soft);
+                        self.label(Box2(294, y, 156, height), "编号显示延迟", 15, p.ink);
+                        self.label(Box2(466, y, 145, height), "快按无需等待", 13, p.soft);
                         self.field(Box2(631, mid - 16, 178, 32));
                         self.button(Box2(632, mid - 15, 36, 30), "−", Op::NumberDelay(-20));
                         self.center(
@@ -456,7 +456,6 @@ impl Painter<'_> {
         };
         glyph(&self.c, Box2(260, mid - 10, 20, 20), icon, p.accent);
         let name = shortcuts::name(id);
-        self.label(Box2(294, mid - 17, 224, 34), name, 15, p.ink);
         let hint = if s.bindings.unavailable.contains(&id) {
             "已占用"
         } else if key.mods & prefs::SPACE != 0
@@ -469,9 +468,12 @@ impl Painter<'_> {
         } else {
             ""
         };
-        if !hint.is_empty() && !active && key.label().matches(" + ").count() < 3 {
+        let show_hint = !hint.is_empty() && !active && key.label().matches(" + ").count() < 3;
+        let name_width = if show_hint { 166 } else { 224 };
+        self.label(Box2(294, mid - 17, name_width, 34), name, 15, p.ink);
+        if show_hint {
             self.label(
-                Box2(423, mid - 16, 132, 32),
+                Box2(472, mid - 16, 112, 32),
                 hint,
                 13,
                 if hint == "已占用" {

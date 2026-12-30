@@ -173,14 +173,20 @@ impl App {
             doc.dirty || doc.pending
         }))
     }
-    pub(super) unsafe fn close(&mut self) {
+    pub(super) unsafe fn close(&mut self, toggle: Option<usize>) {
         if self.ime {
             return;
         }
         let files = self.docs.keys().cloned().collect::<Vec<_>>();
         self.draft();
         if !self.confirm_close(&files) {
+            if let Some(ticket) = toggle {
+                report(self.h, ticket, activation::Outcome::Busy);
+            }
             return;
+        }
+        if let Some(ticket) = toggle {
+            report(self.h, ticket, activation::Outcome::Closing);
         }
         self.remember();
         for file in files {
@@ -188,6 +194,9 @@ impl App {
         }
         self.worker.finish();
         self.process_write_replies(false);
+        if toggle.is_some() {
+            self.return_to.dismiss(self.h);
+        }
         DestroyWindow(self.h);
     }
 

@@ -2,9 +2,10 @@
 //! the hook. An editor generation makes a delayed release harmless after a
 //! switch of query, result page, foreground window or IME composition.
 use super::prefs::Shortcut;
+use crate::activation::{Posted, Request, RequestSlot, Stamp, View};
 use space_core::engine::{Action, Engine};
 use std::sync::atomic::{
-    AtomicBool, AtomicIsize, AtomicU32, AtomicUsize,
+    AtomicBool, AtomicIsize, AtomicU32, AtomicU64, AtomicUsize,
     Ordering::{Acquire, Release},
 };
 use std::time::Instant;
@@ -18,7 +19,7 @@ pub(super) const HOLD: u32 = WM_APP + 318;
 pub(super) const PREFIX_SPACE: u32 = WM_APP + 320;
 pub(super) const CAPTURE: u32 = WM_APP + 308;
 // Bit m in slot vk enables modifier mask m + Space + vk. Slot zero
-// collects the prefixes. The hook never reads configuration or locks.
+// collects the prefixes. The hook never loads settings or waits on the UI.
 static CHORDS: [AtomicU32; 124] = [const { AtomicU32::new(0) }; 124];
 pub(super) fn chords(keys: impl Iterator<Item = Shortcut>) {
     let mut mask = [0u32; 124];
@@ -32,7 +33,8 @@ pub(super) fn chords(keys: impl Iterator<Item = Shortcut>) {
     }
 }
 struct SpacePress {
-    target: HWND,
+    origin: Stamp,
+    generation: u32,
     window: HWND,
     space: u16,
     recording: bool,
@@ -63,10 +65,7 @@ impl SpacePress {
             || EXTRA.load(Acquire) & (1 << mods) != 0
             || editor && LOCAL_SPACES.load(Acquire) & (1 << mods) != 0;
         let shared = CHORDS[0].load(Acquire) & (1 << mods) != 0;
-        if self.recording
-            || shared
-            || short && (numbers || super::prefs::key(mods, 32).input_fallback())
-        {
+        if self.recording || shared || short && numbers {
             self.route = SpaceRoute::Chord { mods, short };
         } else if short && self.pending() {
             self.route = SpaceRoute::System;
@@ -78,19 +77,26 @@ impl SpacePress {
         }
     }
 
+    // Whether release has an owner is fixed by the current mapping. A
+    // number hint appearing while this chord is held cannot revoke it.
+    fn bound_release(&self) -> bool {
+        matches!(self.route, SpaceRoute::Chord { short: true, .. })
+    }
+
     fn pending(&self) -> bool {
         !matches!(self.route, SpaceRoute::Chord { .. })
     }
 
     fn current(&self, target: HWND) -> bool {
-        target == self.target
+        self.origin.matches(target)
+            && self.generation == GENERATION.load(Acquire)
             && self.window == WINDOW.load(Acquire)
             && self.recording == (target == self.window && RECORDING.load(Acquire))
     }
 
     // Space release must still reach Engine::edge to clear its physical
     // state. Only a matching third key ends processing on this edge.
-    fn finish(self, engine: &mut Engine, target: HWND, vk: u16) -> bool {
+    fn finish(&self, engine: &mut Engine, target: HWND, vk: u16) -> bool {
         let SpaceRoute::Chord { mods, short } = self.route else {
             return false;
         };
@@ -110,48 +116,126 @@ impl SpacePress {
             self.send(mods | super::prefs::SPACE, vk, target);
             return true;
         } else if short {
+            // Leave the unbound key to its normal destination. This is a
+            // cancelled prefix, not an unsuccessful window activation.
             engine.claim_panel_chord(self.space);
+            if !self.recording && self.window != self.origin.target {
+                crate::activation::Trace::start(View::Shortcut).mark("其他按键取消短按");
+            }
         }
         false
     }
 
     fn send(&self, mods: u32, key: u16, target: HWND) {
-        // A completed launcher tap is the only chord carrying a trace. Never
-        // record unrelated keys, keyboard configuration or a partial gesture.
-        let trace = (!self.recording && key == 32 && SPACE_MODS.load(Acquire) == mods)
-            .then(|| crate::activation::Trace::start(crate::activation::PANEL));
-        if !self.current(target) {
-            if let Some(t) = trace {
-                t.mark("按键期间窗口变化");
+        if self.recording {
+            if self.current(target) {
+                unsafe {
+                    PostMessageW(self.window, CAPTURE, mods as usize, key as isize);
+                }
             }
             return;
         }
-        let ticket = trace.map_or(0, |t| t.0 as usize);
-        let posted = unsafe {
-            PostMessageW(
-                self.window,
-                if self.recording { CAPTURE } else { CHORD },
-                mods as usize | (ticket << 8),
-                key as isize,
-            ) != 0
-        };
-        if !posted {
-            if let Some(t) = trace {
-                t.mark("请求投递失败");
-            }
+        let request =
+            Request::from_trace(crate::activation::Trace::start(View::Shortcut), self.origin);
+        if !self.current(target) {
+            request.trace.mark("按键期间窗口或映射变化");
+            return;
         }
+        post(self.window, mods, key, self.generation, request);
     }
 }
+
+static GENERATION: AtomicU32 = AtomicU32::new(1);
+static QUEUE: Posted<(u32, u32, u16)> = Posted::new();
+
+fn post(window: HWND, mods: u32, key: u16, generation: u32, request: Request) {
+    let binding = (generation, mods, key);
+    let Some(ticket) = QUEUE.put(request.toggle(), binding) else {
+        return;
+    };
+    if unsafe { PostMessageW(window, CHORD, mods as usize | (ticket << 8), key as isize) } == 0 {
+        QUEUE.discard(ticket);
+        request.trace.mark("请求投递失败");
+    }
+}
+
+pub(super) fn receive(wp: usize, lp: isize) -> Option<Request> {
+    let key = u8::try_from(lp).ok()?;
+    let binding = (GENERATION.load(Acquire), wp as u32 & 255, u16::from(key));
+    QUEUE.take(wp >> 8, binding)
+}
+
+// The noninteractive host has neither a global keyboard hook nor native
+// registrations. Drive the real reducer after a restart without simulating
+// system input or admitting an unticketed CHORD. No key leaves this process.
+pub(super) const FIXTURE_EDGE: u32 = WM_APP + 622;
+pub(super) fn fixture_edge(h: HWND, key: usize, down: isize) -> isize {
+    if !space_storage::isolated_station() || !(1..=254).contains(&key) || !matches!(down, 0 | 1) {
+        return 0;
+    }
+    thread_local! {
+        static INPUT: std::cell::RefCell<(Keys, Engine)> =
+            std::cell::RefCell::new((Keys::default(), Engine::new(Default::default())));
+    }
+    let target = if space_platform::activation::visible(h) {
+        h
+    } else {
+        0
+    };
+    INPUT.with(|input| {
+        let Ok(mut value) = input.try_borrow_mut() else {
+            return 0;
+        };
+        let (keys, engine) = &mut *value;
+        let repeat = down == 1 && engine.down(key as u16);
+        let _ = keys.edge(engine, target, key as u16, down == 1, repeat);
+        1
+    })
+}
+
 pub(super) const CHOOSE: u32 = WM_APP + 302;
 pub(super) const LAYER: u32 = WM_APP + 319;
-// Two prefix masks and one delay, published as a single snapshot. A digit
-// addresses a slot in group 0 (recent/results) or group 1 (pinned).
+// Publish the two digit prefixes, hint delay (80..600 ms) and the plain
+// tap action together. A home tap does not depend on the digit bindings.
+const OPEN_SELECTED: u32 = 1 << 31;
 static PICKS: AtomicU32 = AtomicU32::new(16 | 180 << 16);
-pub(super) fn numbers(masks: [u32; 2], delay: u32) {
-    PICKS.store(masks[0] | (masks[1] << 8) | (delay << 16), Release);
+pub(super) fn numbers(masks: [u32; 2], delay: u32, confirm: bool) {
+    let map = masks[0] | (masks[1] << 8) | (delay << 16);
+    PICKS.store(if confirm { map | OPEN_SELECTED } else { map }, Release);
 }
 fn slot(map: u32, mods: u32) -> Option<usize> {
     (0..2).find(|i| (map >> (*i * 8)) & 255 == (mods | super::prefs::SPACE))
+}
+
+// A released tap belongs only to the originating edit. Keep it separate
+// from window activation and never convert it into a synthetic Enter.
+pub(super) const CONFIRM: u32 = WM_APP + 327;
+#[derive(Clone, Copy)]
+struct Tap {
+    id: usize,
+    origin: Stamp,
+    generation: usize,
+    third: bool,
+}
+static TAP: RequestSlot<Tap> = RequestSlot::new();
+static NEXT_TAP: AtomicUsize = AtomicUsize::new(1);
+fn post_tap(origin: Stamp, generation: usize, third: bool) {
+    let id = NEXT_TAP.fetch_add(1, Release);
+    let tap = Tap {
+        id,
+        origin,
+        generation,
+        third,
+    };
+    if TAP.offer(tap).is_ok()
+        && unsafe { PostMessageW(origin.target, CONFIRM, id, generation as isize) } == 0
+    {
+        TAP.discard_if(|tap| tap.id == id);
+    }
+}
+pub(super) fn take_tap(h: HWND, id: usize, generation: usize) -> Option<bool> {
+    let tap = TAP.take_if(|tap| tap.id == id && tap.generation == generation)?;
+    (tap.origin.matches(h) && EDITOR.load(Acquire) == generation).then_some(tap.third)
 }
 
 struct NumberPress {
@@ -161,6 +245,7 @@ struct NumberPress {
     started: Instant,
     active: Option<usize>,
     armed: bool,
+    confirm: bool,
 }
 impl NumberPress {
     fn current(&self, target: HWND) -> bool {
@@ -178,8 +263,9 @@ impl NumberPress {
             );
         }
     }
-    fn long(&self) -> bool {
-        self.armed && self.started.elapsed().as_millis() >= (self.map >> 16) as u128
+    fn suppress_space_tap(&self) -> bool {
+        let delay = (self.map & !OPEN_SELECTED) >> 16;
+        (self.armed || self.confirm) && self.started.elapsed().as_millis() >= u128::from(delay)
     }
 }
 
@@ -210,35 +296,38 @@ pub(super) fn extra_spaces(
 }
 static SPACE_MODS: AtomicU32 = AtomicU32::new(0);
 
-// Let Windows see a real registered Ctrl+Space down. The OS notification is
-// only an acknowledgement: release/third-key handling still owns the action.
-// Low byte = actual registration token, high bytes = pending acknowledgements.
-// A missing OS notification cannot delay a tap or consume a different binding.
-static NATIVE_CTRL: AtomicU32 = AtomicU32::new(0);
-pub(super) fn native_ctrl(token: u32) {
-    if NATIVE_CTRL.load(Acquire) & 255 != token {
-        NATIVE_CTRL.store(token, Release);
-    }
+// One owner per registered prefix. The low-level engine resolves the tap,
+// the third key or cancellation. Windows can grant foreground eligibility
+// on the real physical down, but that notification never commits a second
+// action. No pending counter can outlive a missed notification or a rebind.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static NATIVE: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn control(enabled: bool) {
+    ACTIVE.store(enabled, Release);
+    GENERATION.fetch_add(1, Release);
 }
-fn hand_off_ctrl() -> bool {
-    NATIVE_CTRL
-        .try_update(Release, Acquire, |n| {
-            if n & 255 == 0 || n >> 8 >= 8 {
-                None
-            } else {
-                Some(n + 256)
-            }
-        })
-        .is_ok()
+pub(super) fn registrations(keys: impl Iterator<Item = (u32, i32)>) {
+    let mut slots = 0u64;
+    for (mods, token) in keys {
+        if (1..=7).contains(&mods) && (1..=32).contains(&token) {
+            slots |= (token as u64) << (8 * mods);
+        }
+    }
+    NATIVE.store(slots, Release);
+}
+fn managed(mods: u32) -> i32 {
+    if !ACTIVE.load(Acquire)
+        || !(1..=7).contains(&mods)
+        || CHORDS[0].load(Acquire) & (1 << mods) == 0
+    {
+        return 0;
+    }
+    ((NATIVE.load(Acquire) >> (8 * mods)) & 255) as i32
 }
 pub(super) fn acknowledged(token: i32, lp: isize) -> bool {
-    token > 0
-        && lp as u32 & 0xffff_000f == (32 << 16 | 2)
-        && NATIVE_CTRL
-            .try_update(Release, Acquire, |n| {
-                (n & 255 == token as u32 && n >= 256).then(|| n - 256)
-            })
-            .is_ok()
+    let key = lp as u32;
+    token > 0 && key >> 16 == 32 && managed(key & 15) == token
 }
 // Keep panel numbers isolated from normal SpaceTome shortcuts while the
 // IME owns the edit, without choosing any result until composition ends.
@@ -246,6 +335,7 @@ pub(super) const IME: usize = usize::MAX;
 static EDITOR: AtomicUsize = AtomicUsize::new(0);
 
 pub(super) fn bind(h: HWND, key: Option<Shortcut>) {
+    GENERATION.fetch_add(1, Release);
     if h != 0 {
         WINDOW.store(h, Release);
     }
@@ -259,7 +349,7 @@ pub(super) fn bind(h: HWND, key: Option<Shortcut>) {
         Release,
     );
     if h == 0 {
-        native_ctrl(0);
+        registrations(std::iter::empty());
         WINDOW.store(0, Release);
     }
 }
@@ -361,7 +451,8 @@ impl Keys {
             if let Some(old) = self.number.take() {
                 old.notify(None);
             }
-            if editor && (local || mods == 0 && map & 0x1010 != 0) && !self.used {
+            let confirm = mods == 0 && map & OPEN_SELECTED != 0 && !engine.down(32) && !right_down;
+            if editor && (local || mods == 0 && map & 0x1010 != 0 || confirm) && !self.used {
                 let press = NumberPress {
                     window,
                     generation,
@@ -369,6 +460,7 @@ impl Keys {
                     started: Instant::now(),
                     active: group,
                     armed: local,
+                    confirm,
                 };
                 press.notify(group);
                 self.number = Some(press);
@@ -376,7 +468,8 @@ impl Keys {
             let action = engine.edge(vk, true);
             if window != 0 && engine.prefix() && !engine.win() {
                 let mut press = SpacePress {
-                    target,
+                    origin: Stamp::at(target),
+                    generation: GENERATION.load(Acquire),
                     window,
                     space: vk,
                     recording,
@@ -392,13 +485,11 @@ impl Keys {
                 }
                 self.space = Some(press);
                 if vk == 32
-                    && mods == 2
                     && target != 0
                     && target != window
                     && !right_down
                     && action == Action::Consume
-                    && SPACE_MODS.load(Acquire) == 2
-                    && hand_off_ctrl()
+                    && managed(mods) != 0
                 {
                     self.native_space = true;
                     return Action::Pass;
@@ -412,14 +503,30 @@ impl Keys {
             engine.claim_panel_chord(vk);
             return Action::Consume;
         }
+        let mut tap = None;
         if let Some(press) = &self.number {
             if !press.current(target) || !down && is_space {
                 let press = self.number.take().unwrap();
                 press.notify(None);
-                if !press.current(target) || press.long() {
+                // The delay only distinguishes a plain space tap from viewing
+                // numbers. A real binding waits for a choice, a third key,
+                // cancellation or release, independent of the hint timer.
+                let bound = self.space.as_ref().is_some_and(SpacePress::bound_release);
+                if !press.current(target) || (!bound && press.suppress_space_tap()) {
                     self.space = None;
                     if engine.prefix() {
                         engine.claim_panel_chord(if engine.down(32) { 32 } else { 124 });
+                    }
+                } else if press.confirm && !bound {
+                    if let Some(space) = &self.space {
+                        if space.space == vk
+                            && space.current(target)
+                            && matches!(space.route, SpaceRoute::Pending)
+                        {
+                            tap = Some((space.origin, press.generation));
+                        } else if engine.prefix() {
+                            engine.claim_panel_chord(vk);
+                        }
                     }
                 }
             } else if down && !repeat && !modifier && !is_space {
@@ -443,11 +550,20 @@ impl Keys {
                 }
             }
         }
+        // A function mapping uses the same initial target as a third key.
+        // Do not silently restart a pending gesture on a different window.
+        let mut prefix = None;
         if let Some(press) = &self.space {
             let released = !down && vk == press.space;
             let next = down && !is_space && !modifier && (!repeat || press.pending());
-            if (released || next) && self.space.take().unwrap().finish(engine, target, vk) {
-                return Action::Consume;
+            if released || next {
+                let press = self.space.take().unwrap();
+                if press.finish(engine, target, vk) {
+                    return Action::Consume;
+                }
+                if next {
+                    prefix = Some(press);
+                }
             }
         }
         // Empty, disabled or IME-owned selections must never fall through
@@ -476,12 +592,15 @@ impl Keys {
             let window = WINDOW.load(Acquire);
             if window != 0 && launch == vk as u32 && engine.claim_panel_function(vk) {
                 if !repeat {
-                    unsafe {
-                        PostMessageW(
+                    if let Some(press) = prefix {
+                        press.send(super::prefs::SPACE, vk, target);
+                    } else {
+                        post(
                             window,
-                            windows_sys::Win32::UI::WindowsAndMessaging::WM_HOTKEY,
-                            33,
-                            0,
+                            super::prefs::SPACE,
+                            vk,
+                            GENERATION.load(Acquire),
+                            Request::new(View::Panel, target),
                         );
                     }
                 }
@@ -490,6 +609,22 @@ impl Keys {
             engine.functions = crate::host::FUNCTIONS.get();
         }
         let action = engine.edge(vk, down);
+        if let Some((origin, generation)) = tap {
+            // Let the engine balance the physical release and decide whether
+            // the tap survived a captured prefix before giving it to the UI.
+            if matches!(action, Action::Chord("Space") | Action::Candidate) {
+                post_tap(origin, generation, action == Action::Candidate);
+                return Action::Consume;
+            }
+        }
+        if let (Some(press), Action::Command(tool)) = (prefix, action) {
+            if !press.current(target) {
+                if let Some(view) = View::tool(tool) {
+                    crate::activation::Trace::start(view).mark("按键期间窗口或映射变化");
+                    return Action::Consume;
+                }
+            }
+        }
         if modifier && !repeat {
             let mods = engine.modifiers();
             if let Some(press) = &mut self.space {
@@ -500,6 +635,7 @@ impl Keys {
                 }
             }
             if let Some(press) = &mut self.number {
+                press.confirm = false;
                 let active = slot(press.map, mods);
                 if active != press.active {
                     press.active = active;

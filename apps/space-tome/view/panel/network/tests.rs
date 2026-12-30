@@ -602,6 +602,7 @@ pub(super) unsafe fn exercise(render: impl Fn(HWND, &str)) {
     assert_ne!(IsWindowVisible(h), 0);
     show(None).unwrap();
     SendMessageW(h, WM_ACTIVATE, 0, 0);
+    crate::popup::flush_blur(h);
     assert_ne!(IsWindowVisible(h), 0);
     fixed();
     render(h, "app-network-next");
@@ -702,6 +703,18 @@ pub(super) unsafe fn exercise(render: impl Fn(HWND, &str)) {
     render(h, "app-network-empty");
     SendMessageW(h, WM_KEYDOWN, VK_P as usize, 0);
     SendMessageW(h, WM_ACTIVATE, 0, 0);
+    crate::popup::flush_blur(h);
+    assert_eq!(IsWindowVisible(h), 0);
+    show(None).unwrap();
+    let stale = crate::popup::fixture_down(h, true).expect("temporary network must subscribe");
+    show(None).unwrap();
+    DispatchMessageW(&stale);
+    assert_ne!(
+        IsWindowVisible(h),
+        0,
+        "an earlier click cannot dismiss a new reveal"
+    );
+    DispatchMessageW(&crate::popup::fixture_down(h, true).unwrap());
     assert_eq!(IsWindowVisible(h), 0);
     show(None).unwrap();
     SendMessageW(h, WM_KEYDOWN, VK_ESCAPE as usize, 0);

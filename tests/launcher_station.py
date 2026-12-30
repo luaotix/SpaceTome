@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import uuid
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 
 from pairs_station import _launch, _api, _check, begin, ARTIFACTS, ROOT
 from daily_station import prepare, convert_profile
@@ -25,6 +25,7 @@ APPEARANCES = {
     "Nord": (1, 0x142d43, 0x101e30, 0x101e30, 1),
     "Glass": (3, 0xeaf1fc, 0xe1eafa, 0xf6f9ff, 2),
     "Senyu": (5, 0xeff8f1, 0xf8f8f2, 0xf8f8f2, 1),
+    "NordLight": (6, 0xd2deea, 0xbfcfe0, 0xbfcfe0, 1),
 }
 ROTATION = (*list(APPEARANCES)[1:], "Nord")
 
@@ -188,11 +189,38 @@ def exercise():
             assert owner(hwnd) == host.pid
             _check(post(hwnd, msg, wp, lp))
 
-        def key(code, target=None):
+        @contextmanager
+        def recording_state(modifier=None):
+            # Only share the private worker's input queue with this fixture.
+            pid = w.DWORD()
+            thread = get_pid(panel,c.byref(pid))
+            assert thread and pid.value == host.pid
+            tid = c.WinDLL("kernel32").GetCurrentThreadId()
+            attach = _api(u,"AttachThreadInput",w.BOOL,w.DWORD,w.DWORD,w.BOOL)
+            _check(attach(tid,thread,True))
+            try:
+                state = (c.c_ubyte*256)()
+                if modifier is not None:
+                    state[modifier] = state[{16:160,17:162,18:164}[modifier]] = 128
+                _check(u.SetKeyboardState(state))
+                yield
+            finally:
+                # Posted key messages do not release synthetic modifiers.
+                # Leave the shared private queue neutral before detaching.
+                try:
+                    _check(u.SetKeyboardState((c.c_ubyte * 256)()))
+                finally:
+                    _check(attach(tid,thread,False))
+
+        def key(code, target=None, *, modifier=None):
             hwnd = target or query
-            post_to(hwnd, 0x100, code)
-            post_to(hwnd, 0x101, code, 0xC0000001)
-            time.sleep(.045)
+            # A posted VK does not set the modifier state queried by the
+            # launcher. Give both launcher edits an explicit private state,
+            # including for an unmodified stroke after restarting the host.
+            with recording_state(modifier) if hwnd in (query, search) else nullcontext():
+                post_to(hwnd, 0x100, code)
+                post_to(hwnd, 0x101, code, 0xC0000001)
+                time.sleep(.045)
 
         def side(button, target=panel, *, command=False, frame=False):
             # Only synthetic input, directly to a window owned by the staged host.
@@ -285,9 +313,11 @@ def exercise():
             wait(lambda: not visible(panel), "hide")
 
         def options():
+            generation = value("Generation")
             tap((value("LogicalWidth") or 828) - 43, 44)
             shown(896, 724)
-            assert visible(search) and not visible(query)
+            wait(lambda: value("Generation") not in (0, generation) and value("Dashboard")
+                 and visible(search) and not visible(query), "new settings page ready")
 
         def value(key):
             return prop(panel, "SpaceTome.Fixture." + key) or 0
@@ -306,6 +336,109 @@ def exercise():
             raise
         print("PASS real service totals, clicks, manual writing and search focus")
         snap("quick")
+        # Feed the same physical edges as the resident, only to this
+        # private fixture. Verify the actual row committed by the launcher.
+        def edge(vk, down):
+            assert owner(panel)==host.pid and send(panel,0x8000+622,vk,down)==1
+        def mapped(*keys):
+            for down,order in ((1,keys),(0,reversed(keys))):
+                for vk in order:
+                    edge(vk,down)
+        def move_on_home(code, expected, name):
+            def snapshot():
+                return tuple(value(k) for k in ("Generation", "View", "Focus", "QuickItems", "Selected"))
+            before = snapshot()
+            assert before[-1] == 1 and before[2] and before[1] == 1, before
+            key(code)
+            try:
+                wait(lambda: value("Selected") == expected() and value("Focus"), name)
+            except AssertionError:
+                print("home selection", name, "before and after", before, snapshot(),
+                      "visible", bool(visible(panel)), "host", host.poll(), "edit length", len(text(query)))
+                raise
+
+        def first_pin():
+            # A cold start can resolve built-in tools before the synthetic
+            # applications. Require both a recent row and the full pin count.
+            pins = cfg()["Pins"]
+            wait(lambda: value("Focus") and value("QuickItems") >= len(pins) + 2,
+                 "recent and pinned applications loaded")
+            move_on_home(40, lambda: value("QuickItems") - len(pins) + 1, "down to first pin")
+            return pins[0]
+
+        def open_selected(item, *, paused=False, reopen=invoke):
+            before = cfg()
+            selected = value("Selected")
+            assert selected and value("Focus") and not text(query)
+            if paused:
+                key(32)
+            else:
+                edge(32,1)
+                assert visible(panel) and value("Selected")==selected
+                edge(32,0)
+            wait(hidden, "space on release opens the selected row")
+            after = cfg()
+            assert after["Recent"][0] == item
+            uses = before["Uses"].copy()
+            uses[item] = uses.get(item, 0) + 1
+            assert after["Uses"] == uses and before["History"] == after["History"]
+            reopen()
+            wait(lambda: visible(panel) and value("Selected")==1 and value("Focus"), "fresh home selection")
+
+        wait(lambda: value("Selected")==1 and value("QuickItems")>=8,"default first recent")
+        first_two = cfg()["Recent"][:2]
+        open_selected(first_two[0])
+        # Opening the second item moves it to the front. Check identity,
+        # counts and history on each reopen, including when pairs swap back.
+        for turn in range(5):
+            move_on_home(9, lambda: 2, "Tab before space")
+            open_selected(first_two[1 - turn % 2])
+        print("PASS five consecutive Tab and space launches follow the reordered recents")
+        open_selected(first_pin())
+        original = cfg()["Uses"]
+        edge(32,1)
+        wait(lambda:value("Numbers")==1, "plain space previews numbers")
+        edge(32,1)
+        edge(32,0)
+        wait(lambda:not value("Numbers") and value("Focus"), "hold release stays on home")
+        mapped(32,27)
+        send(panel,0x8000+327,0,value("Generation"))
+        time.sleep(.08)
+        assert visible(panel) and not text(query) and cfg()["Uses"]==original
+        edge(32,1)
+        set_edit(query,"ab")
+        wait(lambda:value("View")!=1, "typing while space is down")
+        edge(32,0)
+        send(query,0xb1,0,0)
+        key(32)
+        wait(lambda:text(query)==" ab", "space at the start of an existing query")
+        send(query,0xb1,2,2)
+        key(32)
+        wait(lambda:text(query)==" a b", "space inside an existing query")
+        set_edit(query," ")
+        send(query,0xb1,1,1)
+        key(32)
+        wait(lambda:text(query)=="  ", "whitespace is still an active search")
+        set_edit(query,"")
+        shown(828,434)
+        send(query,0x10d,0,0)  # WM_IME_STARTCOMPOSITION
+        mapped(32)
+        send(query,0x10e,0,0)  # WM_IME_ENDCOMPOSITION
+        time.sleep(.08)
+        assert visible(panel) and value("Focus") and not text(query) and cfg()["Uses"]==original
+        post_to(frame,0x8001,103)
+        wait(lambda:prop(frame,"SpaceTome.KeyControl.Paused"), "pause for native tap")
+        move_on_home(9, lambda: 2, "Tab during pause")
+        open_selected(cfg()["Recent"][1],paused=True)
+        set_edit(query,"ab")
+        send(query,0xb1,1,1)
+        key(32)
+        wait(lambda:text(query)=="a b","paused native space stays in search")
+        set_edit(query,"")
+        shown(828,434)
+        post_to(frame,0x8001,103)
+        wait(lambda:not prop(frame,"SpaceTome.KeyControl.Paused"), "resume after home space")
+        print("PASS space confirms once on default, Tab or pinned row, hold, Esc, IME, stale edit, ordinary text and pause")
         generation = value("Generation")
         post_to(panel,0x8000+319,1,generation)
         post_to(panel,0x8000+319,0,generation)
@@ -445,29 +578,6 @@ def exercise():
         tap(98,266)
         def functions():
             return cfg()["ModuleKeys"]
-
-        @contextmanager
-        def recording_state(modifier=None):
-            # Only share the private worker's input queue with this fixture.
-            pid = w.DWORD()
-            thread = get_pid(panel,c.byref(pid))
-            assert thread and pid.value == host.pid
-            tid = c.WinDLL("kernel32").GetCurrentThreadId()
-            attach = _api(u,"AttachThreadInput",w.BOOL,w.DWORD,w.DWORD,w.BOOL)
-            _check(attach(tid,thread,True))
-            try:
-                state = (c.c_ubyte*256)()
-                if modifier is not None:
-                    state[modifier] = state[{16:160,17:162,18:164}[modifier]] = 128
-                _check(u.SetKeyboardState(state))
-                yield
-            finally:
-                # Posted key messages do not release synthetic modifiers.
-                # Leave the shared private queue neutral before detaching.
-                try:
-                    _check(u.SetKeyboardState((c.c_ubyte * 256)()))
-                finally:
-                    _check(attach(tid,thread,False))
 
         def plain_key(code):
             with recording_state():
@@ -641,8 +751,7 @@ def exercise():
         reopen_settings()
         key(27,search)
         shown(828,434)
-        with recording_state():
-            key(0x77)
+        key(0x77)
         wait(lambda:value("Selected")==2 and value("Focus"),"use remapped next key")
         options()
         set_edit(search,"F8")
@@ -775,6 +884,13 @@ def exercise():
         key(8)
         wait(lambda:not text(query) and value("View")==1, "native backspace restores home")
         print("PASS launcher native editing, no local remapping, selection, undo, repeats and pause")
+        key(9)
+        key(9)
+        wait(lambda:value("Selected")==3,"third recent")
+        key(9, modifier=16)
+        wait(lambda:value("Selected")==2 and value("Focus"),"reverse Tab before space")
+        open_selected(cfg()["Recent"][1])
+        print("PASS Shift+Tab then space confirms second recent")
         set_edit(query, "知乎")
         shown(828, 144)
         snap("site")
@@ -782,6 +898,8 @@ def exercise():
         wait(lambda: not visible(panel), "website Enter")
         assert cfg()["Recent"][0] == "site:aa" and cfg()["Uses"]["site:aa"] == 8
         invoke()
+        open_selected("site:aa")
+        print("PASS space reopens the recent website with no new query")
         set_edit(query, "网盘")
         shown(828, 618)
         snap("matches")
@@ -881,7 +999,7 @@ def exercise():
         post_to(frame,0x8001,41)
         layout=wait(lambda:find("SpaceLayout.Window",None),"layout for theme sync")
         def layout_theme(expected):
-            index=("Nord","Mist","Glass","White","Senyu").index(expected)+1
+            index=("Nord","Mist","Glass","White","Senyu","NordLight").index(expected)+1
             wait(lambda: visible(layout) and prop(layout,"SpaceLayout.Theme")==index,
                  "layout follows "+expected, 3)
         initial_theme=cfg()["Theme"]
@@ -957,12 +1075,18 @@ def exercise():
                 set_edit(search,"晨雾青")
                 wait(lambda:value("ThemeResults")==1,"parked theme is absent")
                 set_edit(search,"浅色")
-                wait(lambda:value("ThemeResults")==3,"two light themes")
+                wait(lambda:value("ThemeResults")==4,"three light themes")
                 set_edit(search,"浅色 玻璃")
                 wait(lambda:value("ThemeResults")==2,"only active light theme matches")
                 key(13,search)
             elif theme=="Senyu":
                 tap(391,530)  # first column of the second gallery row
+            elif theme=="NordLight":
+                set_edit(search,"Nord")
+                wait(lambda:value("ThemeResults")==3,"both Nord themes")
+                set_edit(search,"Nord 浅色")
+                wait(lambda:value("ThemeResults")==2,"Nord light only")
+                key(13,search)
             else:
                 tap(391,294)
             wait(lambda: appearance_path.is_file() and suite_theme()["Theme"]==theme,"theme applied")
@@ -1013,7 +1137,7 @@ def exercise():
             tap(775,105)
             shown(828,434)
             print("PASS native corners on settings, quick and expanded", theme, "DWM layer", frosted)
-            if theme in ("Nord","Senyu"):
+            if theme in ("Nord","Senyu","NordLight"):
                 # The full-window panorama also underlies the native EDIT.
                 # Entering a query must not move or grow the text field.
                 home_width = dims(query)[0]
@@ -1101,24 +1225,20 @@ def exercise():
         wait(lambda:value("Selected")==14,"last pin")
         key(9)
         wait(lambda:value("Selected")==1 and value("Focus"),"Tab wraps and keeps focus")
-        with recording_state(16):
-            key(9)
+        key(9, modifier=16)
         wait(lambda:value("Selected")==14 and value("Focus"),"reverse Tab wraps")
         key(9)
         set_edit(query,"网盘")
         shown(630,618)
-        with recording_state(16):
-            key(9)
+        key(9, modifier=16)
         wait(lambda:value("Selected")==10,"reverse Tab through page")
         key(9)
         wait(lambda:value("Selected")==1 and value("Start")==1,"Tab wraps on page")
         set_edit(query,"")
         shown(630,482)
-        with recording_state(17):
-            key(69)
+        key(69, modifier=17)
         wait(lambda:value("FileMode"),"Ctrl+E enters Everything")
-        with recording_state(17):
-            key(69)
+        key(69, modifier=17)
         shown(630,482)
         print("PASS single-row overflow, two-row drag, arrow keys, Tab, Shift+Tab and Ctrl+E")
         options()
@@ -1129,6 +1249,8 @@ def exercise():
         shown(630,338)
         key(39)
         wait(lambda:value("Selected")==2,"select second pin without recent")
+        open_selected(pins[1], reopen=toggle_launcher)
+        shown(630,338)
         assert cfg()["Pins"]==pins
         options()
         home_settings()
@@ -1139,7 +1261,18 @@ def exercise():
         key(39)
         key(13)
         shown(630,146)
-        assert cfg()["Pins"]==pins
+        empty_home = cfg()["Uses"]
+        assert not value("QuickItems")
+        mapped(32)
+        # The isolated reducer never sends text to the OS. Deliver the space
+        # through the real edit after any queued command and wait for its input.
+        key(32)
+        wait(lambda: visible(panel) and text(query) == " " and value("View") == 0,
+             "space with no selectable entries")
+        set_edit(query, "")
+        shown(630,146)
+        assert cfg()["Uses"] == empty_home and cfg()["Pins"] == pins
+        print("PASS space opens a pin without recents and never opens from an empty grid")
         options()
         home_settings()
         tap(709,495)
@@ -1499,7 +1632,7 @@ def exercise():
             if rendered_motion(panel)==4:
                 print("System animations unavailable in this station")
                 return
-            level=1+int(theme in ("Nord", "Senyu"))
+            level=1+int(theme in ("Nord", "Senyu", "NordLight"))
             handles=(panel,sound,network,layout)
             want=[level,2 if fixed else level,level,level]
             def levels():
@@ -1585,6 +1718,8 @@ def exercise():
         leave_modules()
         verify_theme("Senyu")
         post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+        wait(lambda:suite_theme()["Theme"]=="NordLight","rotate through winter fjord")
+        post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
         verify_theme("Nord")
         print("PASS same visible mixer freezes its actual header on Nord and rejoins Senyu")
         options()
@@ -1592,7 +1727,7 @@ def exercise():
         appearance_home()
         assert suite_theme()["Motion"]=="Subtle"
         if rendered_motion(panel)!=4:
-            for seq,(level,ix) in enumerate((("Off",0),("Natural",2),("Subtle",1)),9):
+            for seq,(level,ix) in enumerate((("Off",0),("Natural",2),("Subtle",1)),len(snapshots)+1):
                 motion(level)
                 wait(lambda:prop(panel,"SpaceTome.Launcher.ThemeMotion")==ix+1,"live launcher motion")
                 wait(lambda:prop(studio,"SpaceTome.Color.Motion")==ix+1,"live picker motion")
@@ -1686,6 +1821,11 @@ def exercise():
         press_editor(268,227)
         press_editor(147,93)
         press_editor(335,402)
+        # Exercise both former ceilings, then press each disabled '+' again.
+        # Neither the committed fonts nor a live editing draft may change yet.
+        for y,steps in [(271,11),(315,10)]:
+            for _ in range(steps):
+                press_editor(343,y)
         assert probe_fonts()==1
         assert edit_font(clip_text)==face_before
         press_editor(303,533)
@@ -1694,11 +1834,28 @@ def exercise():
         assert page_is(2) and rendered(studio,0x236a8e)
         appearance=json.loads((work/"Profile/Config/SpaceKeys/panel.json").read_text("utf-8-sig"))
         assert appearance["bold"] and appearance["font"]!=appearance["digits"]
+        assert (appearance["body"], appearance["secondary"]) == (30, 26)
         wait(lambda:edit_font(clip_text)[2]==700,"saved bold on the still-open clip editor")
         face,px,_=edit_font(clip_text)
         assert face==appearance['font'] and px==face_before[1], (face,px,face_before,appearance['font'])
         assert visible(clip_text) and get_child(clip,503)==clip_text
         assert send(clip_text,0xb0,0,0)==held and text(clip_text)==body(tags[0])
+        # Reopen the saved style, step down from both limits and restore
+        # default sizes before other tests that assert the default geometry.
+        wait(lambda:visible(search),"host search after save")
+        set_edit(search,"SpaceColor")
+        key(13,search)
+        wait(lambda:visible(editor) and "面板外观" in text(editor),"reopen large typography")
+        for y,steps in [(271,10),(315,9)]:
+            for _ in range(steps):
+                press_editor(243,y)
+        press_editor(303,533)
+        wait(lambda:not visible(editor),"restore text sizes")
+        restored=json.loads((work/"Profile/Config/SpaceKeys/panel.json").read_text("utf-8-sig"))
+        assert restored==dict(appearance,body=20,secondary=17)
+        assert probe_fonts()==2 and page_is(2) and rendered(studio,0x236a8e)
+        assert send(clip_text,0xb0,0,0)==held and text(clip_text)==body(tags[0])
+        print("PASS 30/26 size limits save, reopen and decrease without a font, sample or draft reset")
         # Leave the settings page before returning focus to the held clip
         # draft, so the launcher's restore-last-page option remains testable.
         if visible(panel):
@@ -1719,8 +1876,20 @@ def exercise():
         early = wait(lambda:owned("ColorStudio"),"opening studio")
         post_to(early,0x10)
         wait(lambda:closed("ColorStudio"),"close during initialization")
-        studio = launch_editor()
-        wait(lambda:rendered(studio,0x236a8e),"ready after early close",22)
+        # A delayed WebView ready must not unminimize the editor. Only a
+        # second, explicit launch may restore it, keeping the same HWND.
+        minimize = _api(u, "ShowWindowAsync", w.BOOL, w.HWND, c.c_int)
+        iconic = _api(u, "IsIconic", w.BOOL, w.HWND)
+        post_to(frame,0x8001,422)
+        studio = wait(lambda:owned("ColorStudio"), "fresh studio")
+        assert not prop(studio, "SpaceTome.Test.ColorReady")
+        _check(minimize(studio,7))  # SW_SHOWMINNOACTIVE, private station only
+        wait(lambda:iconic(studio), "minimized while loading")
+        wait(lambda:prop(studio, "SpaceTome.Test.ColorReady"), "ready while minimized",22)
+        assert iconic(studio), "a late page callback restored the editor"
+        assert launch_editor()==studio
+        wait(lambda:not iconic(studio) and rendered(studio,0x236a8e),"ready after early close",22)
+        print("PASS late WebView ready leaves the studio minimized until the next explicit launch")
         post_to(studio,0x10)
         wait(lambda:closed("ColorStudio"),"final studio close")
         print("PASS special install path, early close, close during pick and blank lines in favorites")
@@ -1909,25 +2078,71 @@ def exercise():
         panel=wait(lambda:owned("Launcher"),"restart launcher")
         wait(lambda:prop(panel,"SpaceTome.Launcher.ConfigLoaded")==1,"reload settings")
         query,search=[get_child(panel,i) for i in range(700,702)]
-        post_to(panel,0x8000+317,2,32)
+        # This is the restarted, private host. An old raw CHORD must not
+        # work. Feed each edge to the same reducer used by global mappings.
+        assert owner(panel)==host.pid and not visible(panel)
+        send(panel,0x8000+317,2,32)
+        assert not visible(panel), "unticketed launch accepted"
+        def ctrl_space():
+            mapped(0xA2,0x20)
+        def settings_chord():
+            mapped(0xA2,0x20,0x54)
+        ctrl_space()
         shown(900,376)
-        wait(lambda:value("Focus") and value("QuickItems")>=8,"reloaded quick grid")
-        with recording_state():
-            key(0x77)
+        open_selected(first_pin(),reopen=ctrl_space)
+        open_selected(cfg()["Pins"][0],reopen=ctrl_space)
+        print("PASS Ctrl+Space, release both keys, space confirms first recent with digit prefix remapped")
+        key(0x77)
         wait(lambda:value("Selected")==2,"remapped Tab after restart")
         expect_prefix(68,17)
         assert all(cfg()[k]==saved[k] for k in ("Summary","Pins","History","ModuleKeys","PanelKeys","Hotkey","ResumeSeconds"))
         assert cfg()["ResumeSeconds"]==60
-        post_to(panel,0x8000+317,2,32)
-        wait(lambda:not visible(panel),"configured Ctrl+Space closes the panel")
-        post_to(panel,0x8000+317,18,84)
+        # Hold the actual shared prefix through its number hint, including a
+        # hold longer than the queue timeout. Only the completed gesture ages.
+        def hold(first, second):
+            edge(first,1)
+            edge(second,1)
+            wait(lambda:value("Numbers")==2 and value("Focus"),"pinned hints after delay")
+            for _ in range(4):
+                edge(0x20,1)
+            assert visible(panel) and value("Numbers")==2
+        assert cfg()["NumberDelay"] == 180
+        hold(0xA2,0x20)
+        time.sleep(.45)
+        edge(0x20,0)
+        wait(hidden,"long hold without a digit closes, keeping Ctrl down")
+        edge(0x20,1)
+        edge(0x20,0)
+        wait(lambda:visible(panel) and value("Focus") and value("Selected")==2,"second tap resumes selection")
+        edge(0xA2,0)
+        hold(0x20,0xA3)
+        edge(0xA3,0)
+        edge(0x20,0)
+        wait(hidden,"space first, release right Ctrl first after hints")
+        mapped(0x20,0xA3)
+        wait(lambda:visible(panel) and value("Focus"),"reverse order recall")
+        hold(0xA2,0x20)
+        for key_code in (27,0x20,0xA2):
+            if key_code == 27:
+                edge(key_code,1)
+            edge(key_code,0)
+        wait(lambda:visible(panel) and not value("Numbers"),"Esc cancels the held prefix")
+        assert value("Selected")==2 and not text(query)
+        hold(0x20,0xA2)
+        edge(0x54,1)
+        edge(0x54,0)
+        edge(0x20,0)
+        edge(0xA2,0)
+        wait(lambda:visible(search) and value("Dashboard"),"Ctrl+Space+T after the hint")
+        settings_chord()
+        wait(hidden,"same module shortcut dismisses settings")
+        print("PASS real 180 ms pinned hints, long hold, repeat, held Ctrl, reverse order, Esc, third key and module toggle")
+        settings_chord()
         wait(lambda:visible(search) and value("Dashboard"),"Ctrl+Space+T after restart")
         duration(639,30)
         tap(98,266)
         tap(849,201)
         wait(lambda:value("KeyOffset")==3,"key offset before Ctrl+Space")
-        def ctrl_space():
-            post_to(panel,0x8000+317,2,32)
         ctrl_space()
         wait(lambda:not visible(panel),"Ctrl+Space dismisses settings")
         ctrl_space()
@@ -1953,7 +2168,7 @@ def exercise():
             print("PASS Ctrl+Space fresh home after real timeout", round(time.monotonic()-start,2), "seconds")
             close()
         print("PASS Ctrl+Space toggles settings, duration persisted, no cross-restart page")
-        print("PASS settings restart, custom next key, Ctrl+Space and Ctrl+Space+T")
+        print("PASS settings restart, raw CHORD rejected, custom next key, both Ctrl+Space orders and Ctrl+Space+T")
         # A damaged reload must also guard ordinary settings writes. Only
         # a complete, validated reread may advance the stored revision.
         prior = cfg()
@@ -1961,7 +2176,7 @@ def exercise():
         pref.write_bytes(b"{")
         post_to(frame, 0x8001, 104)
         wait(lambda: not prop(panel, marker), "failed live reload blocks saves")
-        post_to(panel, 0x8000+317, 18, 84)
+        settings_chord()
         wait(lambda: visible(search) and value("Dashboard"), "old shortcut preserved")
         tap(723, 454)
         close()
@@ -1970,7 +2185,7 @@ def exercise():
         pref.write_text(json.dumps(prior,ensure_ascii=False),encoding="utf-8")
         post_to(frame, 0x8001, 104)
         wait(lambda: prop(panel, marker)==1, "validated live recovery")
-        post_to(panel, 0x8000+317, 18, 84)
+        settings_chord()
         wait(lambda: visible(search) and value("Dashboard"), "settings after recovery")
         duration(723,60)
         assert cfg()["History"] == ["external history"]
@@ -2032,16 +2247,32 @@ def exercise():
             dialog=wait(lambda:find("#32770",None),"native keyboard JSON dialog",8)
             assert owner(dialog)==host.pid
             try:
-                edit=wait(lambda:local_file_edit(dialog),"visible filename in native picker")
+                # The shell can expose a transient EDIT while constructing the
+                # picker. Require the same enabled input on consecutive turns.
+                enabled=_api(u,"IsWindowEnabled",w.BOOL,w.HWND)
+                previous=None
+                def ready_filename():
+                    nonlocal previous
+                    assert host.poll() is None, ("picker process exited",host.returncode)
+                    edit=local_file_edit(dialog) if visible(dialog) and enabled(dialog) else None
+                    stable=edit and edit==previous and enabled(edit)
+                    previous=edit
+                    return edit if stable else None
+                edit=wait(ready_filename,"ready filename in native picker")
                 assert owner(edit)==host.pid and sample.parent==work
-                set_edit(edit,str(sample))
+                try:
+                    set_edit(edit,str(sample))
+                except (OSError,AssertionError):
+                    print("filename input",bool(visible(edit)),bool(enabled(edit)),
+                          "same control",edit==local_file_edit(dialog),"exit",host.poll())
+                    raise
                 post_to(dialog,0x111,1,get_child(dialog,1) or 0)
                 wait(lambda:not visible(dialog),"keyboard selection confirmed")
             finally:
                 if visible(dialog):post_to(dialog,0x10)
 
         modes=pref.with_name("modes.json")
-        post_to(panel,0x8000+317,18,84)
+        settings_chord()
         wait(lambda:visible(search) and value("Dashboard"),"keyboard test settings")
         tap(86,330)
         wait(lambda:value("KeyboardLayout")==1,"ordinary control section")

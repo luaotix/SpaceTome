@@ -13,11 +13,16 @@ pub(crate) unsafe fn check(h: HWND, name: &str, patches: usize) {
 pub(crate) unsafe fn check_home(
     h: HWND,
     count: usize,
-    lake: bool,
+    art: space_theme::Art,
     current: impl Fn() -> Option<usize>,
 ) {
+    let (name, patches) = match art {
+        space_theme::Art::Lake => ("lake", 1),
+        space_theme::Art::Snow => ("snow", 1),
+        _ => ("home", 3),
+    };
     if !motion::allowed() {
-        return check(h, "home", 3);
+        return check(h, name, patches);
     }
     let mut order = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -37,13 +42,8 @@ pub(crate) unsafe fn check_home(
         assert!(index < count && (count == 1 || order.last() != Some(&index)));
         order.push(index);
         if seen.insert(index) {
-            println!("OPENING {index} lake={lake}");
-            check_scene(
-                h,
-                if lake { "lake" } else { "home" },
-                if lake { 1 } else { 3 },
-                Some(index),
-            );
+            println!("OPENING {index} scene={name}");
+            check_scene(h, name, patches, Some(index));
             assert_eq!(current(), Some(index));
         }
     }
@@ -145,6 +145,7 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
         copy()
     };
     let lake = name == "lake";
+    let snow = name == "snow";
     let a = sample(0);
     let quarter = sample(250);
     let b = sample(500);
@@ -160,7 +161,7 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
         let row = i / w as usize;
         let opening = quarter[i];
         let channel = |v: u32| {
-            ((v >> if lake || name.starts_with("mist-") {
+            ((v >> if lake || snow || name.starts_with("mist-") {
                 16
             } else {
                 8
@@ -184,7 +185,7 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
                 peak = peak.max(((rgb >> shift) as u8).abs_diff((color >> shift) as u8));
             }
         }
-        if name == "home" || lake {
+        if name == "home" || lake || snow {
             assert!(row >= 64 * w as usize / 828, "native search hint changed");
         } else {
             assert!(
@@ -197,6 +198,8 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
         changed > 20
             && if name == "home" {
                 peak >= 60
+            } else if snow {
+                peak >= 18
             } else if lake {
                 peak >= 19
             } else {
@@ -208,6 +211,8 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
     // Scale the visible-area thresholds to the test monitor's DPI.
     let target = if name == "home" {
         size / 300
+    } else if snow {
+        size / 9000
     } else if lake {
         size / 1800
     } else {
@@ -217,8 +222,10 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
     assert!(early > target && rise > target && fall > target);
     println!("PASS {name} {w}x{height} repeated phase, {changed} animated pixels, max RGB deviation {peak}, focus unchanged");
     let output = std::env::var("SPACE_MOTION_SAMPLES").unwrap_or_default();
-    if let Some(index) = opening.filter(|_| {
-        if lake {
+    if let Some(index) = opening.filter(|index| {
+        if snow {
+            output == "NordLight" && *index == 0
+        } else if lake {
             output == "Senyu"
         } else {
             output == "all"
@@ -228,7 +235,8 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
         // Pixel conversion is confined to the export, outside timing samples.
         let root = crate::test_output::root().join(format!("opening-{index}"));
         std::fs::create_dir(&root).unwrap();
-        for frame in 0..72 {
+        let frames = if snow { 168 } else { 72 };
+        for frame in 0..frames {
             let pixels = sample(frame * 1000 / 24);
             let rgb: Vec<_> = pixels
                 .into_iter()
@@ -241,8 +249,8 @@ unsafe fn check_scene(h: HWND, name: &str, patches: usize, opening: Option<usize
             png.set_compression(png::Compression::Fast);
             png.write_header().unwrap().write_image_data(&rgb).unwrap();
         }
-        println!("SAMPLES {index} {w} {height} 24 72");
-    } else if !lake && opening == Some(0) && output == "1" {
+        println!("SAMPLES {index} {w} {height} 24 {frames}");
+    } else if name == "home" && opening == Some(0) && output == "1" {
         // Opt-in only. Keep the raw stream inside the ephemeral run directory.
         use std::io::{BufWriter, Write};
         let file = std::fs::File::create(crate::test_output::root().join("motion.raw")).unwrap();
