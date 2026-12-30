@@ -20,7 +20,7 @@ pub(in crate::ui) enum Glyph {
     Layout,
     Auto,
     Info,
-    Tack,
+    _Tack, // Reserved slot in the legacy bitmap strip.
     Minus,
     Cross,
     Folder,
@@ -40,7 +40,7 @@ pub(in crate::ui) enum Glyph {
     Group,
     Layers,
     Single,
-    Theme,
+    _Theme,
     Max,
     Play,
     Restore,
@@ -65,6 +65,7 @@ pub(in crate::ui) trait Surface {
     fn focus(&self, _: R) {}
     fn icon(&mut self, _: i32, _: i32, _: i32, _: &str, _: &str) {}
     fn symbol(&self, _: R, _: Glyph, _: u32, _: (i32, i32)) {}
+    fn window_icon(&mut self, _: R, _: Act, _: bool, _: u32) {}
     fn landscape(&self, _: R) {}
     fn overlay(&self, _: R, _: u32, _: u8) {}
     fn gradient(&self, _: R, _: space_theme::Mesh, _: i32) {}
@@ -421,11 +422,35 @@ mod tests {
         state.overlay = Overlay::Naming(Naming::Plan(0));
         state.layout = page(&state, viewport, 10);
         assert_eq!(state.tab_order(), [Act::Ok]);
-        assert!(state.layout.bounds(Maximize).is_some());
+        assert!(state.layout.bounds(Maximize).is_none());
+        assert!(state.layout.bounds(Pin).is_some());
+        state.pin = true;
+        let pinned = page(&state, viewport, 10);
+        assert!(pinned.bounds(Maximize).is_some());
         assert!(!state.overlay.allows(Delete(0)));
         assert_eq!(state.layout.bounds(Menu(Tools::Themes)), None);
     }
 
+    #[test]
+    fn title_controls_follow_residency_even_at_minimum_width() {
+        for desktop in [true, false] {
+            let mut state = State::new(desktop);
+            for w in [684, 1136] {
+                for pinned in [false, true, false] {
+                    state.pin = pinned;
+                    let layout = page(&state, Viewport::new(w, 844, 96), 10);
+                    for op in [Menu(Tools::Themes), Pin, Min, Maximize, Close] {
+                        let b = layout.bounds(op);
+                        assert_eq!(b.is_some(), pinned || matches!(op, Pin | Menu(_)));
+                        if let Some(b) = b {
+                            let (x, y) = b.center();
+                            assert_eq!(layout.hit(x, y), Some(op));
+                        }
+                    }
+                }
+            }
+        }
+    }
     #[test]
     fn real_page_tracks_title_width_naming_and_clamped_menu_without_a_window() {
         let mut state = State::new(true);

@@ -29,7 +29,8 @@ DATA_INPUTS = {"crates/core/shortcut-actions.json", "scripts/guide/example.json"
                "scripts/sdk.json", "scripts/source-inputs.json", "docs/examples/alice.json",
                "web/package.json", "web/tests/WritingStats.template.json", "web/tsconfig.json",
                "web/pnpm-lock.yaml", "apps/space-tome/clip/catalog/emoji.tsv",
-               "apps/space-tome/clip/catalog/symbols.tsv"}
+               "apps/space-tome/clip/catalog/symbols.tsv",
+               "apps/space-tome/view/picker/editor/colors.tsv"}
 
 
 def sha(path):

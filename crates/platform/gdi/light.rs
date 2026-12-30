@@ -1,5 +1,5 @@
 //! A small decorative light layer for a window-wide gradient. The renderer
-//! accepts only RGB values and pixels. Native controls and the WebView use
+//! accepts only RGB values and pixels. Native controls use
 //! the same drawing at their own scale, including fractional display DPIs.
 use super::*;
 use std::cell::RefCell;

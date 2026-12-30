@@ -296,6 +296,12 @@ impl State {
         };
         let tab = p.tab;
         let value = text.to_owned();
+        if !copy && self.has_editor() {
+            if self.insert(&value) {
+                self.submit(Job::UsedTool(tab, value));
+            }
+            return;
+        }
         let seq = native::sequence();
         if !copy {
             if !self.target.valid() || self.target.hwnd == self.hwnd() {

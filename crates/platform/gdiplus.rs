@@ -47,6 +47,55 @@ impl Drop for Graphics {
     }
 }
 impl Graphics {
+    /// Shared window pin. The caller supplies logical coordinates and theme ink.
+    pub fn pin(&self, center: (f32, f32), s: f32, size: f32, pinned: bool, ink: u32) {
+        let (x, y) = center;
+        let color = 0xff000000 | ink;
+        // The loose pin leans to the right. An upright, solid head marks a pinned window.
+        let (cos, sin) = if pinned { (1., 0.) } else { (0.8, 0.6) };
+        let point = |a: f32, b: f32| {
+            (
+                (x + size * (cos * a - sin * b)) * s,
+                (y + size * (sin * a + cos * b)) * s,
+            )
+        };
+        let outline = [
+            (-4.5, -8.),
+            (4.5, -8.),
+            (4.5, -6.5),
+            (3.3, -6.),
+            (3.8, -0.8),
+            (6.4, 1.6),
+            (6.4, 2.6),
+            (-6.4, 2.6),
+            (-6.4, 1.6),
+            (-3.8, -0.8),
+            (-3.3, -6.),
+            (-4.5, -6.5),
+        ];
+        unsafe {
+            let Some(path) = Path::new() else {
+                return;
+            };
+            gp::GdipSetPenWidth(self.pen(), 1.55 * s * size.sqrt());
+            gp::GdipSetPenColor(self.pen(), color);
+            for pair in outline.windows(2) {
+                let (x, y) = point(pair[0].0, pair[0].1);
+                let (u, w) = point(pair[1].0, pair[1].1);
+                gp::GdipAddPathLine(path.raw(), x, y, u, w);
+            }
+            gp::GdipClosePathFigure(path.raw());
+            if pinned {
+                gp::GdipSetSolidFillColor(self.brush(), color);
+                gp::GdipFillPath(self.graphics(), self.brush(), path.raw());
+            }
+            gp::GdipDrawPath(self.graphics(), self.pen(), path.raw());
+            let (x, y) = point(0., 2.6);
+            let (u, w) = point(0., 9.);
+            gp::GdipDrawLine(self.graphics(), self.pen(), x, y, u, w);
+        }
+    }
+
     /// # Safety
     /// The DC and GDI+ session must outlive this graphics context.
     pub unsafe fn new(dc: HDC) -> Option<Self> {

@@ -187,6 +187,29 @@ impl Canvas {
         self.hits.push((b, op));
         self.hot == Some(op)
     }
+    pub(super) fn window_pin(&mut self, b: B, pinned: bool) {
+        let hot = self.hit(b, Op::Pin);
+        if self.dc == 0 {
+            return;
+        }
+        if hot {
+            self.rect(b, HOVER, 7);
+        }
+        if let Some(g) = unsafe { Graphics::new(self.dc) } {
+            let ink = if pinned || hot {
+                self.palette.strong
+            } else {
+                self.palette.soft
+            };
+            g.pin(
+                ((b.0 + b.2 / 2) as f32, (b.1 + b.3 / 2) as f32),
+                self.s as f32,
+                1.,
+                pinned,
+                ink,
+            );
+        }
+    }
     pub(super) fn glyph(&mut self, area: B, op: Op, glyph: &str, color: u32) {
         if self.hit(area, op) {
             self.rect(area, if op == Op::Hide { DANGER } else { SELECT }, 7);

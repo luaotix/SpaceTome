@@ -177,10 +177,11 @@ pub(super) fn fixture_edge(h: HWND, key: usize, down: isize) -> isize {
         static INPUT: std::cell::RefCell<(Keys, Engine)> =
             std::cell::RefCell::new((Keys::default(), Engine::new(Default::default())));
     }
+    let active = unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() };
     let target = if space_platform::activation::visible(h) {
         h
     } else {
-        0
+        active
     };
     INPUT.with(|input| {
         let Ok(mut value) = input.try_borrow_mut() else {
@@ -188,7 +189,16 @@ pub(super) fn fixture_edge(h: HWND, key: usize, down: isize) -> isize {
         };
         let (keys, engine) = &mut *value;
         let repeat = down == 1 && engine.down(key as u16);
-        let _ = keys.edge(engine, target, key as u16, down == 1, repeat);
+        let action = keys.edge(engine, target, key as u16, down == 1, repeat);
+        if matches!(action, Action::Command(space_core::engine::Tool::Snippets)) {
+            Request::new(View::Clip, target).toggle().deliver(|| {
+                if crate::shortcuts::routing::allowed(target, None) {
+                    unsafe {
+                        crate::frame::queue(crate::commands::SNIPPETS);
+                    }
+                }
+            });
+        }
         1
     })
 }

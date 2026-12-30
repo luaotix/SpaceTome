@@ -10,6 +10,7 @@ mod batch;
 mod collection;
 mod edit;
 mod events;
+mod handoff;
 mod history;
 mod layout;
 mod menu;
@@ -69,6 +70,21 @@ pub(super) fn visible() -> bool {
     let h = HANDLE.load(Ordering::Acquire);
     h != 0 && unsafe { GetWindowLongW(h, GWL_STYLE) as u32 & WS_VISIBLE != 0 }
 }
+pub(crate) fn shortcut_busy() -> bool {
+    with(|s| s.protected()).unwrap_or(true)
+}
+pub(crate) fn toggle_pin(h: HWND) {
+    if owns(h) {
+        with(|s| s.run(Op::Pin));
+    }
+}
+pub(super) fn switch(id: u16) {
+    with(|s| {
+        if s.invoke(id, None) {
+            crate::activation::finish("已切换页面");
+        }
+    });
+}
 pub(super) fn close() {
     crate::activation::cancel(HANDLE.swap(0, Ordering::AcqRel));
     VIEW.with(|v| drop(v.borrow_mut().take()));
@@ -89,6 +105,9 @@ pub(super) fn open(
     id: u16,
     label: Option<u32>,
 ) -> Output<()> {
+    // Capture while the invoking control still owns focus. Creating the
+    // chooser or changing its page can synchronously move that focus.
+    let field = handoff::Field::capture(target);
     if HANDLE.load(Ordering::Acquire) == 0 {
         let state = unsafe { State::create(target)? };
         HANDLE.store(state.hwnd(), Ordering::Release);
@@ -106,8 +125,8 @@ pub(super) fn open(
             return None;
         }
         // A local page change never makes the clipboard its own paste target.
-        if target != h && target != 0 && !editing {
-            s.target = Target::new(target);
+        if target != h && !editing {
+            s.set_destination(target, field);
         }
         if let Some(msg) = message {
             s.note(msg);
@@ -130,6 +149,10 @@ pub(super) fn open(
         unsafe {
             PostMessageW(h, REDRAW, 0, 0);
         }
+    } else {
+        with(|s| {
+            s.take_editor();
+        });
     }
     Ok(())
 }
@@ -176,7 +199,7 @@ pub(super) fn filter(msg: &MSG) -> bool {
     {
         return true;
     }
-    with(|s| s.key(msg.wParam as u16, msg.hwnd, msg.lParam & (1 << 30) != 0)).unwrap_or(false)
+    with(|s| s.key(msg.wParam as u16, msg.hwnd)).unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -194,7 +217,23 @@ pub(crate) fn exercise_popup(target: HWND) {
         panels: [emoji, symbols],
         ..Default::default()
     });
-    let local = |key, repeat| with(|s| s.local_reveal(key, repeat)).unwrap();
+    let was_enabled = super::reveal::enabled();
+    super::control(false);
+    assert!(super::host_binding(history).is_none());
+    assert!(super::host_binding(emoji).is_none());
+    super::control(true);
+    let local = |key, repeat: bool| {
+        let Some(id) = super::host_binding(key) else {
+            return false;
+        };
+        if !repeat {
+            crate::activation::Request::from_message(crate::activation::CLIP)
+                .unwrap()
+                .toggle()
+                .deliver(|| super::from_host(h, id));
+        }
+        true
+    };
     assert!(local(history, true) && visible(), "held key must not close");
     with(|s| s.shelf(Shelf::Slots)).unwrap();
     assert!(local(history, false) && visible());
@@ -235,6 +274,7 @@ pub(crate) fn exercise_popup(target: HWND) {
     assert!(visible() && with(|s| s.history.query.shelf.collection()).unwrap());
     collection();
     assert!(!visible());
+    super::control(was_enabled);
     super::PREFS.set(old_preferences);
     println!("PASS clip mapped history, emoji, symbols, snippets, pin, repeat, rebind, editor and explicit open");
     show();

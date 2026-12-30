@@ -319,6 +319,11 @@ impl State {
         };
         if self.visible && self.options.recording.is_some() && unsafe { GetFocus() } == self.h {
             self.assign_function(self.options.recording.unwrap(), k);
+        } else if !hotkey::routing::allowed(
+            crate::activation::current_target(),
+            Some(self.interaction_busy()),
+        ) {
+            crate::activation::finish("当前操作占用");
         } else if id == 0 {
             crate::activation::scoped(crate::activation::PANEL, || self.invoke())
         } else {
@@ -349,6 +354,16 @@ impl State {
             return;
         }
         let mut next = vec![(id, k)];
+        if k != old {
+            if let Some(label) = crate::clip::key_overlap(id, k) {
+                self.error(&format!(
+                    "{} 已用于剪藏「{label}」，请先修改该项",
+                    k.label()
+                ));
+                self.arrange(false);
+                return;
+            }
+        }
         if let Some(other) = owner(&self.cfg, id, k) {
             if KeyGroup::for_action(id) != KeyGroup::for_action(other)
                 || hotkey::is_prefix(id) != hotkey::is_prefix(other)
@@ -403,6 +418,15 @@ impl State {
             cfg.number_delay = Config::default().number_delay;
         }
         for (id, k) in next {
+            if k != get(&self.cfg, id) {
+                if let Some(label) = crate::clip::key_overlap(id, k) {
+                    self.error(&format!(
+                        "{} 已用于剪藏「{label}」，原设置已保留",
+                        k.label()
+                    ));
+                    return;
+                }
+            }
             set(&mut cfg, id, k)
         }
         if valid_config(&cfg) {

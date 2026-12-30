@@ -414,25 +414,6 @@ impl Palette {
         overlay.line = mix(overlay.line, self.blue, 0.16);
         overlay
     }
-    pub fn web(self) -> serde_json::Value {
-        let hex = |n: u32| format!("#{n:06x}");
-        let shore = self
-            .glaze
-            .and_then(|g| g.regular.last())
-            .map_or([self.paper; 5], |r| r.1);
-        serde_json::json!({
-            "dark":self.dark,"frosted":self.frosted(),"continuous":self.continuous(),
-            "mist":self.glaze.is_some_and(|g|g.mist.is_some()),
-            "ice":self.glaze.is_some_and(|g|g.ice.is_some()),
-            "colors":{"paper":hex(self.paper),"bar":hex(self.bar),"ink":hex(self.ink),
-            "muted":hex(self.soft),"line":hex(self.line),"rim":hex(self.rim),
-            "field":hex(self.field),"card":hex(self.card),"hover":hex(self.hover),
-            "selected":hex(self.selected),"accent":hex(self.accent),"strong":hex(self.strong),
-            "on-accent":hex(self.on_accent()),"danger":hex(self.danger(0x943e39)),
-            "shallows":hex(shore[0]),"deep":hex(shore[4]),
-            "blue":hex(self.blue),"disabled":hex(self.muted()),"even":hex(self.even)}
-        })
-    }
 }
 pub fn mix(a: u32, b: u32, t: f64) -> u32 {
     let ch = |shift: u32| {

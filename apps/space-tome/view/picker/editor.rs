@@ -1,95 +1,86 @@
-//! One host-owned, per-monitor-aware window. All controller operations stay on
-//! the Frame STA. Requests crossing the WebView callback boundary are posted,
-//! so hiding, capturing and returning never nest the WebView message pump.
-//! See EXCEPTIONS.md at the repository root for the WebView2 linking permission.
+//! Native SpaceColor. One window, one reusable Win32 edit control, no browser runtime.
+mod color;
+mod draw;
+mod model;
 use super::LAST;
-use crate::native;
+use crate::{
+    native,
+    view::{rgb, Box2 as B},
+};
+use color::{hex, Hsv};
+use model::{Entry, Page, State};
 use space_platform::{
-    com::{self, Apartment},
+    gdi::{self, motion, Object},
     picker,
-    window::{Window, WindowClass},
+    window::WindowClass,
 };
 use std::{
     cell::{Cell, OnceCell, RefCell},
     mem::zeroed,
-    os::windows::ffi::OsStrExt,
-    path::{Path, PathBuf},
     ptr::null,
     rc::Rc,
-};
-use webview2_com::{
-    CoTaskMemPWSTR, CreateCoreWebView2ControllerCompletedHandler,
-    CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
-};
-use windows::{
-    core::{Interface, PCWSTR, PWSTR},
-    Win32::Foundation::{HWND, RECT},
 };
 use windows_sys::{
     w,
     Win32::{
         Foundation::{POINT, RECT as NativeRect},
-        Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED},
-        Graphics::Gdi::{
-            GetMonitorInfoW, MonitorFromPoint, MonitorFromRect, COLOR_WINDOW, MONITORINFO,
-            MONITOR_DEFAULTTONEAREST,
+        Graphics::{
+            Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED},
+            Gdi::*,
         },
         System::LibraryLoader::GetModuleHandleW,
         UI::{
+            Controls::{EM_SETLIMITTEXT, EM_SETREADONLY, EM_SETSEL},
             HiDpi::*,
-            Input::KeyboardAndMouse::{GetDoubleClickTime, VK_ESCAPE},
+            Input::KeyboardAndMouse::*,
             WindowsAndMessaging::*,
         },
     },
 };
-
 const CLASS: *const u16 = w!("SpaceTome.ColorStudio");
-const PICK: u32 = WM_APP + 501;
-const FAILED: u32 = WM_APP + 502;
-const READY: u32 = WM_APP + 503;
 const FIXTURE: u32 = WM_APP + 504;
-const FONTS: u32 = WM_APP + 505;
-const THEME: u32 = WM_APP + 506;
-const START_TIMER: usize = 1;
-
-// Reuse the native artist at high density. The WebView scales the width
-// against the client, and derives height from the PNG's intrinsic ratio.
-fn edge_png(colors: [u32; 3]) -> Option<String> {
-    use base64::Engine;
-    use space_platform::gdi::light::Light;
-    thread_local! {
-        static EDGE: RefCell<Option<([u32;3], String)>> = const { RefCell::new(None) };
-    }
-    EDGE.with_borrow_mut(|cache| {
-        if let Some((_, data)) = cache.as_ref().filter(|(key, _)| *key == colors) {
-            return Some(data.clone());
-        }
-        let layer = Light::new(1600, 1000, colors)?;
-        let mut data = Vec::new();
-        {
-            let mut encoder = png::Encoder::new(&mut data, layer.width as u32, layer.height as u32);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(png::BitDepth::Eight);
-            encoder.set_compression(png::Compression::Fast);
-            let mut writer = encoder.write_header().ok()?;
-            writer.write_image_data(&layer.rgba()).ok()?;
-            writer.finish().ok()?;
-        }
-        let text = base64::engine::general_purpose::STANDARD.encode(data);
-        *cache = Some((colors, text.clone()));
-        Some(text)
-    })
+const COPY_TIMER: usize = 0x53434f50;
+const HINT_TIMER: usize = 0x5348494e;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    Settings,
+    Prefix,
+    Theme,
+    Pin,
+    Min,
+    Max,
+    Close,
+    Page(Page),
+    Book(usize),
+    Tone(usize),
+    Group(&'static str),
+    Field(usize),
+    Query,
+    Name(&'static str),
+    Tile(Entry),
+    Copy(usize),
+    Original,
+    Harmony(u32),
+    Favorite,
+    Undo(bool),
+    Sample,
+    Control(usize),
+    Track,
 }
-
+use Action as A;
 struct Studio {
     hwnd: isize,
-    controller: OnceCell<ICoreWebView2Controller>,
-    ready: Cell<bool>,
-    motion: Cell<u8>,
+    edit: isize,
     picking: Cell<bool>,
+    pinned: Cell<bool>,
+    state: RefCell<State>,
+    scene: RefCell<draw::Scene>,
+    hot: Cell<Option<A>>,
+    drag: Cell<Option<(A, Hsv)>>,
+    editing: Cell<Option<A>>,
+    edit_font: RefCell<Option<Object>>,
+    brush: RefCell<Option<Object>>,
     pending: Cell<Option<u32>>,
-    _sta: Apartment,
 }
 thread_local! {
     static CURRENT: RefCell<Option<Rc<Studio>>> = const { RefCell::new(None) };
@@ -101,14 +92,15 @@ fn current() -> Option<Rc<Studio>> {
 }
 
 pub(crate) fn refresh_theme() {
-    if let Some(state) = current() {
-        state.post(THEME)
+    if let Some(s) = current() {
+        s.refresh();
     }
 }
 pub(crate) fn refresh_fonts() {
-    if let Some(state) = current() {
-        state.post(FONTS);
-    }
+    refresh_theme()
+}
+pub(crate) fn refresh_shortcut() {
+    refresh_theme()
 }
 pub(crate) fn shutdown() {
     if let Some(window) = current() {
@@ -119,107 +111,62 @@ pub(crate) fn shutdown() {
     picker::cancel();
 }
 
-pub(super) fn open(
-    loader: &Path,
-    folder: PathBuf,
-    rgb: u32,
-    sample: Option<u32>,
-) -> Result<(), &'static str> {
+pub(super) fn open(rgb: u32, sample: Option<u32>) -> Result<(), &'static str> {
     if let Some(window) = current() {
         if !window.picking.get() {
             window.present(sample, true);
         }
         return Ok(());
     }
-    let sta = Apartment::new().map_err(|_| "无法初始化 SpaceColor 界面。")?;
-    let cache = if space_storage::isolated_station() || !space_storage::daily_mode() {
-        space_storage::profile().with_file_name("TrialColorView")
-    } else {
-        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").ok_or("无法定位本机缓存。")?)
-            .join("SpaceTome/ColorView")
-    };
-    let window = unsafe { Window::from_raw(create_window()?) };
-    let hwnd = window.raw();
-    let state = Rc::new(Studio {
-        hwnd,
-        controller: OnceCell::new(),
-        ready: Cell::new(false),
-        motion: Cell::new(0),
-        picking: Cell::new(false),
-        pending: Cell::new(None),
-        _sta: sta,
-    });
-    CURRENT.with(|slot| slot.replace(Some(state.clone())));
-    let weak = Rc::downgrade(&state);
-    let env_ready =
-        CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |status, env| {
-            let Some(state) = weak.upgrade() else {
-                return Ok(());
-            };
-            if let (Ok(()), Some(env)) = (status, env) {
-                let controller_ready = CreateCoreWebView2ControllerCompletedHandler::create(
-                    Box::new(move |status, controller| {
-                        // The window may already be closed or replaced by another studio.
-                        let Some(s) = weak
-                            .upgrade()
-                            .filter(|s| current().is_some_and(|w| Rc::ptr_eq(s, &w)))
-                        else {
-                            if let Some(controller) = controller {
-                                unsafe {
-                                    let _ = controller.Close();
-                                }
-                            }
-                            return Ok(());
-                        };
-                        if let Some(controller) = controller {
-                            let url = format!("https://spacecolor.invalid/index.html#{rgb:06X}");
-                            if status.is_ok()
-                                && unsafe { s.attach(&controller, &folder, url) }.is_ok()
-                            {
-                                return Ok(());
-                            }
-                            // Once attached, WM_DESTROY owns the controller.
-                            if s.controller.get().is_none() {
-                                unsafe {
-                                    let _ = controller.Close();
-                                }
-                            }
-                        }
-                        s.post(FAILED);
-                        Ok(())
-                    }),
-                );
-                if unsafe { env.CreateCoreWebView2Controller(HWND(hwnd as _), &controller_ready) }
-                    .is_ok()
-                {
-                    return Ok(());
-                }
-            }
-            state.post(FAILED);
-            Ok(())
-        }));
-    unsafe {
-        com::webview::start(loader, &cache, env_ready.as_raw())?;
-        // From here the window procedure owns teardown.
-        let hwnd = window.into_raw();
-        SetTimer(hwnd, START_TIMER, 20000, None);
-        if !crate::activation::show(
-            hwnd,
-            crate::activation::View::Color,
-            true,
-            space_platform::activation::Focus::Managed,
-        ) {
-            DestroyWindow(hwnd);
-            return Ok(());
+    let (hwnd, edit) = unsafe {
+        let h = create_window()?;
+        let e = CreateWindowExW(
+            0,
+            w!("EDIT"),
+            null(),
+            WS_CHILD | ES_AUTOHSCROLL as u32,
+            0,
+            0,
+            0,
+            0,
+            h,
+            0,
+            GetModuleHandleW(null()),
+            null(),
+        );
+        if e == 0 {
+            native::clear_module_id(h);
+            DestroyWindow(h);
+            return Err("无法创建调色输入框。");
         }
+        SendMessageW(e, EM_SETLIMITTEXT, 128, 0);
+        (h, e)
+    };
+    let mut state = State::new(rgb);
+    match super::favorites::update(&space_storage::profile(), None) {
+        Ok(v) => state.saved = v,
+        Err(_) => state.hint = "无法读取收藏",
     }
-    if let Some(rgb) = sample {
-        LAST.set(Some(rgb));
-    }
+    let s = Rc::new(Studio {
+        hwnd,
+        edit,
+        state: RefCell::new(state),
+        pinned: Cell::new(false),
+        picking: Cell::new(false),
+        scene: RefCell::default(),
+        hot: Cell::default(),
+        drag: Cell::default(),
+        editing: Cell::default(),
+        edit_font: RefCell::default(),
+        brush: RefCell::default(),
+        pending: Cell::default(),
+    });
+    CURRENT.set(Some(s.clone()));
+    s.present(sample, true);
     Ok(())
 }
 
-const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+const STYLE: u32 = WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
 // Size the client, not the frame. Scale both axes together on small work areas.
 unsafe fn placement(
@@ -238,7 +185,7 @@ unsafe fn placement(
         dx
     });
     let mut frame: NativeRect = zeroed();
-    if AdjustWindowRectExForDpi(&mut frame, STYLE, 0, WS_EX_APPWINDOW, dpi) == 0 {
+    if AdjustWindowRectExForDpi(&mut frame, STYLE, 0, WS_EX_TOOLWINDOW, dpi) == 0 {
         return None;
     }
     let dx = frame.right - frame.left;
@@ -284,6 +231,7 @@ unsafe fn create_window() -> Result<isize, &'static str> {
     REGISTERED.with(|slot| {
         if slot.get().is_none() {
             let wc = WNDCLASSW {
+                style: CS_DBLCLKS,
                 lpfnWndProc: Some(proc),
                 hInstance: instance,
                 lpszClassName: CLASS,
@@ -301,7 +249,7 @@ unsafe fn create_window() -> Result<isize, &'static str> {
     let monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
     let (x, y, width, height) = placement(monitor, None).ok_or("无法定位当前显示器。")?;
     let hwnd = CreateWindowExW(
-        WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW,
         CLASS,
         w!("SpaceColor"),
         STYLE,
@@ -317,211 +265,69 @@ unsafe fn create_window() -> Result<isize, &'static str> {
     if hwnd == 0 {
         Err("无法创建 SpaceColor 窗口。")
     } else {
+        native::module_icon(hwnd, instance, 3, "SpaceTome.SpaceColor");
         Ok(hwnd)
     }
 }
 
 impl Studio {
-    fn post(&self, msg: u32) {
+    fn invalidate(&self) {
         unsafe {
-            PostMessageW(self.hwnd, msg, 0, 0);
-        }
-    }
-
-    unsafe fn attach(
-        self: &Rc<Self>,
-        controller: &ICoreWebView2Controller,
-        folder: &Path,
-        url: String,
-    ) -> windows::core::Result<()> {
-        let view = controller.CoreWebView2()?;
-        let _ = self.controller.set(controller.clone());
-        // Keep the bridge on one exact, offline origin regardless of installation path.
-        let path = folder
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect::<Vec<_>>();
-        view.cast::<ICoreWebView2_3>()?
-            .SetVirtualHostNameToFolderMapping(
-                PCWSTR(w!("spacecolor.invalid")),
-                PCWSTR(path.as_ptr()),
-                COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
-            )?;
-        let settings = view.Settings()?;
-        settings.SetAreDefaultContextMenusEnabled(false)?;
-        settings.SetAreDevToolsEnabled(false)?;
-        settings.SetIsStatusBarEnabled(false)?;
-        settings.SetAreHostObjectsAllowed(false)?;
-        settings.SetIsZoomControlEnabled(false)?;
-        settings
-            .cast::<ICoreWebView2Settings3>()?
-            .SetAreBrowserAcceleratorKeysEnabled(false)?;
-        let mut token = 0;
-        // Neither links nor redirects may give another page the eyedropper bridge.
-        let local = url.clone();
-        view.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
-                if let Some(args) = args {
-                    let mut uri = PWSTR::null();
-                    args.Uri(&mut uri)?;
-                    let uri = CoTaskMemPWSTR::from(uri).to_string();
-                    args.SetCancel(!uri.eq_ignore_ascii_case(&local))?;
-                }
-                Ok(())
-            })),
-            &mut token,
-        )?;
-        view.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
-                if let Some(args) = args {
-                    args.SetHandled(true)?;
-                }
-                Ok(())
-            })),
-            &mut token,
-        )?;
-        let weak = Rc::downgrade(self);
-        let local = url.clone();
-        view.add_WebMessageReceived(
-            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-                let (Some(state), Some(args)) = (weak.upgrade(), args) else {
-                    return Ok(());
-                };
-                let mut source = PWSTR::null();
-                args.Source(&mut source)?;
-                if !CoTaskMemPWSTR::from(source)
-                    .to_string()
-                    .eq_ignore_ascii_case(&local)
-                {
-                    return Ok(());
-                }
-                let mut raw = PWSTR::null();
-                args.TryGetWebMessageAsString(&mut raw)?;
-                let message = CoTaskMemPWSTR::from(raw).to_string();
-                match message.as_str() {
-                    "ready" => {
-                        state.post(READY);
-                        state.send_fonts();
-                        state.send_theme();
-                        state.send(&format!("interval:{}", GetDoubleClickTime()));
-                        state.favorites(None);
-                    }
-                    _ if state.ready.get() && message.starts_with("toggle:") => {
-                        state.favorites(message.strip_prefix("toggle:"));
-                    }
-                    "pick" if state.ready.get() => state.post(PICK),
-                    "close" if !state.picking.get() => state.post(WM_CLOSE),
-                    _ if space_storage::isolated_station()
-                        && message.starts_with("font-probe:") =>
-                    {
-                        let fonts = crate::view::panel::color_fonts();
-                        let result =
-                            serde_json::from_str::<[String; 3]>(&message["font-probe:".len()..]);
-                        let valid = result.is_ok_and(|[ui, digits, weight]| {
-                            ui.split(',').next().unwrap_or("").trim_matches('"') == fonts.ui
-                                && digits.split(',').next().unwrap_or("").trim_matches('"')
-                                    == fonts.digits
-                                && weight == if fonts.bold { "700" } else { "400" }
-                        });
-                        SetPropW(
-                            state.hwnd,
-                            w!("SpaceTome.Color.Fonts"),
-                            if valid { 1 + fonts.bold as isize } else { 0 },
-                        );
-                    }
-                    _ if space_storage::isolated_station()
-                        && message.starts_with("motion-probe:") =>
-                    {
-                        if let Some(level) = message
-                            .strip_prefix("motion-probe:")
-                            .and_then(|s| s.parse::<u8>().ok())
-                            .filter(|v| *v <= 2)
-                        {
-                            SetPropW(
-                                state.hwnd,
-                                w!("SpaceTome.Color.Motion"),
-                                isize::from(level) + 1,
-                            );
-                        }
-                    }
-                    _ if space_storage::isolated_station()
-                        && message.starts_with("theme-probe:") =>
-                    {
-                        if let Some(value) = message
-                            .strip_prefix("theme-probe:")
-                            .and_then(|s| u32::from_str_radix(s, 16).ok())
-                            .filter(|v| *v <= 0xffffff)
-                        {
-                            SetPropW(
-                                state.hwnd,
-                                w!("SpaceTome.Color.Surface"),
-                                value as isize + 1,
-                            );
-                        }
-                    }
-                    _ if space_storage::isolated_station() && message.starts_with("page:") => {
-                        let id = match message.as_str() {
-                            "page:edit" => 1,
-                            "page:heritage" => 2,
-                            "page:saved" => 3,
-                            _ => 0,
-                        };
-                        SetPropW(state.hwnd, w!("SpaceTome.Color.Page"), id);
-                    }
-                    _ if space_storage::isolated_station() => {
-                        if let Some(rgb) = message
-                            .strip_prefix("rendered:")
-                            .and_then(|s| u32::from_str_radix(s, 16).ok())
-                            .filter(|v| *v <= 0xffffff)
-                        {
-                            SetPropW(state.hwnd, w!("SpaceTome.Color.Sample"), rgb as isize + 1);
-                        }
-                    }
-                    _ => {}
-                }
-                Ok(())
-            })),
-            &mut token,
-        )?;
-        self.resize();
-        view.Navigate(PCWSTR(native::wide(&url).as_ptr()))
-    }
-
-    fn resize(&self) {
-        let Some(controller) = self.controller.get() else {
-            return;
-        };
-        unsafe {
-            let mut rect: NativeRect = zeroed();
-            GetClientRect(self.hwnd, &mut rect);
-            if rect.right > 0 && rect.bottom > 0 {
-                let _ = controller.SetBounds(RECT {
-                    left: 0,
-                    top: 0,
-                    right: rect.right,
-                    bottom: rect.bottom,
-                });
+            InvalidateRect(self.hwnd, null(), 0);
+            // Invisible stations may omit spontaneous paints. Queue a real frame
+            // after the current action releases its mutable state.
+            if space_storage::isolated_station() && space_platform::activation::visible(self.hwnd) {
+                PostMessageW(self.hwnd, WM_PAINT, 0, 0);
             }
-            let _ = controller.SetIsVisible(self.displayed());
-            self.sync_motion();
         }
+    }
+    fn refresh(&self) {
+        self.invalidate();
+        unsafe {
+            if space_platform::activation::visible(self.hwnd) {
+                UpdateWindow(self.hwnd);
+            }
+            if self.editing.get().is_some() {
+                self.position_edit();
+            }
+        }
+    }
+    fn note(&self, text: &'static str) {
+        self.state.borrow_mut().hint = text;
+        unsafe {
+            SetTimer(self.hwnd, HINT_TIMER, 1400, None);
+        }
+        self.invalidate();
+    }
+    fn copy(&self, text: String) {
+        self.note(if super::copy_text(&text) {
+            "已复制"
+        } else {
+            "剪贴板正忙，请重试"
+        });
     }
     fn present(&self, rgb: Option<u32>, activate: bool) {
         if let Some(value) = rgb {
-            self.pending.set(Some(value));
+            self.end_edit(false);
+            self.state.borrow_mut().change(Hsv::from(value));
             LAST.set(Some(value));
         }
         unsafe {
-            let hidden = IsWindowVisible(self.hwnd) == 0;
+            let hidden = GetWindowLongW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE == 0;
             if activate {
                 crate::activation::show(
                     self.hwnd,
                     crate::activation::View::Color,
-                    true,
+                    self.pinned.get(),
                     space_platform::activation::Focus::Managed,
                 );
             } else if hidden {
+                crate::popup::shown(
+                    self.hwnd,
+                    crate::activation::View::Color,
+                    crate::activation::Trace(0),
+                    self.pinned.get(),
+                );
                 ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             }
             if hidden {
@@ -534,147 +340,10 @@ impl Studio {
                 );
             }
         }
-        self.sync_page(activate);
-    }
-
-    // Loading a page is never a request to restore or foreground the window.
-    fn sync_page(&self, move_focus: bool) {
-        self.resize();
-        unsafe {
-            if self.ready.get() {
-                if let Some(controller) = self.controller.get() {
-                    if let Some(value) = self.pending.take() {
-                        let text = native::wide(&format!("#{value:06X}"));
-                        if controller
-                            .CoreWebView2()
-                            .and_then(|view| view.PostWebMessageAsString(PCWSTR(text.as_ptr())))
-                            .is_err()
-                        {
-                            self.post(FAILED);
-                        }
-                    }
-                    if move_focus
-                        && !self.picking.get()
-                        && space_platform::activation::can_focus(
-                            self.hwnd,
-                            space_storage::isolated_station(),
-                        )
-                    {
-                        let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-                    }
-                }
-            }
-        }
-    }
-    // WebView surfaces do not participate in WM_PRINTCLIENT. Capture only
-    // the local fixture through the controller's own asynchronous renderer.
-    unsafe fn fixture_preview(&self, seq: usize) -> windows::core::Result<()> {
-        use std::io::Write;
-        use windows::Win32::System::Com::{
-            StructuredStorage::CreateStreamOnHGlobal, STREAM_SEEK_END, STREAM_SEEK_SET,
-        };
-        let Some(path) = space_storage::fixture::target(space_theme::Module::Color, seq) else {
-            return Ok(());
-        };
-        let Some(controller) = self.controller.get() else {
-            return Ok(());
-        };
-        let stream = CreateStreamOnHGlobal(Default::default(), true)?;
-        let copy = stream.clone();
-        let handler =
-            webview2_com::CapturePreviewCompletedHandler::create(Box::new(move |result| {
-                result?;
-                let mut length = 0;
-                copy.Seek(0, STREAM_SEEK_END, Some(&mut length))?;
-                if !(8..=32 * 1024 * 1024).contains(&length) {
-                    return Ok(());
-                }
-                copy.Seek(0, STREAM_SEEK_SET, None)?;
-                let mut bytes = vec![0; length as usize];
-                let mut read = 0;
-                copy.Read(bytes.as_mut_ptr().cast(), length as u32, Some(&mut read))
-                    .ok()?;
-                if read as u64 == length && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                    let _ = std::fs::File::create_new(&path).and_then(|mut f| f.write_all(&bytes));
-                }
-                Ok(())
-            }));
-        controller.CoreWebView2()?.CapturePreview(
-            COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-            &stream,
-            &handler,
-        )
-    }
-    fn displayed(&self) -> bool {
-        space_platform::activation::visible(self.hwnd)
-    }
-    fn motion_level(&self) -> u8 {
-        if !self.displayed() || self.picking.get() || !space_platform::gdi::motion::allowed() {
-            return 0;
-        }
-        crate::view::appearance::resolved(space_theme::Module::Color)
-            .rim()
-            .level()
-    }
-    fn sync_motion(&self) {
-        if self.ready.get() {
-            let level = self.motion_level();
-            if self.motion.replace(level) != level {
-                self.send(&format!("motion:{level}"));
-            }
-        }
-    }
-    fn send_theme(&self) {
-        let p = crate::view::appearance::colors(space_theme::Module::Color);
-        let mut frame = p.web();
-        self.motion.set(self.motion_level());
-        frame["motion"] = self.motion.get().into();
-        if let Some((_, Some(colors), ..)) = p.surface(i32::MAX) {
-            // One transparent, aspect-preserving layer. Never mix it into
-            // the captured screen, the measured sample or the color wheel.
-            if let Some(data) = edge_png(colors) {
-                frame["edge"] = data.into();
-            }
-        }
-        self.send(&format!("theme:{frame}"));
-        // Use the native title bar that corresponds to the actual module palette.
-        unsafe {
-            let dark = i32::from(p.dark);
-            windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-                self.hwnd,
-                20,
-                (&dark as *const i32).cast(),
-                4,
-            );
-        }
-    }
-    fn send_fonts(&self) {
-        let fonts = crate::view::panel::color_fonts();
-        let data = serde_json::json!({
-            "ui": fonts.ui, "digits": fonts.digits, "bold": fonts.bold,
-            "body": fonts.body, "secondary": fonts.secondary, "numbers": fonts.numbers,
-        });
-        self.send(&format!("fonts:{data}"));
-    }
-    fn favorites(&self, toggle: Option<&str>) {
-        let reply = match super::favorites::update(&space_storage::profile(), toggle) {
-            Ok(list) => format!("favorites:{}", list.join(",")),
-            Err(_) => "favorites-error".to_owned(),
-        };
-        self.send(&reply);
-    }
-    fn send(&self, reply: &str) {
-        if let Some(controller) = self.controller.get() {
-            unsafe {
-                let text = native::wide(reply);
-                let _ = controller
-                    .CoreWebView2()
-                    .and_then(|v| v.PostWebMessageAsString(PCWSTR(text.as_ptr())));
-            }
-        }
+        self.refresh();
     }
     fn sample(&self) {
-        if !self.ready.get() || self.picking.get() || picker::active() {
+        if self.picking.get() || picker::active() {
             return;
         }
         self.picking.set(true);
@@ -689,7 +358,7 @@ impl Studio {
             );
             ShowWindow(self.hwnd, SW_HIDE);
         }
-        self.resize();
+
         let origin = crate::activation::Stamp::at(space_platform::activation::foreground());
         if let Err(error) = picker::pick_start(
             space_storage::isolated_station(),
@@ -704,8 +373,332 @@ impl Studio {
             return_to_editor(None, false);
         }
     }
+    fn text(&self) -> String {
+        let mut data = [0; 130];
+        let n = unsafe { GetWindowTextW(self.edit, data.as_mut_ptr(), 130) };
+        String::from_utf16_lossy(&data[..n as usize])
+    }
+    fn position_edit(&self) {
+        let Some(action) = self.editing.get() else {
+            return;
+        };
+        let (b, k, (dx, dy)) = {
+            let scene = self.scene.borrow();
+            let Some(&(b, _)) = scene.hits.iter().find(|(_, a)| *a == action) else {
+                return;
+            };
+            (b, scene.k, scene.offset)
+        };
+        let style = crate::view::panel::color_fonts();
+        let numeric = matches!(action, A::Field(_));
+        let font = draw::font(&style, k, 14, if numeric { 1 } else { 0 }, false);
+        let h = (22. * k).round() as i32;
+        let r = B(b.0 + 5, b.1, b.2 - 10, b.3).rect(k);
+        unsafe {
+            SendMessageW(self.edit, WM_SETFONT, font.raw() as usize, 0);
+            self.edit_font.replace(Some(font));
+            SetWindowPos(
+                self.edit,
+                0,
+                dx + r.left,
+                dy + (r.top + r.bottom - h) / 2,
+                r.right - r.left,
+                h,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            InvalidateRect(self.edit, null(), 1);
+        }
+    }
+    fn start_edit(&self, a: A) {
+        let value = {
+            let t = self.state.borrow();
+            match a {
+                A::Field(i) => t.hsv.value(i, t.prefix),
+                A::Query => t.visit.query.clone(),
+                A::Name(n) => n.to_owned(),
+                _ => return,
+            }
+        };
+        unsafe {
+            SendMessageW(
+                self.edit,
+                EM_SETREADONLY,
+                matches!(a, A::Name(_)) as usize,
+                0,
+            );
+            SetWindowTextW(
+                self.edit,
+                value.encode_utf16().chain([0]).collect::<Vec<_>>().as_ptr(),
+            );
+            self.editing.set(Some(a));
+            self.position_edit();
+            SetFocus(self.edit);
+            SendMessageW(self.edit, EM_SETSEL, 0, -1);
+        }
+    }
+    fn apply(&self, i: usize) -> bool {
+        let text = self.text();
+        let Some((hsv, clipped)) = color::parse(i, &text) else {
+            self.note("请检查数值格式和范围");
+            return false;
+        };
+        self.state.borrow_mut().change(hsv);
+        if clipped {
+            self.note("已限制在 sRGB 色域内")
+        }
+        true
+    }
+    fn end_edit(&self, commit: bool) {
+        let Some(a) = self.editing.take() else { return };
+        if let A::Field(i) = a {
+            if commit {
+                self.apply(i);
+            }
+        }
+        unsafe {
+            if GetFocus() == self.edit {
+                SetFocus(self.hwnd);
+            }
+            ShowWindow(self.edit, SW_HIDE);
+        }
+        self.invalidate();
+    }
+    fn flush_copy(&self) {
+        unsafe {
+            KillTimer(self.hwnd, COPY_TIMER);
+        }
+        if let Some(rgb) = self.pending.take() {
+            let prefix = self.state.borrow().prefix;
+            self.copy(hex(rgb, prefix));
+        }
+    }
+    fn run(&self, action: A, double: bool) {
+        if self.picking.get() {
+            return;
+        }
+        if action != A::Pin {
+            self.end_edit(true);
+        }
+        if !matches!(action, A::Settings | A::Pin) {
+            self.state.borrow_mut().settings = false;
+        }
+        let book = self.state.borrow().visit.book;
+        match action {
+            A::Pin => unsafe {
+                let hwnd = self.hwnd;
+                let on = !self.pinned.get();
+                self.pinned.set(on);
+                let mut style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                if on {
+                    style |= WS_MAXIMIZEBOX;
+                } else {
+                    style &= !WS_MAXIMIZEBOX;
+                }
+                SetWindowLongW(hwnd, GWL_STYLE, style as i32);
+                crate::popup::taskbar_pin(hwnd, on);
+            },
+            A::Min | A::Max if self.pinned.get() => unsafe {
+                ShowWindow(
+                    self.hwnd,
+                    if action == A::Min {
+                        SW_MINIMIZE
+                    } else if IsZoomed(self.hwnd) == 0 {
+                        SW_MAXIMIZE
+                    } else {
+                        SW_RESTORE
+                    },
+                );
+            },
+            A::Close => unsafe {
+                PostMessageW(self.hwnd, WM_CLOSE, 0, 0);
+            },
+            A::Settings => {
+                let mut t = self.state.borrow_mut();
+                t.settings = !t.settings;
+            }
+            A::Prefix => {
+                let mut t = self.state.borrow_mut();
+                t.prefix = !t.prefix;
+            }
+            A::Theme => unsafe { crate::frame::queue(crate::view::APPEARANCE) },
+            A::Page(page) => self.state.borrow_mut().goto(page, book),
+            A::Book(i) => self.state.borrow_mut().goto(Page::Library, i),
+            A::Group(g) => {
+                let v = &mut self.state.borrow_mut().visit;
+                v.group = if v.group == g { "" } else { g };
+                v.scroll = 0;
+            }
+            A::Tone(i) => {
+                let v = &mut self.state.borrow_mut().visit;
+                v.tone = if v.tone == Some(i) { None } else { Some(i) };
+                v.scroll = 0;
+                v.group = "";
+            }
+            A::Field(_) | A::Query | A::Name(_) => self.start_edit(action),
+            A::Tile(e) => {
+                if double || self.state.borrow().visit.page == Page::Saved {
+                    unsafe {
+                        KillTimer(self.hwnd, COPY_TIMER);
+                    }
+                    self.pending.set(None);
+                    let mut t = self.state.borrow_mut();
+                    t.change(Hsv::from(e.rgb));
+                    t.goto(Page::Edit, book);
+                } else {
+                    self.pending.set(Some(e.rgb));
+                    unsafe {
+                        if SetTimer(self.hwnd, COPY_TIMER, GetDoubleClickTime(), None) == 0 {
+                            self.flush_copy();
+                        }
+                    }
+                }
+            }
+            A::Copy(i) => {
+                let value = {
+                    let t = self.state.borrow();
+                    t.hsv.value(i, t.prefix)
+                };
+                self.copy(value);
+            }
+            A::Original => {
+                let mut t = self.state.borrow_mut();
+                let c = t.original;
+                t.change(Hsv::from(c));
+            }
+            A::Harmony(rgb) => self.state.borrow_mut().change(Hsv::from(rgb)),
+            A::Favorite => {
+                let key = hex(self.state.borrow().hsv.rgb(), true);
+                match super::favorites::update(&space_storage::profile(), Some(&key)) {
+                    Ok(v) => {
+                        self.state.borrow_mut().saved = v;
+                    }
+                    Err(_) => self.note("收藏保存失败"),
+                }
+            }
+            A::Undo(redo) => self.state.borrow_mut().undo(redo),
+            A::Sample => self.sample(),
+            _ => {}
+        }
+        self.invalidate();
+    }
+    fn drag_to(&self, x: i32, y: i32) {
+        let Some((a, _)) = self.drag.get() else {
+            return;
+        };
+        let mut t = self.state.borrow_mut();
+        match a {
+            A::Control(0) => {
+                let dx = f64::from(x - 278);
+                let dy = f64::from(331 - y);
+                if dx != 0. || dy != 0. {
+                    t.hsv.0 = dx.atan2(dy).to_degrees().rem_euclid(360.);
+                }
+                t.hsv.1 = (dx.hypot(dy) / 128.).min(1.);
+            }
+            A::Control(i) => {
+                let fraction = ((x - 150) as f64 / 256.).clamp(0., 1.);
+                if i == 1 {
+                    t.hsv.1 = fraction
+                } else {
+                    t.hsv.2 = fraction
+                }
+            }
+            A::Track => t.visit.scroll = self.scene.borrow().track_scroll(y),
+            _ => return,
+        }
+        self.invalidate();
+    }
+    fn finish_drag(&self) {
+        if let Some((A::Control(_), old)) = self.drag.take() {
+            let mut t = self.state.borrow_mut();
+            let new = t.hsv;
+            t.hsv = old;
+            t.change(new);
+        }
+    }
+    fn key(&self, key: u16) -> bool {
+        if self.picking.get() {
+            return false;
+        }
+        let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) < 0 };
+        let edit = self.editing.get();
+        if key == VK_ESCAPE {
+            if edit.is_some() {
+                self.end_edit(false);
+            } else if self.state.borrow().settings {
+                self.run(A::Settings, false);
+            } else {
+                self.run(A::Close, false);
+            }
+        } else if key == VK_RETURN && edit.is_some() {
+            if let Some(A::Field(i)) = edit {
+                if !self.apply(i) {
+                    return true;
+                }
+            }
+            self.end_edit(false);
+        } else if key == VK_TAB {
+            if self.state.borrow().visit.page == Page::Edit {
+                let step = if unsafe { GetKeyState(VK_SHIFT as i32) } < 0 {
+                    6
+                } else {
+                    1
+                };
+                let next = if let Some(A::Field(i)) = edit {
+                    (i + step) % 7
+                } else {
+                    0
+                };
+                self.run(A::Field(next), false);
+            } else {
+                self.run(A::Query, false);
+            }
+        } else if ctrl && key == 65 && edit.is_some() {
+            unsafe {
+                SendMessageW(self.edit, EM_SETSEL, 0, -1);
+            }
+        } else if ctrl && matches!(key, 89 | 90) && edit.is_none() {
+            self.run(A::Undo(key == 89), false);
+        } else if ctrl && key == 70 && self.state.borrow().visit.page != Page::Edit {
+            self.run(A::Query, false);
+        } else if edit.is_none()
+            && matches!(key, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN)
+            && self.state.borrow().visit.page == Page::Edit
+        {
+            let mut t = self.state.borrow_mut();
+            let mut hsv = t.hsv;
+            let sign = if matches!(key, VK_UP | VK_RIGHT) {
+                1.
+            } else {
+                -1.
+            };
+            let axis = match self.hot.get() {
+                Some(A::Control(i)) => i,
+                _ => 0,
+            };
+            match axis {
+                1 => hsv.1 = (hsv.1 + sign * 0.01).clamp(0., 1.),
+                2 => hsv.2 = (hsv.2 + sign * 0.01).clamp(0., 1.),
+                _ => hsv.0 = (hsv.0 + sign).rem_euclid(360.),
+            }
+            t.change(hsv);
+            self.invalidate();
+        } else {
+            return false;
+        }
+        true
+    }
 }
-
+pub(crate) fn toggle_pin(h: isize) {
+    if let Some(s) = current().filter(|s| s.hwnd == h) {
+        s.run(A::Pin, false);
+    }
+}
+pub(crate) fn filter(msg: &MSG) -> bool {
+    matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+        && current()
+            .is_some_and(|s| (msg.hwnd == s.hwnd || msg.hwnd == s.edit) && s.key(msg.wParam as u16))
+}
 fn return_to_editor(rgb: Option<u32>, activate: bool) {
     if let Some(state) = current() {
         if state.picking.replace(false) {
@@ -715,35 +708,150 @@ fn return_to_editor(rgb: Option<u32>, activate: bool) {
 }
 
 unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> isize {
-    if crate::activation::message(hwnd, msg, wp) {
-        return 0;
-    }
     let Some(s) = current().filter(|s| s.hwnd == hwnd) else {
         return DefWindowProcW(hwnd, msg, wp, lp);
     };
-    // Client clicks stay in WebView2. The frame uses the same local route.
+    if crate::popup::transient(hwnd, msg, wp, lp, || {
+        s.end_edit(true);
+        s.state.borrow_mut().settings = false;
+    }) {
+        return 0;
+    }
     if space_platform::navigation::handle(msg, wp, lp, |direction| {
         if !s.picking.get() {
-            s.send(match direction {
-                space_platform::navigation::Direction::Back => "back",
-                space_platform::navigation::Direction::Forward => "forward",
-            });
+            s.end_edit(true);
+            s.state.borrow_mut().navigate(matches!(
+                direction,
+                space_platform::navigation::Direction::Forward
+            ));
+            s.invalidate();
         }
     }) {
         return 1;
     }
     match msg {
-        READY if !s.ready.replace(true) => {
-            KillTimer(hwnd, START_TIMER);
-            s.sync_page(true);
-            if space_storage::isolated_station() {
-                SetPropW(hwnd, w!("SpaceTome.Test.ColorReady"), 1);
+        WM_PAINT | WM_PRINTCLIENT => draw::paint(
+            &s,
+            if msg == WM_PRINTCLIENT {
+                wp as isize
+            } else {
+                0
+            },
+        ),
+        WM_ERASEBKGND => return 1,
+        WM_SIZE | WM_SHOWWINDOW => {
+            if IsIconic(hwnd) != 0 || msg == WM_SHOWWINDOW && wp == 0 {
+                motion::stop(hwnd);
+            } else {
+                s.refresh();
             }
         }
-        FONTS if s.ready.get() => s.send_fonts(),
-        THEME if s.ready.get() => s.send_theme(),
-        PICK => s.sample(),
-        WM_KEYDOWN if wp == VK_ESCAPE as usize && !s.picking.get() => s.post(WM_CLOSE),
+        WM_POWERBROADCAST | WM_SETTINGCHANGE
+            if msg == WM_POWERBROADCAST || wp != SPI_SETWORKAREA as usize =>
+        {
+            motion::invalidate_policy();
+            s.invalidate();
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+        WM_COMMAND if lp == s.edit => {
+            if wp >> 16 == EN_CHANGE as usize && s.editing.get() == Some(A::Query) {
+                let query = s.text();
+                let v = &mut s.state.borrow_mut().visit;
+                v.query = query;
+                v.scroll = 0;
+                v.group = "";
+                s.invalidate();
+            }
+        }
+        WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC if lp == s.edit => {
+            let p = draw::palette();
+            SetTextColor(wp as isize, rgb(p.ink));
+            SetBkColor(wp as isize, rgb(p.field));
+            let brush = Object::solid(rgb(p.field));
+            let handle = brush.raw();
+            s.brush.replace(Some(brush));
+            return handle;
+        }
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_LBUTTONUP => {
+            let (x, y, hit) = s.scene.borrow().hit(lp);
+            if msg == WM_LBUTTONUP {
+                if s.drag.get().is_some() {
+                    s.drag_to(x, y);
+                    s.finish_drag();
+                    ReleaseCapture();
+                }
+            } else if msg == WM_MOUSEMOVE {
+                if s.drag.get().is_some() {
+                    s.drag_to(x, y);
+                } else if s.hot.replace(hit) != hit {
+                    let mut track = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    TrackMouseEvent(&mut track);
+                    s.invalidate();
+                }
+                if hit.is_some() {
+                    SetCursor(LoadCursorW(0, IDC_HAND));
+                }
+            } else if msg == WM_RBUTTONDOWN {
+                if let Some(A::Name(name)) = hit {
+                    s.copy(name.to_owned());
+                }
+            } else if let Some(a) = hit {
+                if matches!(a, A::Control(_) | A::Track) {
+                    s.end_edit(true);
+                    SetCapture(hwnd);
+                    s.hot.set(hit);
+                    s.drag.set(Some((a, s.state.borrow().hsv)));
+                    s.drag_to(x, y);
+                } else {
+                    s.run(a, msg == WM_LBUTTONDBLCLK);
+                }
+            } else {
+                s.end_edit(true);
+                if s.state.borrow().settings {
+                    s.run(A::Settings, false);
+                } else if y < 51 {
+                    if msg == WM_LBUTTONDBLCLK {
+                        s.run(A::Max, false);
+                    } else {
+                        let mut point = POINT {
+                            x: lp as i16 as i32,
+                            y: (lp >> 16) as i16 as i32,
+                        };
+                        ClientToScreen(hwnd, &mut point);
+                        let screen = (point.x as u16 as isize) | ((point.y as u16 as isize) << 16);
+                        SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, screen);
+                    }
+                }
+            }
+        }
+        0x02a3 => {
+            // WM_MOUSELEAVE
+            if s.hot.take().is_some() {
+                s.invalidate();
+            }
+        }
+        WM_CAPTURECHANGED => s.finish_drag(),
+        WM_MOUSEWHEEL => {
+            if s.state.borrow().visit.page != Page::Edit {
+                s.end_edit(true);
+                let step = (wp >> 16) as i16 as i32;
+                let v = &mut s.state.borrow_mut().visit;
+                v.scroll = (v.scroll - step * 84 / 120).clamp(0, s.scene.borrow().limit);
+                s.invalidate();
+            }
+        }
+        WM_TIMER if wp == HINT_TIMER => {
+            KillTimer(hwnd, wp);
+            s.state.borrow_mut().hint = "";
+            s.invalidate();
+        }
+        WM_TIMER if wp == COPY_TIMER => s.flush_copy(),
+        WM_NCLBUTTONDBLCLK if wp == HTCAPTION as usize && !s.pinned.get() => return 0,
         space_storage::fixture::FRAME if space_storage::isolated_station() => {
             if s.picking.get() {
                 use std::io::Write;
@@ -761,50 +869,47 @@ unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> i
                 }
                 return 0;
             }
-            return s.fixture_preview(wp).is_ok() as isize;
+            let Some(path) = space_storage::fixture::target(space_theme::Module::Color, wp) else {
+                return 0;
+            };
+            let Some((bmp, _)) = gdi::print_client(hwnd) else {
+                return 0;
+            };
+            let Ok(img) = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp) else {
+                return 0;
+            };
+            let Ok(mut file) = std::fs::File::create_new(path) else {
+                return 0;
+            };
+            return img.write_to(&mut file, image::ImageFormat::Png).is_ok() as isize;
         }
         FIXTURE if space_storage::isolated_station() => {
-            if let Some(controller) = s.controller.get() {
-                let js = match wp {
-                    1 => w!("document.querySelector('#sample').click()"),
-                    2 => w!("document.querySelector('#back').click()"),
-                    3 => w!("document.querySelector('#favorite').click()"),
-                    4 => w!("document.querySelector('[data-page=heritage]').click()"),
-                    8 => w!("document.querySelector('[data-page=edit]').click()"),
-                    9 => w!("document.querySelector('[data-page=saved]').click()"),
-                    5 => w!("document.querySelector('.chip').click()"),
-                    6 => w!("document.querySelector('#query').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))"),
-                    7 => w!("(()=>{const style=s=>getComputedStyle(document.querySelector(s));window.chrome.webview.postMessage('font-probe:'+JSON.stringify([style('.name').fontFamily,style('.chip small').fontFamily,style('.name').fontWeight]))})()"),
-                    _ => return 0,
-                };
-                if let Ok(view) = controller.CoreWebView2() {
-                    let _ = view.ExecuteScript(PCWSTR(js), None);
+            let a = match wp {
+                1 => A::Sample,
+                2 => A::Undo(false),
+                3 => A::Favorite,
+                4 => A::Page(Page::Library),
+                6 => {
+                    s.key(VK_ESCAPE);
+                    return 0;
                 }
-            }
-        }
-        WM_TIMER if wp == START_TIMER && !s.ready.get() => s.post(FAILED),
-        FAILED => {
-            DestroyWindow(hwnd);
-            if !space_storage::isolated_station() {
-                native::notify(0, "SpaceColor 加载失败，请检查本地组件和 WebView2 运行时。");
-            }
-        }
-        WM_SIZE => s.resize(),
-        WM_POWERBROADCAST | WM_SETTINGCHANGE
-            if msg == WM_POWERBROADCAST || wp != SPI_SETWORKAREA as usize =>
-        {
-            space_platform::gdi::motion::invalidate_policy();
-            s.sync_motion();
-            return DefWindowProcW(hwnd, msg, wp, lp);
-        }
-        WM_MOVE => {
-            if let Some(controller) = s.controller.get() {
-                let _ = controller.NotifyParentWindowPositionChanged();
-            }
+                7 => {
+                    s.refresh();
+                    return 0;
+                }
+                8 => A::Page(Page::Edit),
+                9 => A::Page(Page::Saved),
+                10 => A::Pin,
+                11 => A::Max,
+                12 => A::Min,
+                _ => return 0,
+            };
+            s.run(a, false);
         }
         WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE
             if (msg != WM_SETTINGCHANGE || wp == SPI_SETWORKAREA as usize)
-                && IsIconic(hwnd) == 0 =>
+                && IsIconic(hwnd) == 0
+                && IsZoomed(hwnd) == 0 =>
         {
             let mut old: NativeRect = zeroed();
             GetWindowRect(hwnd, &mut old);
@@ -820,11 +925,12 @@ unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> i
             }
         }
         WM_DESTROY => {
+            native::clear_module_id(hwnd);
             CURRENT.take();
             if s.picking.replace(false) {
                 picker::cancel();
             }
-            KillTimer(hwnd, START_TIMER);
+            motion::stop(hwnd);
             if space_storage::isolated_station() {
                 RemovePropW(hwnd, w!("SpaceTome.Test.ColorReady"));
             }
@@ -833,9 +939,6 @@ unsafe extern "system" fn proc(hwnd: isize, msg: u32, wp: usize, lp: isize) -> i
             RemovePropW(hwnd, w!("SpaceTome.Color.Surface"));
             RemovePropW(hwnd, w!("SpaceTome.Color.Motion"));
             RemovePropW(hwnd, w!("SpaceTome.Color.Fonts"));
-            if let Some(controller) = s.controller.get() {
-                let _ = controller.Close();
-            }
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }

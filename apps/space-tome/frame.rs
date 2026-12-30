@@ -79,6 +79,18 @@ pub(crate) fn tray_anchor(mut p: POINT, info: &MONITORINFO) -> (POINT, u32) {
     (p, side | vertical)
 }
 
+pub(crate) fn publish_pin(pin: crate::shortcuts::Shortcut) {
+    let h = MAIN_HWND.get();
+    if h != 0 {
+        unsafe {
+            SetPropW(
+                h,
+                wide(space_protocol::window::PIN_CHORD).as_ptr(),
+                ((pin.mods << 16 | pin.key_code) + 1) as isize,
+            );
+        }
+    }
+}
 fn tray_icon_rect() -> Option<RECT> {
     let main = MAIN_HWND.get();
     if main == 0 {
@@ -367,6 +379,10 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             return 0;
         }
         WM_DESTROY => {
+            if MAIN_HWND.get() == h {
+                RemovePropW(h, wide(space_protocol::window::PIN_CHORD).as_ptr());
+                MAIN_HWND.set(0);
+            }
             PostQuitMessage(0);
             return 0;
         }

@@ -1,5 +1,4 @@
 //! SpaceTome owns the command and clipboard. JFLib owns the picker.
-//! See EXCEPTIONS.md at the repository root for the WebView2 linking permission.
 use space_platform::{
     clipboard::{Data, Opened, Owner},
     picker::value,
@@ -12,30 +11,12 @@ thread_local! {
 }
 
 pub(crate) fn studio(sample: Option<u32>) -> Result<(), &'static str> {
-    let exe = std::env::current_exe().map_err(|_| "无法确定程序位置")?;
-    let installed = space_storage::install::root_for(&exe);
-    let root = installed
-        .map(|base| base.join("Modules/Jilu"))
-        .unwrap_or_else(|| exe.with_file_name("web"));
-    let entry = root.join("color/index.html");
-    if !entry.is_file() {
-        return Err("缺少 SpaceColor 页面，请检查配套文件。");
-    }
-    let rgb = sample.or_else(|| LAST.get()).unwrap_or(0x00f2b1);
-    let shared = installed
-        .map(|base| base.join("Modules/Shared"))
-        .unwrap_or_else(|| exe.parent().unwrap().to_owned());
-    editor::open(
-        &shared.join("WebView2Loader.dll"),
-        root.join("color"),
-        rgb,
-        sample,
-    )
+    editor::open(sample.or_else(|| LAST.get()).unwrap_or(0x00f2b1), sample)
 }
 
-mod editor;
+pub(crate) mod editor;
 mod favorites;
-pub(crate) use editor::{refresh_fonts, shutdown};
+pub(crate) use editor::{refresh_fonts, refresh_shortcut, shutdown};
 fn readout() -> space_platform::picker::Readout {
     let p = super::appearance::colors(space_theme::Module::Color);
     space_platform::picker::Readout {
@@ -54,7 +35,15 @@ pub(crate) fn refresh_theme() {
 }
 
 fn copy(color: u32, format: usize) -> bool {
-    let Some(data) = Data::text(&value(color, format)) else {
+    let ok = copy_text(&value(color, format));
+    if ok {
+        LAST.set(Some(color));
+    }
+    ok
+}
+
+fn copy_text(text: &str) -> bool {
+    let Some(data) = Data::text(text) else {
         return false;
     };
     let Some(owner) = Owner::new() else {
@@ -69,11 +58,7 @@ fn copy(color: u32, format: usize) -> bool {
     }) else {
         return false;
     };
-    let ok = clip.empty() && clip.put(data);
-    if ok {
-        LAST.set(Some(color));
-    }
-    ok
+    clip.empty() && clip.put(data)
 }
 
 pub(crate) fn show() -> Result<(), String> {

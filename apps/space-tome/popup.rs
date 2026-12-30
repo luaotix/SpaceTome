@@ -13,7 +13,7 @@ use windows_sys::Win32::{
     UI::{
         Input::{
             Ime::*,
-            KeyboardAndMouse::{GetCapture, GetFocus, IsWindowEnabled},
+            KeyboardAndMouse::{GetActiveWindow, GetCapture, GetFocus, IsWindowEnabled},
         },
         WindowsAndMessaging::*,
     },
@@ -94,7 +94,7 @@ struct Listener {
     window: AtomicIsize,
     ticket: AtomicUsize,
 }
-const COUNT: usize = 4;
+const COUNT: usize = 5;
 static LISTENERS: [Listener; COUNT] = [const {
     Listener {
         window: AtomicIsize::new(0),
@@ -180,6 +180,24 @@ struct Session {
 thread_local! {
     static VIEWS: Cell<[Option<Session>; COUNT]> = const { Cell::new([None; COUNT]) };
     static NEXT: Cell<usize> = const { Cell::new(0) };
+    // Temporary editor -> chooser relationship, independent of pinning.
+    // Only these two windows may exchange focus without losing the draft.
+    static PAIR: Cell<Option<(HWND, HWND)>> = const { Cell::new(None) };
+}
+
+pub(crate) fn pair(editor: HWND, chooser: HWND) {
+    PAIR.set(Some((editor, chooser)));
+}
+pub(crate) fn paired(editor: HWND, chooser: HWND) -> bool {
+    PAIR.get() == Some((editor, chooser))
+}
+pub(crate) fn unpair(h: HWND) {
+    if PAIR
+        .get()
+        .is_some_and(|(editor, chooser)| h == editor || h == chooser)
+    {
+        PAIR.set(None);
+    }
 }
 
 fn session(h: HWND) -> Option<Session> {
@@ -210,12 +228,13 @@ fn subscribe(index: usize, h: HWND, trace: Trace, fixed: bool) {
 
 pub(crate) fn shown(h: HWND, view: View, trace: Trace, fixed: bool) {
     // Only transient tool windows subscribe. Activation alone never adds
-    // automatic dismissal to guides, full editors or a separate process.
+    // automatic dismissal to guides or a separate process.
     let i = match view {
         View::Panel => 0,
         View::Clip => 1,
         View::Mixer => 2,
         View::Network => 3,
+        View::Color => 4,
         _ => return,
     };
     if let Some(old) = VIEWS.get()[i] {
@@ -225,17 +244,28 @@ pub(crate) fn shown(h: HWND, view: View, trace: Trace, fixed: bool) {
 }
 
 pub(crate) fn pin(h: HWND, fixed: bool) {
-    if let Some((i, s)) = VIEWS
+    update_pin(h, fixed, || {});
+}
+pub(crate) fn taskbar_pin(h: HWND, fixed: bool) {
+    update_pin(h, fixed, || {
+        space_platform::window::taskbar_window(h, fixed)
+    });
+}
+fn update_pin(h: HWND, fixed: bool, apply: impl FnOnce()) {
+    let prior = VIEWS
         .get()
         .into_iter()
         .enumerate()
-        .find_map(|(i, s)| s.filter(|s| s.h == h).map(|s| (i, s)))
-    {
+        .find_map(|(i, s)| s.filter(|s| s.h == h).map(|s| (i, s)));
+    // Changing the shell style can synchronously retire the old subscription.
+    apply();
+    if let Some((i, s)) = prior {
         subscribe(i, h, s.trace, fixed);
     }
 }
 
 pub(crate) fn hidden(h: HWND, reason: &'static str) {
+    unpair(h);
     let mut views = VIEWS.get();
     for (i, slot) in views.iter_mut().enumerate() {
         if let Some(s) = slot.filter(|s| s.h == h) {
@@ -281,7 +311,7 @@ fn belongs(h: HWND, other: HWND) -> bool {
             && unsafe { GetAncestor(other, GA_ROOT) == h || GetAncestor(other, GA_ROOTOWNER) == h }
 }
 
-fn has_ime_composition(h: HWND) -> bool {
+pub(crate) fn has_ime_composition(h: HWND) -> bool {
     unsafe {
         let focus = GetFocus();
         if !belongs(h, focus) {
@@ -363,6 +393,23 @@ impl Cause {
 pub(crate) fn event(h: HWND, msg: u32, ticket: WPARAM, data: LPARAM) -> Option<Cause> {
     let current = || session(h).filter(|s| s.ticket == ticket);
     let s = current()?;
+    if let Some((_, chooser)) = PAIR.get().filter(|&(editor, _)| editor == h) {
+        let peer = unsafe {
+            if msg == DOWN {
+                WindowFromPoint(unpack(data))
+            } else {
+                let fg = GetForegroundWindow();
+                if fg == 0 && (cfg!(test) || space_storage::isolated_station()) {
+                    GetActiveWindow()
+                } else {
+                    fg
+                }
+            }
+        };
+        if belongs(chooser, peer) {
+            return None;
+        }
+    }
     let cause = if msg == DOWN {
         if handle_global_mouse_down(h, unpack(data)) != OutsideClickAction::Hide {
             return None;

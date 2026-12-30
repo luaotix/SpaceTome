@@ -696,6 +696,15 @@ unsafe fn present(h: HWND) {
     }
     frame::invalidate(h);
 }
+pub(crate) fn toggle_pin(h: HWND) {
+    VIEW.with_borrow_mut(|v| {
+        if let Some(s) = v.as_mut() {
+            s.act(Hit::Pin);
+            crate::popup::pin(h, s.pinned);
+        }
+    });
+    frame::invalidate(h);
+}
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if crate::popup::transient(h, msg, wp, lp, || {}) {
         return 0;
@@ -780,11 +789,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                         SetWindowTextW(h, wide(&title).as_ptr());
                     }
                 }
-            }
-        }
-        WM_KEYDOWN | WM_SYSKEYDOWN if pin_shortcut(wp as u16) => {
-            if lp & (1 << 30) == 0 {
-                command = Some(Hit::Pin);
             }
         }
         WM_KEYDOWN => {
@@ -938,14 +942,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 dismiss();
                 frame::queue(APP_HISTORY);
             }
+            Hit::Pin => toggle_pin(h),
             _ => {
                 VIEW.with(|v| {
                     if let Some(s) = v.borrow_mut().as_mut() {
-                        let before = s.pinned;
                         s.act(cmd);
-                        if before != s.pinned {
-                            crate::popup::pin(h, s.pinned);
-                        }
                     }
                 });
                 redraw = true;

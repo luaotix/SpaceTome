@@ -36,7 +36,7 @@ pub use window::external_settings;
 pub(super) use window::{create, Launcher};
 pub(crate) use window::{
     editor_done, filter, hwnd, invalidate, network_settings, open, open_module, preview_changed,
-    preview_snippets, shown, tray,
+    preview_snippets, shortcut_busy, shown, toggle_pin, tray,
 };
 
 use super::*;

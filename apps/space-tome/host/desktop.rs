@@ -21,7 +21,16 @@ impl Host {
                 } => {
                     let mut run = || self.handle_tool(tool, modes, CommandSource::GlobalShortcut);
                     match request {
-                        Some(request) => request.deliver(run).unwrap_or(Ok(())),
+                        Some(request) => request
+                            .deliver(|| {
+                                if crate::shortcuts::routing::allowed(request.origin.target, None) {
+                                    run()
+                                } else {
+                                    crate::activation::finish("当前操作占用");
+                                    Ok(())
+                                }
+                            })
+                            .unwrap_or(Ok(())),
                         None => run(),
                     }
                 }

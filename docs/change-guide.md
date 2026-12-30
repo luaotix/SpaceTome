@@ -4,7 +4,8 @@
 
 | 任务 | 首选入口 | 容易遗漏的影响与验证 |
 | --- | --- | --- |
-| 全局快捷键、统一命令、键控与键迹开关 | [命令目录](../apps/space-tome/commands.rs)、[注册与冲突](../apps/space-tome/shortcuts.rs)、[分派](../apps/space-tome/host.rs)、[键控](../crates/keys/) | 核对搜索、托盘和全局键的同一入口，验证改键、冲突与恢复、独立暂停的四种组合、重启恢复和保存确认。 |
+| 模块窗口打开、收起与常驻 | [统一标准](design.md#打开与常驻)、[逐窗审核](window-audit.md)、[唤出](../apps/space-tome/activation.rs)、[外部点击](../apps/space-tome/popup.rs) | 按[验收步骤](window-audit.md#实现与验收依据)核对图钉与改键、两组按钮、独立进程和编辑保护。隔离实窗检查窗口状态，实机另查任务栏图标增减与恢复。 |
+| 全局快捷键、统一命令、键控与键迹开关 | [命令目录](../apps/space-tome/commands.rs)、[注册与冲突](../apps/space-tome/shortcuts.rs)、[窗口与作用范围](../apps/space-tome/shortcuts/routing.rs)、[分派](../apps/space-tome/host.rs)、[键控](../crates/keys/) | 核对搜索、托盘和全局键的同一入口，验证双向改键冲突与恢复、独立暂停的四种组合、重启恢复和保存确认。跨窗口修改加跑主面板专项，核对前台切换、编辑选区、长按及非输入窗口。 |
 | 空格、键位、F9/F10 | [快捷键](space-keys.md)、[动作目录](../crates/core/shortcut-actions.json) | 动作 ID、输入状态、F1 排序、统计字母与两种键盘。跑独立回放，监听及保存改动加输入专项。 |
 | 主面板、搜索和统一设置 | [主面板](../apps/space-tome/view/panel/launcher/)、[按键分流](../apps/space-tome/view/panel/launcher/keys.rs)、[输入汇总](../apps/space-tome/service.rs)、[概览流量](../apps/space-tome/service/overview.rs) | `-TestPanel` 检查快捷搜索、概览、内嵌设置和任务栏往返。改[统计接口](../apps/space-data/devices/view/panel_cache.rs)还跑 `-TestDevices`。改空格处理还跑 `-TestHooks`、核心库测试和[独立回放](../tests/shortcuts.rs)。 |
 | [个人资料与备份](personal-data.md) | [设置读写](../crates/storage/bundle.rs)、[规则](../crates/storage/protection.rs)、[版本与提取](../apps/space-data/protection.rs)、[容量](../apps/space-data/inventory.rs) | 核对设置转换前后原始字节、旧项冲突、选择性备份、恢复隔离和损坏保护。运行合并资料下的[剪藏实窗](../tests/clip_station.py)和[迹录容量](../tests/SpaceData/inventory.py)。修改[清理任务](../apps/space-data/clip/retention.rs)还需检查保护范围、触发值和清理量上限及[大库联测](../tests/SpaceData/clip_retention.py)。 |

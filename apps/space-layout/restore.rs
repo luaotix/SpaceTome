@@ -99,7 +99,7 @@ impl App {
             self.state.page = Page::Problems;
             self.state.layout.scroll[1].at = 0;
             self.show_panel();
-        } else if self.state.exit {
+        } else if self.state.exit && !self.state.pin {
             self.quitting = true
         } else {
             ShowWindow(self.ui.h, SW_SHOWNOACTIVATE);

@@ -23,14 +23,6 @@
     "url": "https://registry.npmjs.org/@kurkle/color/-/color-0.3.2.tgz",
     "sha256": "af9eaac0ecbb472fe2093d2a4525629f96541f4e6422c031d9c86d4dc8fc7511"
   },
-  "iro-5.5.2.tar.gz": {
-    "url": "https://codeload.github.com/jaames/iro.js/tar.gz/9f0ae6c8dc22fd819885731966357f06fa0b4943",
-    "sha256": "5f88586fbdabb5d7c1b57f8a0031bf72c475fb8a58e2c0a55f33af7e4d0eac5c"
-  },
-  "chroma-3.3.0.tgz": {
-    "url": "https://registry.npmjs.org/chroma-js/-/chroma-js-3.3.0.tgz",
-    "sha256": "ce3a782abcbade3846a4b769329dbcfe95b60ca8cbb18f479c2b0441396dd06f"
-  },
   "linkedom-0.18.12.tgz": {
     "url": "https://registry.npmjs.org/linkedom/-/linkedom-0.18.12.tgz",
     "sha256": "b15cc6324234cd73785619b01a86fd7ada68277f2ec0c571dc0de94d477f750d"
@@ -38,14 +30,6 @@
   "quickjs-ng-0.18.0.tar.gz": {
     "url": "https://codeload.github.com/quickjs-ng/quickjs/tar.gz/refs/tags/v0.18.0",
     "sha256": "28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd"
-  },
-  "iro-core-1.2.1.tgz": {
-    "url": "https://registry.npmjs.org/@irojs/iro-core/-/iro-core-1.2.1.tgz",
-    "sha256": "889a248a696e7771270436f7412aca2b00ce2e79ed14cbb728776a639c359533"
-  },
-  "preact-10.0.0.tgz": {
-    "url": "https://registry.npmjs.org/preact/-/preact-10.0.0.tgz",
-    "sha256": "f3fc0516f9fcb4ce50beef351600e3d00d38fcf1419682ac8ad8ee31050af277"
   },
   "emoji/twemoji.json.zst": {
     "url": "https://raw.githubusercontent.com/mosheng1/QcClip/dff0f507b13b2c8b505b09362cdbf540e446621c/assets/data/emoji/twemoji.json.zst",

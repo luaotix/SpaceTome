@@ -38,7 +38,11 @@ fn modifiers() -> u32 {
 }
 
 pub(crate) fn pin_shortcut(vk: u16) -> bool {
-    vk != 0 && crate::shortcuts::key(modifiers(), vk.into()) == crate::shortcuts::pin_binding()
+    let binding = crate::shortcuts::pin_binding();
+    vk != 0
+        && binding.key_code == u32::from(vk)
+        && binding.mods == modifiers()
+        && !(binding.mods & 2 != 0 && unsafe { GetKeyState(VK_RMENU as i32) } < 0)
 }
 
 /// The launcher and clipboard draw their own colors, fonts and shadows, but
@@ -130,7 +134,7 @@ fn test_d(h: HWND, ctrl: bool, shift: bool) {
             msg.message = WM_KEYDOWN;
             msg.wParam = VK_D as usize;
             msg.lParam = flags;
-            if !launcher::filter(&msg) {
+            if !crate::shortcuts::routing::filter(&msg) && !launcher::filter(&msg) {
                 DispatchMessageW(&msg);
             }
         }

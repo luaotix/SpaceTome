@@ -23,7 +23,6 @@ pub(super) fn initialize(exe: &Path, mode: Mode) -> Result<()> {
     }
     for parts in [
         ["Modules", "SpaceData", "e_sqlite3.dll"],
-        ["Modules", "Shared", "WebView2Loader.dll"],
         ["Modules", "Jilu", "index.html"],
     ] {
         check_file(&paths::at(root, &parts)?)?;

@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     },
 };
 
-/// A native editor needs the exact control. A WebView or a different process
+/// A native editor needs the exact control. A self-managed window or another process
 /// owns its own input queue, so we can only confirm its top-level window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
@@ -192,7 +192,9 @@ impl Focus {
         }
     }
 
-    fn valid(self, h: HWND) -> bool {
+    /// Check a control and its ancestors up to the owning window, without
+    /// making it active or relying on the visibility of the window station.
+    pub fn valid(self, h: HWND) -> bool {
         let Self::Control(edit) = self else {
             return false;
         };

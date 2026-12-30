@@ -14,6 +14,7 @@ use std::{
 };
 
 pub(super) enum Method {
+    Insert(usize),
     Paste(Target, u32),
     Copy(u32),
     Export(PathBuf),

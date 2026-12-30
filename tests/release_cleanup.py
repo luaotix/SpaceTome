@@ -51,7 +51,7 @@ class ReleaseCleanup(unittest.TestCase):
     def test_spacecolor_build_cache_and_screens(self):
         before = cleanup.runs(self.root)
         dist = self.put('web/dist/Desktop/index.html').parent
-        self.put('web/dist/Desktop/color/studio.js')
+        self.put('web/dist/Desktop/assets/main.js')
         self.put('web/dist/unrecognized/index.html')
         protected = self.put('web/dist/unrecognized/color/TrialColorView/Preferences')
         pics = [self.put('.artifacts/screens/' + name) for name in

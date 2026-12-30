@@ -70,6 +70,7 @@ impl App {
         self.state.focus = None;
         match action {
             Blank | Scroll(_) | Dismiss | Handle(_) => {}
+            Min | Maximize if !self.state.pin => {}
             Maximize => {
                 ShowWindow(
                     h,
@@ -97,19 +98,7 @@ impl App {
             }
             Pin => {
                 self.state.pin = !self.state.pin;
-                SetWindowPos(
-                    h,
-                    if self.state.pin {
-                        HWND_TOPMOST
-                    } else {
-                        HWND_NOTOPMOST
-                    },
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                );
+                space_platform::window::taskbar_window(h, self.state.pin);
             }
             ExitAfter => self.state.exit = !self.state.exit,
             Mix => self.mix(),

@@ -32,6 +32,39 @@ def wait(test, label, seconds=8):
     raise AssertionError(label)
 
 
+def post_key(view, vk, *, ctrl=False, target=None, shift=False, repeat=False, alt=False):
+    """Only for the host queue inside a verified noninteractive station."""
+    attach = _api(u, "AttachThreadInput", w.BOOL, w.DWORD, w.DWORD, w.BOOL)
+    thread = get_pid(view, None)
+    assert thread and get_pid(target or view, None) == thread
+    tid = c.WinDLL("kernel32").GetCurrentThreadId()
+    modified = ctrl or alt or shift
+    if modified:
+        _check(attach(tid, thread, True))
+    try:
+        if modified:
+            keys = (c.c_ubyte * 256)()
+            if ctrl:
+                keys[17] = keys[162] = 128
+            if alt:
+                keys[18] = keys[164] = 128
+            if shift:
+                keys[16] = keys[160] = 128
+            _check(u.SetKeyboardState(keys))
+        message, flags = (0x104, 1 << 29) if alt else (0x100, 0)
+        _check(post(target or view, message, vk, flags | 1))
+        if repeat:
+            _check(post(target or view, message, vk, flags | (1 << 30) | 1))
+        _check(post(target or view, message + 1, vk, flags | 0xc0000001))
+        time.sleep(.14)
+    finally:
+        if modified:
+            try:
+                _check(u.SetKeyboardState((c.c_ubyte * 256)()))
+            finally:
+                _check(attach(tid, thread, False))
+
+
 def png(width, height, scanlines):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -321,25 +354,8 @@ def exercise():
             got = board.read(13).decode("utf-16-le").split("\0")[0]
             assert got == value, (got,value)
 
-        def key(vk,ctrl=False,target=None,shift=False):
-            attach=_api(u,"AttachThreadInput",w.BOOL,w.DWORD,w.DWORD,w.BOOL)
-            thread=get_pid(view,None)
-            tid=c.WinDLL("kernel32").GetCurrentThreadId()
-            if ctrl:
-                _check(attach(tid,thread,True))
-            try:
-                if ctrl:
-                    keys=(c.c_ubyte*256)()
-                    keys[17]=keys[162]=128
-                    if shift: keys[16]=keys[160]=128
-                    _check(u.SetKeyboardState(keys))
-                _check(post(target or view,0x100,vk,0))
-                _check(post(target or view,0x101,vk,0xc0000001))
-                time.sleep(.14)
-            finally:
-                if ctrl:
-                    _check(u.SetKeyboardState((c.c_ubyte*256)()))
-                    _check(attach(tid,thread,False))
+        def key(vk, **kwargs):
+            post_key(view, vk, **kwargs)
 
         def size(h,px):
             actual = edit_font(h)[:2]
@@ -663,8 +679,12 @@ def exercise():
         print('PASS Ctrl selection, Shift range, ordered single clipboard update, cancel and atomic delete')
         style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
         assert style(view,-20)&0x80 and not style(view,-20)&0x40000
-        key(68,ctrl=True)
+        key(68,ctrl=True,repeat=True)
         wait(lambda:style(view,-20)&0x40000,'shared pin shortcut')
+        class_icon = _api(u, "GetClassLongPtrW", w.HANDLE, w.HWND, c.c_int)
+        assert class_icon(view,-14) and class_icon(view,-14) != class_icon(host,-14)
+        icons = [send(view,0x7f,kind,0) for kind in (0,1)]  # WM_GETICON
+        assert all(icons) and class_icon(host,-14) not in icons, icons
         snap("clip-pinned.png")
         assert not style(view,-20)&8
         # Move focus only to another program in this noninteractive station.
@@ -684,6 +704,7 @@ def exercise():
         show(board.h,0)
         _check(post(host,0x8001,423,0))
         wait(lambda:visible(view),'return to history')
+        assert [send(view,0x7f,kind,0) for kind in (0,1)] == icons
         print('PASS temporary window, shared Ctrl+D, normal window, unpin, outside dismissal')
         original_size=(r.right,r.bottom)
         _check(get_rect(view,c.byref(r)))
@@ -708,6 +729,8 @@ def exercise():
         key(68,ctrl=True)
         assert prefs()==original and style(view,-20)&0x80
         snap('clip-reserved.png')
+        key(86,alt=True)
+        assert visible(view) and not visible(body) and prefs()==original, 'recorder owns Alt+V'
         key(27)
         # Key messages are posted. Wait for the saved binding before the
         # next synchronous click, which can otherwise overtake the queue.

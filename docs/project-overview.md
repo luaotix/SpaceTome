@@ -18,7 +18,7 @@ SpaceTome 记录并展示个人数字生活。主面板打开时可以直接搜�
 
 新功能是否独立运行、是否自行保存文件，都不改变它的归属。取色由本体按需打开，归入功能模块。为已有功能增加设置页或快捷键时，沿用原模块。
 
-SpaceTome 管理入口、进程、命令、全局快捷键和统一设置。键控 SpaceKeys 负责空格组合、光标移动、成对符号等键盘增强，键迹 SpaceInput 负责键鼠汇总，混音 SpaceSound 负责应用音量和发声时段。[SpaceColor](space-keys.md#spacecolor) 包含[屏幕取色](space-keys.md#屏幕取色)、调色、传统色和收藏。取色网格和调色窗口都由本体管理，通过 WebView2 显示本地调色控件。便笺 SpaceNotes、窗序 SpaceLayout、机况 SpaceMonitor 各有自己的窗口和程序。数据服务 SpaceData 管理本机统计，迹录 Jilu 展示这些资料。清风输入法的统计由迹录同步，写作数据由用户手动录入，可来自不同的写作软件。
+SpaceTome 管理入口、进程、命令、全局快捷键和统一设置。键控 SpaceKeys 负责空格组合、光标移动、成对符号等键盘增强，键迹 SpaceInput 负责键鼠汇总，混音 SpaceSound 负责应用音量和发声时段。[SpaceColor](space-keys.md#spacecolor) 包含[屏幕取色](space-keys.md#屏幕取色)、调色、传统色和收藏。取色网格和调色窗口都由本体管理，用 Rust 和 Windows 原生绘图接口呈现控件。便笺 SpaceNotes、窗序 SpaceLayout、机况 SpaceMonitor 各有自己的窗口和程序。数据服务 SpaceData 管理本机统计，迹录 Jilu 展示这些资料。清风输入法的统计由迹录同步，写作数据由用户手动录入，可来自不同的写作软件。
 
 主机按 Shift + 空格打开[主面板和统一设置](space-keys.md#主面板和统一设置)，可以搜索应用、工具、网页和文件。系统托盘只显示 SpaceTome 的 S 图标。左键直接进入概览，右键打开混音 SpaceSound 调节默认设备和各应用的音量，中键管理键控和键迹的运行状态、重载或退出。机况、窗序等模块共用这个入口，模块独立进程和任务栏上的实时读数不需要额外的托盘图标。
 

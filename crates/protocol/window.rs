@@ -4,6 +4,11 @@ const WM_APP: u32 = 0x8000;
 pub const HOST: &str = "SpaceTome.Host";
 pub const SPACE_NOTES: &str = "SpaceNotes.Window";
 pub const SPACE_LAYOUT: &str = "SpaceLayout.Window";
+/// Host window property shared with SpaceLayout. Zero means an older host.
+/// Store the virtual key in the low word and modifiers in the high word,
+/// with an offset so a deliberately disabled shortcut differs from absence.
+pub const PIN_CHORD: &str = "SpaceTome.PinChord";
+pub const DEFAULT_PIN: (u32, u32) = (2, 68);
 pub const DESKTOP_MARK: &str = "SpaceTome.Desktop.Enabled";
 pub const PAUSED_MARK: &str = "SpaceTome.KeyControl.Paused";
 pub const RECORDER_PAUSED_MARK: &str = "SpaceTome.Recorder.Paused";

@@ -69,9 +69,6 @@ def stage_programs(work, release=None):
                     release or editions.BIN, release/"web" if release else editions.WEB)
     program=work/MODULE
     program.mkdir(parents=True)
-    (program/"Shared").mkdir()
-    loader=(release or ROOT/"vendor/webview2")/"WebView2Loader.dll"
-    shutil.copyfile(loader,program/"Shared"/loader.name)
     host=(release or editions.BIN)/"SpaceTome.exe"
     shutil.copyfile(host,work/"SpaceTome.exe")
     assert host.resolve()==host and hashlib.sha256(host.read_bytes()).hexdigest()==convert_profile.digest(work/"SpaceTome.exe")
@@ -969,13 +966,25 @@ def exercise():
         previous=receipt(layouts)
         stale_toggle(layouts)
         open_only(layouts)
+        assert get_style(layouts,-20)&0x40088==0x80
+        def layout_pin(on):
+            box=w.RECT()
+            _check(get_rect(layouts,c.byref(box)))
+            dpi=min(max(96,_api(u, "GetDpiForWindow",w.UINT,w.HWND)(layouts)), max(48,box.right*96//648), max(48,box.bottom*96//507))
+            pt=(box.right-round((28 if on else 145)*dpi/96)) | (round(26*dpi/96)<<16)
+            _check(post(layouts,0x201,1,pt))
+            _check(post(layouts,0x202,0,pt))
+            wait(lambda:visible(layouts) and get_style(layouts,-20)&0x40088==(0x40000 if on else 0x80), "layout pin")
+        layout_pin(True)
         _check(post(layouts,0x112,0xF020,0))
         wait(lambda:is_iconic(layouts),"minimize layout")
         command(41)
         wait(lambda:window("SpaceLayout.Window")==layouts and visible(layouts) and not is_iconic(layouts),"restore minimized layout")
         receipt(layouts,previous)
         wait(lambda:focus_of(layouts)==layouts,"layout keyboard focus restored")
-        print("PASS host restores minimized layout without a second tray icon, verified F7 receipts and focus")
+        assert get_style(layouts,-20)&0x40088==0x40000
+        layout_pin(False)
+        print("PASS F7 restores pinned layout, verified taskbar styles, receipts and focus")
         rename_layout(layouts, 2)
         # A direct second launch uses the layout process's own lookup path.
         duplicate = [program / EXES["SpaceLayout.exe"], "--daily"]

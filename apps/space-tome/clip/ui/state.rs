@@ -65,6 +65,7 @@ pub(super) struct State {
     pub(super) pinned: bool,
     pub(super) busy: bool,
     pub(super) target: Target,
+    pub(super) handoff: handoff::Handoff,
 
     pub(super) history: History,
     pub(super) batch: batch::Selection,

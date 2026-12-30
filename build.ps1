@@ -77,12 +77,12 @@ function Invoke-SpaceTomeBuild {
     }
     if ($TestPanel) {
         Invoke-SpaceTomeStep pnpm.cmd @('--dir','web','run','build')
-        Invoke-SpaceTomeStep pnpm.cmd @('--dir','web','exec','node','tests/color.mjs')
         Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-theme','--features','artwork','--lib') + $lock)
         Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-platform','--lib') + $lock + @('--','picker::','navigation::'))
         Initialize-SpaceLayout
         Invoke-SpaceTomeStep cargo (@('build','--release','--workspace','--bins') + $lock)
         Invoke-SpaceTomeStep python @('-B','scripts/editions.py','--stage-layout')
+        Invoke-SpaceTomeStep python @('-B','tests/shortcut_station.py')
         Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-tome','--bin','SpaceTome') + $lock)
         Invoke-SpaceTomeStep python @('-B','tests/daily_station.py')
         Invoke-SpaceTomeStep python @('-B','tests/clip_station.py')
@@ -197,6 +197,7 @@ function Invoke-SpaceTomeBuild {
         if (!$Package) {
             Invoke-SpaceTomeStep python @('-B','tests/daily_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/first_run_station.py')
+            Invoke-SpaceTomeStep python @('-B','tests/shortcut_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/clip_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/launcher_station.py')
         }

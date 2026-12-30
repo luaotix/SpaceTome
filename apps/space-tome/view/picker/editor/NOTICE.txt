@@ -1,41 +1,4 @@
-SpaceColor · 第三方组件
-
-iro.js 5.5.2 — James Daniel, MPL 2.0
-The unmodified iro.min.js provides the wheel, sliders, pointer input and HSV state.
-Source and build instructions for the covered software are available at
-https://github.com/jaames/iro.js/tree/9f0ae6c8dc22fd819885731966357f06fa0b4943
-Git blob 2d203219cd61d97d85491acda9e2d885a2e5931d
-See iro-LICENSE.txt. The bundle also uses @irojs/iro-core 1.2.1 (MPL-2.0) and Preact.
-See https://www.npmjs.com/package/@irojs/iro-core/v/1.2.1 for the source maps with TypeScript sources.
-
-chroma.js 3.3.0 — Gregor Aisch, BSD 3-Clause
-The unmodified dist/chroma.min.cjs is shipped as chroma.min.js for browser use.
-https://github.com/gka/chroma.js/tree/5f7e0bce31729f2134b5ffb734ac6a1d13f894e0
-Git blob 26b2ccfd07a37643c2b5f087ef9d88fbb8f3d6db
-See chroma-LICENSE.txt, including the ColorBrewer and X11 notices.
-
-Preact 10.0.0 — https://github.com/preactjs/preact
-The MIT License (MIT)
-
-Copyright (c) 2015-present Jason Miller
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+SpaceColor · Native Rust edition. Original names and color values regrouped into colors.tsv.
 
 Traditional color names and sRGB values, regrouped for offline use
 https://github.com/zerosoul/chinese-colors/blob/5112a18871f3a9aab73525caf52c7b40e3f5437e/src/assets/colors.json

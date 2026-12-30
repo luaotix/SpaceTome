@@ -16,6 +16,48 @@ use windows_sys::Win32::{
 pub fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(Some(0)).collect()
 }
+
+// Group taskbar windows by module without changing the host EXE or tray identity.
+fn module_id(h: HWND, id: Option<&str>) -> windows::core::Result<()> {
+    use windows::Win32::{
+        Foundation::HWND as Window,
+        Storage::EnhancedStorage::PKEY_AppUserModel_ID,
+        System::{
+            Com::StructuredStorage::{PropVariantChangeType, PROPVARIANT, PVCHF_DEFAULT},
+            Variant::VT_LPWSTR,
+        },
+        UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
+    };
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(Window(h as _))?;
+        let mut value = PROPVARIANT::default();
+        if let Some(id) = id {
+            PropVariantChangeType(&mut value, &PROPVARIANT::from(id), PVCHF_DEFAULT, VT_LPWSTR)?;
+        }
+        store.SetValue(&PKEY_AppUserModel_ID, &value)
+    }
+}
+
+pub(crate) fn clear_module_id(h: HWND) {
+    let _ = module_id(h, None);
+}
+
+pub(crate) unsafe fn module_icon(h: HWND, instance: HINSTANCE, group: usize, id: &str) {
+    // LR_SHARED icons belong to the module and outlive the HWND.
+    for (kind, metric) in [(ICON_BIG, SM_CXICON), (ICON_SMALL, SM_CXSMICON)] {
+        let size = windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi(
+            metric,
+            windows_sys::Win32::UI::HiDpi::GetDpiForWindow(h),
+        );
+        let icon = LoadImageW(instance, group as _, IMAGE_ICON, size, size, LR_SHARED);
+        if icon != 0 {
+            SendMessageW(h, WM_SETICON, kind as usize, icon);
+        }
+    }
+    // The class and WM_SETICON still work on desktops without a shell.
+    let _ = module_id(h, Some(id));
+}
+
 pub fn notify(hwnd: HWND, message: &str) {
     unsafe {
         MessageBoxW(

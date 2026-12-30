@@ -113,11 +113,6 @@ def exercise():
     frames=work/"frames"
     frames.mkdir()
     os.environ["SPACE_TEST_THEME_FRAMES"]="1"
-    # The private station has no foreground display. Keep the compositor
-    # producing frames even when the other four tested popups cover the page.
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]=(
-        "--disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion"
-    )
     appearance_path=work/"Profile/Config/SpaceTome/theme.json"
     def replace_appearance(data):
         temp=frames/"settings.pending"
@@ -600,12 +595,21 @@ def exercise():
         previous = pref.stat().st_mtime_ns
         tap(761,151)
         tap(675,308)
+        # The launcher must reject an existing clipboard reveal key even
+        # before history recording is enabled, without ending the recorder.
+        with recording_state(18):
+            post_to(panel,0x104,86,0x20000001)
+            post_to(panel,0x105,86,0xe0000001)
+            time.sleep(.12)
+        assert visible(panel) and pref.stat().st_mtime_ns == previous, "Alt+V reserved by history"
         side(1)
         plain_key(0x79)
         wait(lambda: pref.stat().st_mtime_ns != previous, "pin remap save")
         assert cfg().get("PinHotkey") == {"Mods": 0, "KeyCode": 121}, "pin remap"
+        wait(lambda:prop(frame,"SpaceTome.PinChord")==122,"remapped window pin shortcut")
         tap(836,308)
         wait(lambda:cfg()["PinHotkey"]=={"Mods":2,"KeyCode":68},"pin default")
+        wait(lambda:prop(frame,"SpaceTome.PinChord")==((2<<16)+69),"restored window pin shortcut")
 
         def panel_key(action, default=None):
             # Empty maps are omitted. Until the atomic save is visible the
@@ -998,12 +1002,21 @@ def exercise():
         # Keep one real layout window open across settings and quick theme switches.
         post_to(frame,0x8001,41)
         layout=wait(lambda:find("SpaceLayout.Window",None),"layout for theme sync")
+        def pin_layout():
+            assert get_style(layout,-20)&0x40088==0x80
+            width,height=dims(layout)
+            dpi=min(max(96,_api(u,"GetDpiForWindow",w.UINT,w.HWND)(layout)), max(48,width*96//648), max(48,height*96//507))
+            pt=(width-round(28*dpi/96))|(round(26*dpi/96)<<16)
+            _check(post(layout,0x201,1,pt))
+            _check(post(layout,0x202,0,pt))
+            wait(lambda:visible(layout) and get_style(layout,-20)&0x40088==0x40000,"pin layout for theme sync")
         def layout_theme(expected):
             index=("Nord","Mist","Glass","White","Senyu","NordLight").index(expected)+1
             wait(lambda: visible(layout) and prop(layout,"SpaceLayout.Theme")==index,
                  "layout follows "+expected, 3)
         initial_theme=cfg()["Theme"]
         layout_theme(initial_theme)
+        pin_layout()
         invoke()
         if client is not None:
             e = wait(lambda: find("EVERYTHING_TASKBAR_NOTIFICATION_(" + INSTANCE + ")", None), "Everything", 12)
@@ -1543,21 +1556,59 @@ def exercise():
         studio = wait(lambda: owned("ColorStudio"), "native color studio")
         wait(lambda: visible(studio) and rendered(studio, 0x00f2b1), "first color rendered", 22)
         assert not (work / "TrialBrowser").exists()
-        assert text(studio)=="SpaceColor" and not u.GetWindowLongW(studio,-16) & 0x50000
+        def studio_mode(pinned):
+            ex = u.GetWindowLongW(studio,-20)
+            return ex & 0x40080 == (0x40000 if pinned else 0x80) and not ex & 8
+        assert text(studio)=="SpaceColor" and studio_mode(False)
         icon_class = _api(u, "GetClassLongPtrW", w.HANDLE, w.HWND, c.c_int)
-        assert icon_class(studio,-14)
+        assert icon_class(studio,-14) and icon_class(studio,-14)!=icon_class(frame,-14)
+        assert all(send(studio,0x7f,i,0) for i in (0,1))
+        zoomed = _api(u, "IsZoomed", w.BOOL, w.HWND)
+        iconic = _api(u, "IsIconic", w.BOOL, w.HWND)
+        assert not (work / "TrialColorView").exists()
+        with recording_state(17):
+            key(68,studio)
+            time.sleep(.12)
+        wait(lambda:studio_mode(True),"Ctrl+D pins color window")
+        post_to(studio,0x8000+504,11)
+        wait(lambda:zoomed(studio),"maximize pinned studio")
+        post_to(studio,0x8000+504,10)
+        wait(lambda:studio_mode(False) and not zoomed(studio),"unpin and restore studio")
+        assert visible(studio)
         cw,ch = dims(studio)
         assert abs(cw/ch-912/584)<0.01, (cw,ch)
         def page_is(n):
             return prop(studio, "SpaceTome.Color.Page")==n
         print("SpaceColor client", cw,ch)
+        def studio_click(x,y):
+            pt=round(x*cw/912)|(round(y*ch/584)<<16)
+            post_to(studio,0x201,1,pt)
+            post_to(studio,0x202,0,pt)
+        edit_child=_api(u,"FindWindowExW",w.HWND,w.HWND,w.HWND,w.LPCWSTR,w.LPCWSTR)
+        studio_click(675,255)
+        field=wait(lambda:edit_child(studio,None,"Edit",None),"native color input")
+        wait(lambda:visible(field),"HEX field active")
+        set_edit(field,"#ff0000")
+        for pinned in (True,False):
+            with recording_state(17):
+                key(68,field)
+                wait(lambda:studio_mode(pinned) and visible(studio),"pin while editing HEX")
+            assert visible(field) and text(field)=="#ff0000"
+        key(13,field)
+        wait(lambda:rendered(studio,0xff0000),"native HEX edit")
+        studio_click(278,331)
+        wait(lambda:rendered(studio,0xffffff),"wheel center removes saturation")
+        studio_click(702,86)
+        wait(lambda:rendered(studio,0xff0000),"undo wheel")
+        studio_click(702,86)
+        wait(lambda:rendered(studio,0x00f2b1),"undo native input")
         post_to(studio,0x8000+504,4)
         wait(lambda: page_is(2),"traditional colors")
         post_to(studio,0x20c,1<<16,0)  # XBUTTON1
         wait(lambda: page_is(1),"back to editor")
         post_to(studio,0x20c,2<<16,0)  # XBUTTON2
         wait(lambda: page_is(2),"forward to traditional colors")
-        post_to(studio,0x8000+504,5)
+        studio_click(159,264)
         wait(lambda: copied()=="#FFF799" and page_is(2),"single card click copies HEX")
         post_to(studio,0x319,0,1<<16)  # APPCOMMAND_BROWSER_BACKWARD
         wait(lambda: page_is(1),"back after copy")
@@ -1584,7 +1635,12 @@ def exercise():
             key(13)
             wait(lambda: not visible(panel), "studio search")
             return wait(lambda: owned("ColorStudio"), "host editor opened")
+        post_to(studio,0x8000+504,10)
+        wait(lambda:studio_mode(True),"pin after sampling")
+        post_to(studio,0x8000+504,12)
+        wait(lambda:iconic(studio),"minimize pinned studio")
         assert launch_editor()==studio
+        wait(lambda:visible(studio) and not iconic(studio) and studio_mode(True),"restore pinned studio")
         # External close while the studio is hidden must cancel its grid.
         studio_grid(studio)
         post_to(studio,0x10)
@@ -1593,8 +1649,13 @@ def exercise():
         saved.write_text("  #00f2b1  \n\n \t\n", encoding="utf8")
         studio = launch_editor()
         wait(lambda: visible(studio) and rendered(studio,0x236a8e),"reopen with last sample",22)
-        # The first sample can be reported before the asynchronous favorites
-        # reply enables the star. Round-trip through the WebView before clicking.
+        assert studio_mode(False)
+        send(studio,6,0,0)
+        wait(lambda:not visible(studio),"temporary studio dismissed on blur")
+        assert launch_editor()==studio
+        wait(lambda:visible(studio) and studio_mode(False),"recall temporary studio")
+        post_to(studio,0x8000+504,10)
+        wait(lambda:studio_mode(True),"retain studio during live comparison")
         post_to(studio,0x8000+504,4)
         wait(lambda: page_is(2),"reopened library responds")
         post_to(studio,0x319,0,1<<16)
@@ -1609,6 +1670,7 @@ def exercise():
         post_to(frame,0x8001,41)
         layout=wait(lambda:find("SpaceLayout.Window",None),"layout for live comparison")
         layout_theme("Nord")
+        pin_layout()
         def pin_popup(cmd, cls):
             h=wait(lambda:find(cls,None),cls)
             assert owner(h)==host.pid
@@ -1627,7 +1689,7 @@ def exercise():
             return prop(h,"SpaceTome.Motion.Level")
         def check_motion(theme, fixed=False):
             # The station has no visible DC. Compare the effective policy
-            # on real print/retained buffers and the WebView acknowledgement.
+            # on real print/retained buffers and the native studio.
             # Timer tests run on the separate desktop with a real paint DC.
             if rendered_motion(panel)==4:
                 print("System animations unavailable in this station")
@@ -1640,26 +1702,12 @@ def exercise():
             wait(lambda:levels()==want,f"motion policies {theme}, fixed={fixed} {levels()} vs {want}")
             wait(lambda:prop(studio,"SpaceTome.Color.Motion")==level,"editor motion")
             print("MOTION_POLICY",theme,fixed,levels(),prop(studio,"SpaceTome.Color.Motion"),flush=True)
-        def capture_webview(seq):
-            position=_api(u,"SetWindowPos",w.BOOL,w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT)
-            _check(position(studio,0,0,0,0,0,0x13)) # no move, resize or activation
-            time.sleep(.24)
+        def capture_studio(seq):
             png=frames/f"{seq:02}-Color.png"
-            # A preview may complete only after a second request on a
-            # noninteractive station. Keep every numbered file in place:
-            # create_new rejects late completions instead of overwriting
-            # another page when the page or theme changes.
-            assert not png.exists(), ("reused WebView2 slot",seq)
-            for attempt in range(4):
-                if not png.exists():
-                    assert send(studio,0x8000+620,seq,0),"WebView2 rejected CapturePreview"
-                try:
-                    wait(lambda:png.exists() and png.read_bytes().endswith(b"IEND\xaeB\x60\x82"),"WebView2 preview",1.5)
-                    return png
-                except AssertionError:
-                    if attempt==3:
-                        raise
-                    print("Retrying WebView2 frame",seq,attempt+1,flush=True)
+            assert not png.exists()
+            assert send(studio,0x8000+620,seq,0),"native color preview"
+            assert png.read_bytes().endswith(b"IEND\xaeB\x60\x82")
+            return png
         def verify_theme(theme, sound_fixed=False):
             seq=len(snapshots)+1
             index,paper,header,_,material=APPEARANCES[theme]
@@ -1667,7 +1715,7 @@ def exercise():
             layout_theme(theme)
             assert prop(panel,"SpaceTome.Launcher.ThemePaper")==1+paper
             assert prop(panel,"SpaceTome.Launcher.ThemeMaterial")==material
-            wait(lambda:prop(studio,"SpaceTome.Color.Surface")==1+paper,"WebView CSS paper")
+            wait(lambda:prop(studio,"SpaceTome.Color.Surface")==1+paper,"native palette")
             assert page_is(2) and rendered(studio,0x236a8e)
             assert all(visible(h) for h in all_windows), ("live windows",[(h,visible(h)) for h in all_windows])
             def check_header(h,expected):
@@ -1679,7 +1727,7 @@ def exercise():
                     check_header(network,header)]
             for h in (panel,layout):
                 assert send(h,0x8000+620,seq,0),"isolated print failed"
-            capture_webview(seq)
+            capture_studio(seq)
             check_motion(theme,sound_fixed)
             images={module:f"{seq:02}-{module}."+("png" if module=="Color" else "bmp") for module in ("Host","Sound","Network","Layout","Color")}
             for file in images.values():
@@ -1688,7 +1736,7 @@ def exercise():
             snapshots.append(dict(theme=theme,fixed_mixer=sound_fixed,handles=all_windows,
                 header=colors,css=hex(prop(studio,"SpaceTome.Color.Surface")-1),files=images))
             (frames/"frames.json").write_text(json.dumps(snapshots,indent=2),encoding="utf8")
-            print("LIVE_THEME",theme,"HWND",all_windows,"header RGB",colors,"WebView RGB",hex(prop(studio,"SpaceTome.Color.Surface")-1),flush=True)
+            print("LIVE_THEME",theme,"HWND",all_windows,"header RGB",colors,"studio RGB",hex(prop(studio,"SpaceTome.Color.Surface")-1),flush=True)
         verify_theme("Nord")
         for expected in ROTATION:
             scale=dims(panel)[0]/828
@@ -1748,16 +1796,29 @@ def exercise():
             wait(lambda:not visible(live_popup),"close pinned popup")
         post_to(frame,0x8001,41)
         wait(lambda:not find("SpaceLayout.Window",None),"close re-themed layout")
-        print("PASS five live windows, real panel pixels, fixed handles, WebView page, sample and favorites")
+        print("PASS five live windows, real panel pixels, fixed handles, studio page, sample and favorites")
         original_appearance=appearance_path.read_bytes()
-        def external_palette(name):
+        def external_palette(name, fixed_color=None):
             prefs=json.loads(original_appearance)
             prefs["Theme"]=name
+            if fixed_color:
+                prefs.setdefault("Modules",{})["SpaceColor"]={"Mode":"Fixed","Theme":fixed_color}
             replace_appearance(json.dumps(prefs).encode("utf-8"))
             paper=APPEARANCES[name][1]
             wait(lambda:prop(panel,"SpaceTome.Launcher.ThemePaper")==paper+1,"hidden host receives theme")
-            wait(lambda:prop(studio,"SpaceTome.Color.Surface")==paper+1,"color window receives theme")
+            color_paper=APPEARANCES[fixed_color or name][1]
+            # A hidden native window has no painted frame. While sampling we
+            # verify the live grid pixels below, then the editor on return.
+            if visible(studio):
+                wait(lambda:prop(studio,"SpaceTome.Color.Surface")==color_paper+1,"color window receives theme")
+            else:
+                assert visible(owned("Picker"))
         try:
+            external_palette("Glass",fixed_color="Senyu")
+            external_palette("NordLight",fixed_color="Senyu")
+            external_palette("NordLight")
+            assert page_is(2) and rendered(studio,0x236a8e) and studio_mode(True)
+            print("PASS SpaceColor retains its own theme and rejoins the host on the same page")
             post_to(studio,0x8000+504,8)
             wait(lambda:page_is(1),"color wheel displayed")
             seq=len(snapshots)
@@ -1765,17 +1826,17 @@ def exercise():
                 external_palette(name)
                 assert page_is(1) and rendered(studio,0x236a8e)
                 seq+=1
-                shutil.copyfile(capture_webview(seq),frames/f"{name}-wheel.png")
+                shutil.copyfile(capture_studio(seq),frames/f"{name}-wheel.png")
             post_to(studio,0x8000+504,9)
             wait(lambda:page_is(3),"color favorites displayed")
             for name in reversed(APPEARANCES):
                 external_palette(name)
                 assert page_is(3) and rendered(studio,0x236a8e)
                 seq+=1
-                shutil.copyfile(capture_webview(seq),frames/f"{name}-favorites.png")
+                shutil.copyfile(capture_studio(seq),frames/f"{name}-favorites.png")
             previews=[(frames/f"{name}-{view}.png").read_bytes()
                       for view in ("wheel","favorites") for name in APPEARANCES]
-            assert len(set(previews))==len(previews),"stale WebView2 capture"
+            assert len(set(previews))==len(previews),"stale studio capture"
             print("PASS distinct wheel and favorite frames in each active theme")
             post_to(studio,0x8000+504,4)
             wait(lambda:page_is(2),"return to traditional colors")
@@ -1789,13 +1850,14 @@ def exercise():
                         for seq in range(1,1+len(APPEARANCES))}) == len(APPEARANCES)
             finish(grid,0x100,27,0,"#FFF799")
             wait(lambda:visible(studio) and rendered(studio,0x236a8e) and page_is(2),"preserve color and page")
+            assert studio_mode(True)
+            wait(lambda:prop(studio,"SpaceTome.Color.Surface")==1+APPEARANCES[name][1],"paint updated theme on return")
             assert saved.read_text()=="#00F2B1"
         finally:
             replace_appearance(original_appearance)
         wait(lambda:prop(studio,"SpaceTome.Color.Surface")==0x142d43+1,"original theme restored")
         print("PASS same color editor and favorites, hidden host, grid readout switches around unchanged #00F2B1 pixel")
-        # Sample computed styles in the existing WebView before and after a
-        # real settings save. The isolated profile begins at regular weight.
+        # Check the actual font policy of the current window.
         def probe_fonts():
             post_to(studio,0x8000+504,7)
             return prop(studio,"SpaceTome.Color.Fonts")
@@ -1805,6 +1867,18 @@ def exercise():
         clip=wait(lambda:owned("Clip"),"open collection for live fonts")
         clip_text=get_child(clip,503)
         wait(lambda:visible(clip) and text(get_child(clip,502))==body(tags[0]),"initial collection")
+        with recording_state(17):
+            key(68,clip)
+        wait(lambda:u.GetWindowLongW(clip,-20)&0x40000,"clip and studio pinned together")
+        assert visible(studio) and studio_mode(True)
+        for kind in (0,1):
+            icons = {send(h,0x7f,kind,0) for h in (studio,clip)}
+            assert len(icons)==2 and 0 not in icons and icon_class(frame,-14) not in icons
+        with recording_state(17):
+            key(68,clip)
+        wait(lambda:u.GetWindowLongW(clip,-20)&0x80,"only the clip returns to transient mode")
+        assert visible(clip) and visible(studio) and studio_mode(True)
+        print("PASS independent clip and studio icons and pin states")
         key(0x71,clip)
         wait(lambda:visible(clip_text),"editing while host font changes")
         send(clip_text,0xb1,3,8)
@@ -1871,25 +1945,23 @@ def exercise():
         print("PASS saved host fonts reach the open SpaceColor window without resetting color or page")
         post_to(studio,0x8000+504,6)
         wait(lambda: closed("ColorStudio"),"Escape from the library")
-        # Race asynchronous WebView startup against an immediate close.
+        # Close immediately and verify a fresh native window.
         post_to(frame,0x8001,422)
         early = wait(lambda:owned("ColorStudio"),"opening studio")
         post_to(early,0x10)
         wait(lambda:closed("ColorStudio"),"close during initialization")
-        # A delayed WebView ready must not unminimize the editor. Only a
-        # second, explicit launch may restore it, keeping the same HWND.
         minimize = _api(u, "ShowWindowAsync", w.BOOL, w.HWND, c.c_int)
-        iconic = _api(u, "IsIconic", w.BOOL, w.HWND)
         post_to(frame,0x8001,422)
         studio = wait(lambda:owned("ColorStudio"), "fresh studio")
-        assert not prop(studio, "SpaceTome.Test.ColorReady")
+        wait(lambda:prop(studio,"SpaceTome.Test.ColorReady"),"fresh studio painted")
         _check(minimize(studio,7))  # SW_SHOWMINNOACTIVE, private station only
-        wait(lambda:iconic(studio), "minimized while loading")
-        wait(lambda:prop(studio, "SpaceTome.Test.ColorReady"), "ready while minimized",22)
-        assert iconic(studio), "a late page callback restored the editor"
+        wait(lambda:iconic(studio), "minimized after first paint")
+        post_to(studio,0x8000+504,7)
+        time.sleep(.1)
+        assert iconic(studio), "a repaint restored the editor"
         assert launch_editor()==studio
         wait(lambda:not iconic(studio) and rendered(studio,0x236a8e),"ready after early close",22)
-        print("PASS late WebView ready leaves the studio minimized until the next explicit launch")
+        print("PASS native redraw leaves the studio minimized until the next explicit launch")
         post_to(studio,0x10)
         wait(lambda:closed("ColorStudio"),"final studio close")
         print("PASS special install path, early close, close during pick and blank lines in favorites")

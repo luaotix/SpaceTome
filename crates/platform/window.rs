@@ -4,6 +4,31 @@ use crate::gdi::Object;
 use std::{io, marker::PhantomData};
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
+/// Switch an existing module window between a temporary tool and an app window.
+pub fn taskbar_window(h: HWND, on: bool) {
+    unsafe {
+        if !on && IsZoomed(h) != 0 {
+            ShowWindow(h, SW_RESTORE);
+        }
+        // Explorer evaluates taskbar eligibility on visibility transitions.
+        // Hide under the old style in BOTH directions. Keep activation, Z order
+        // and child focus intact, and never reveal an already hidden window.
+        let reshow = IsWindowVisible(h) != 0;
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+        if reshow {
+            SetWindowPos(h, 0, 0, 0, 0, 0, flags | SWP_HIDEWINDOW);
+        }
+        let style = GetWindowLongW(h, GWL_EXSTYLE) as u32 & !(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW);
+        let mode = if on {
+            WS_EX_APPWINDOW
+        } else {
+            WS_EX_TOOLWINDOW
+        };
+        SetWindowLongW(h, GWL_EXSTYLE, (style | mode) as i32);
+        let show = if reshow { SWP_SHOWWINDOW } else { 0 };
+        SetWindowPos(h, 0, 0, 0, 0, 0, flags | SWP_FRAMECHANGED | show);
+    }
+}
 type ThreadBound = PhantomData<*mut ()>;
 
 /// Fully client-drawn resizable windows retain native sizing and activation

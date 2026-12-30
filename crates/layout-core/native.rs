@@ -304,10 +304,10 @@ impl Scope {
 pub fn reload_host() -> bool {
     post_host(space_protocol::window::RELOAD_LAYOUT, 0, 0)
 }
-pub fn post_host(message: u32, wp: usize, lp: isize) -> bool {
+pub fn host_window() -> Option<HWND> {
     use space_protocol::window::{DESKTOP_MARK, HOST};
     let Ok(exe) = std::env::current_exe() else {
-        return false;
+        return None;
     };
     let host = space_storage::install::Module::SpaceTome.companion(&exe);
     let mut h = 0;
@@ -315,17 +315,20 @@ pub fn post_host(message: u32, wp: usize, lp: isize) -> bool {
         loop {
             h = FindWindowExW(0, h, wide(HOST).as_ptr(), null());
             if h == 0 {
-                return false;
+                return None;
             }
             let mut pid = 0;
             if GetPropW(h, wide(DESKTOP_MARK).as_ptr()) != 0
                 && GetWindowThreadProcessId(h, &mut pid) != 0
                 && space_platform::process::image(pid).as_deref() == Some(&host)
             {
-                return PostMessageW(h, message, wp, lp) != 0;
+                return Some(h);
             }
         }
     }
+}
+pub fn post_host(message: u32, wp: usize, lp: isize) -> bool {
+    host_window().is_some_and(|h| unsafe { PostMessageW(h, message, wp, lp) != 0 })
 }
 impl Desktop for Scope {
     fn read(&self, h: HWND) -> Option<Window> {

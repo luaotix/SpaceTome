@@ -61,7 +61,7 @@ impl View {
             }
             view::TOGGLE_NETWORK => Some(Self::Network),
             view::MONITOR | view::APP_HISTORY | view::KEY_VIEW => Some(Self::Browser),
-            commands::CLIP => Some(Self::Clip),
+            commands::CLIP | commands::CLIP_EMOJI | commands::CLIP_SYMBOLS => Some(Self::Clip),
             commands::COLOR_STUDIO => Some(Self::Color),
             frame::TOOLS_HELP => Some(Self::Guide),
             _ => commands::tool(id).and_then(Self::tool),

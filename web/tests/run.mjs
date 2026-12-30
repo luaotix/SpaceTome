@@ -10,7 +10,6 @@ for (const file of readdirSync('tests').filter(name => /^Test.*\.cjs$/.test(name
   run(process.execPath, 'tests/' + file);
 }
 run('python','-B','tests/TestWebArchitecture.py');
-run(process.execPath,'tests/color.mjs');
 run(process.execPath,'tests/monitor-model.mjs');
 run(process.execPath,'tests/incremental.mjs');
 run(process.execPath,'tests/sound-model.mjs');

@@ -172,6 +172,7 @@ impl State {
 
     pub(super) fn receive(&mut self, event: Notice) {
         match event {
+            Notice::Insert(token, ids, text) => self.complete_insert(token, ids, text),
             Notice::Selected(q, seq, ids) if self.history.query == q => {
                 self.accept_selection(seq, ids)
             }

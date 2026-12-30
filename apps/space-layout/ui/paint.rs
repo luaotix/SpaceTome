@@ -9,6 +9,7 @@ mod art;
 pub(super) struct Fonts {
     dpi: i32,
     objects: HashMap<(i32, bool), Object>,
+    symbols: HashMap<i32, Object>,
     widths: HashMap<(i32, bool), HashMap<String, i32>>,
     #[cfg(test)]
     pub(super) allocations: usize,
@@ -20,6 +21,7 @@ impl Fonts {
     fn scale(&mut self, dpi: i32) {
         if self.dpi != dpi {
             self.objects.clear();
+            self.symbols.clear();
             self.widths.clear();
             self.dpi = dpi;
         }
@@ -93,6 +95,7 @@ pub(super) fn render(
     dc: HDC,
     fonts: &mut Fonts,
     icons: &icons::Ready,
+    zoomed: bool,
 ) -> Layout {
     fonts.scale(viewport.dpi);
     let mut canvas = Canvas {
@@ -101,6 +104,7 @@ pub(super) fn render(
         dc,
         fonts,
         icons,
+        zoomed,
     };
     layout::compose(view, viewport, &mut canvas)
 }
@@ -111,6 +115,7 @@ struct Canvas<'a> {
     d: i32,
     fonts: &'a mut Fonts,
     icons: &'a icons::Ready,
+    zoomed: bool,
 }
 pub(super) fn rgb(c: u32) -> u32 {
     c.swap_bytes() >> 8
@@ -203,6 +208,40 @@ impl Surface for Canvas<'_> {
     }
     fn symbol(&self, b: R, glyph: Glyph, ink: u32, sample: (i32, i32)) {
         self.glyph(b, glyph, ink, self.sample(sample.0, sample.1))
+    }
+    fn window_icon(&mut self, b: R, action: Act, pinned: bool, ink: u32) {
+        unsafe {
+            if action == Act::Pin {
+                let (x, y) = b.center();
+                if let Some(g) = space_platform::gdiplus::Graphics::new(self.dc) {
+                    g.pin((x as f32, y as f32), self.d as f32 / 96., 1., pinned, ink);
+                }
+                return;
+            }
+            let (text, size) = match action {
+                Act::Menu(Menu::Themes) => ("\u{e713}", 16),
+                Act::Min => ("\u{e921}", 13),
+                Act::Maximize if self.zoomed => ("\u{e923}", 13),
+                Act::Maximize => ("\u{e922}", 13),
+                Act::Close => ("\u{e8bb}", 13),
+                _ => return,
+            };
+            let px = self.px(size);
+            let font = self
+                .fonts
+                .symbols
+                .entry(px)
+                .or_insert_with(|| face(px, false, "Segoe MDL2 Assets"));
+            let _sel = Selection::select(self.dc, font.raw());
+            SetTextColor(self.dc, rgb(ink));
+            DrawTextW(
+                self.dc,
+                wide(text).as_ptr(),
+                -1,
+                &mut b.dip(self.d),
+                DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER | DT_CENTER,
+            );
+        }
     }
     fn landscape(&self, b: R) {
         self.background(b)

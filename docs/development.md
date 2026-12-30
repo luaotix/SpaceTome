@@ -22,7 +22,7 @@
 
 首次打包，请先阅读[对应源码交付](#对应源码交付)。普通编译无需准备第三方源码缓存。
 
-在本仓库根目录使用 PowerShell 7、Python 3.11 以上、Node.js 24 以上和 pnpm 11。首次运行 `./build.ps1 -Setup` 下载项目专用的 Rust 工具链、Zstandard 静态库和[锁定的运行库](../scripts/runtime_inputs.py)，校验下载内容后安装依赖并构建。Git 中不含 QuickJS、SQLite 与 WebView2 加载器的可执行文件。已有开发环境缺少 .tools/zstd/libzstd.a 时也需运行一次，解包依赖支持 Zstandard 的 tar.exe。之后可离线构建。集成测试需要本机 Chrome，Obsidian 专项的环境变量见[选区说明](pairs.md)。
+在本仓库根目录使用 PowerShell 7、Python 3.11 以上、Node.js 24 以上和 pnpm 11。首次运行 `./build.ps1 -Setup` 下载项目专用的 Rust 工具链、Zstandard 静态库和[锁定的运行库](../scripts/runtime_inputs.py)，校验下载内容后安装依赖并构建。Git 中不含 QuickJS 和 SQLite 的可执行文件。已有开发环境缺少 .tools/zstd/libzstd.a 时也需运行一次，解包依赖支持 Zstandard 的 tar.exe。之后可离线构建。集成测试需要本机 Chrome，Obsidian 专项的环境变量见[选区说明](pairs.md)。
 
 ~~~powershell
 ./build.ps1

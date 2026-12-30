@@ -69,19 +69,6 @@ impl Key {
             && ((48..=57).contains(&self.vk)
                 || !history && matches!(self.vk,65..=90|VK_F1..=VK_F12))
     }
-    pub fn matches_system(self, mods: u32, code: u32, history: bool) -> bool {
-        if mods == 0 || mods > 7 {
-            return false;
-        }
-        // Win32 uses MOD_ALT=1, MOD_CONTROL=2. Clip's stored bits are reversed.
-        self.matches(
-            Key {
-                mods: (((mods & 1) << 1) | ((mods & 2) >> 1) | (mods & 4)) as u8,
-                vk: code as u16,
-            },
-            history,
-        )
-    }
     fn matches(self, key: Self, history: bool) -> bool {
         self.mods != 0
             && key.mods == self.mods
@@ -178,28 +165,39 @@ impl Settings {
     pub fn active(&self) -> bool {
         self.hotkeys && (self.recording || self.panels.iter().any(|k| k.mods != 0))
     }
-    pub fn overlap(&self, mods: u32, code: u32) -> Option<&'static str> {
+    pub(super) fn occupied(&self, i: usize) -> Option<&'static str> {
+        let key = self.key(i);
+        if key.mods == 0 {
+            return None;
+        }
+        crate::shortcuts::host_conflict(i, key.chord(i == 1))
+    }
+    // Compiled on the UI thread when either mapping changes. Keep conflicts
+    // in the saved map so a user can repair them from either editor.
+    pub(super) fn resolved(&self) -> Self {
+        let mut result = self.clone();
+        for (i, _) in self.bindings() {
+            if self.occupied(i).is_some() {
+                result.set_key(i, Key::OFF);
+            }
+        }
+        result
+    }
+    pub fn overlap(&self, id: u8, chord: crate::shortcuts::Shortcut) -> Option<&'static str> {
         self.bindings()
-            .find(|(i, k)| k.matches_system(mods, code, *i == 1))
+            .find(|(i, k)| crate::shortcuts::routing::conflict(id, chord, *i, k.chord(*i == 1)))
             .map(|(i, _)| KEY_LABELS[i])
     }
     pub fn excludes(&self, app: &str) -> bool {
         contains(&self.excluded, app)
     }
     pub(super) fn open_binding(&self, key: Key) -> Option<u16> {
-        use crate::commands::{CLIP, CLIP_EMOJI, CLIP_SYMBOLS};
         if !self.hotkeys || key.mods == 0 {
             return None;
         }
-        if self.recording && self.keys[0] == key {
-            Some(CLIP)
-        } else if self.panels[0] == key {
-            Some(CLIP_EMOJI)
-        } else if self.panels[1] == key {
-            Some(CLIP_SYMBOLS)
-        } else {
-            None
-        }
+        crate::shortcuts::routing::REVEALS
+            .into_iter()
+            .find_map(|(i, id)| ((i != 0 || self.recording) && self.key(i) == key).then_some(id))
     }
     pub fn lookup(&self, key: Key, app: &str) -> Option<usize> {
         if !self.hotkeys
@@ -309,6 +307,26 @@ mod tests {
         cfg.hotkeys = false;
         assert!(!cfg.active());
         assert_eq!(cfg.open_binding(emoji), None);
+    }
+    #[test]
+    fn resolve_old_conflicts_without_mutating_saved_keys() {
+        let mut cfg = Settings {
+            recording: true,
+            ..Default::default()
+        };
+        let pin = Key { mods: 1, vk: 68 };
+        cfg.set_key(9, pin);
+        let alt_v = cfg.key(0);
+        let live = cfg.resolved();
+        assert_eq!(live.open_binding(pin), None);
+        assert_eq!(cfg.key(9), pin);
+        assert_eq!(live.open_binding(alt_v), Some(crate::commands::CLIP));
+        assert_eq!(
+            cfg.overlap(crate::shortcuts::PIN, alt_v.chord(false)),
+            Some(KEY_LABELS[0])
+        );
+        assert_eq!(cfg.occupied(9), Some("暂停自动收起"));
+        assert_eq!(cfg.occupied(1), None);
     }
     #[test]
     fn rules() {

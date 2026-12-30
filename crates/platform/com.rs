@@ -6,7 +6,6 @@ pub mod automation;
 pub mod drag;
 pub mod richedit;
 pub mod shell;
-pub mod webview;
 use windows_sys::Win32::System::{
     Com::{DISPPARAMS, EXCEPINFO},
     Ole::{OleInitialize, OleUninitialize},

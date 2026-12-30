@@ -420,9 +420,7 @@ impl Painter<'_> {
             );
             self.c.plate_pixels(r, Some(p.bar), 0xffffff, p.line, 15);
         }
-        if s.pinned && p.dark {
-            glyph(&self.c, Box2(32, 32, 24, 24), "pin", p.strong);
-        } else if s.pinned {
+        if s.pinned {
             pin(&self.c, self.p, 44, 44, 1.2, true, false);
         } else {
             glyph(&self.c, Box2(31, 31, 26, 26), "search", p.accent);

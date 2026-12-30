@@ -51,6 +51,7 @@ impl App {
                 dc,
                 &mut self.ui.fonts,
                 &self.ui.icons.ready,
+                IsZoomed(self.ui.h) != 0,
             )
         } else {
             paint::measure(&view, viewport, dc, &mut self.ui.fonts)

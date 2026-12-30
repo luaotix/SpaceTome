@@ -444,11 +444,9 @@ mod tests {
         };
         let p = s.resolve(Module::Color).controls().unwrap();
         assert!(!p.dark && p.continuous() && !p.frosted());
-        assert_eq!(p.web()["colors"]["paper"], "#d2deea");
-        assert_eq!(p.web()["colors"]["bar"], "#bfcfe0");
+        assert_eq!(p.paper, 0xd2deea);
+        assert_eq!(p.bar, 0xbfcfe0);
         assert!(p.paper < p.card && p.card < p.field);
-        assert_eq!(p.web()["mist"], false);
-        assert_eq!(p.web()["ice"], true);
         assert!(matches!(p.surface(320), Some((_, None, None, Some(_)))));
         s.set(
             Module::Sound,

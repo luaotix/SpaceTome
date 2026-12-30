@@ -38,6 +38,7 @@ pub(super) enum Job {
     LoadTools(Tab),
     ClearRecent(Tab),
     ToolText(Tab, String, Option<Target>, u32),
+    UsedTool(Tab, String),
     Quit,
 }
 #[derive(Clone, Copy)]
@@ -48,6 +49,7 @@ pub(super) enum Action {
     Store(u8, Target),
 }
 pub(super) enum Notice {
+    Insert(usize, Vec<i64>, String),
     Selected(Query, u64, Vec<i64>),
     Drag(u64, Vec<i64>, Payload),
     Exported(usize),
@@ -346,6 +348,22 @@ impl Writer {
             self.q.post.notify(Notice::Exported(count));
             return Ok(());
         }
+        if let Method::Insert(token) = method {
+            let [id] = ids.as_slice() else {
+                return Err("原输入框只接受一条文字");
+            };
+            let (item, _) = read(*id)?;
+            if matches!(item.kind, Kind::Image | Kind::Files) {
+                return Err("原输入框只接受文字");
+            }
+            let text = if item.body.is_empty() {
+                item.link
+            } else {
+                item.body
+            };
+            self.q.post.notify(Notice::Insert(token, ids, text));
+            return Ok(());
+        }
         let data = transfer::prepare(&self.root, &ids, read)?;
         match method {
             Method::Drag(seq) => {
@@ -381,7 +399,7 @@ impl Writer {
                 }
                 self.q.post.notify(Notice::Status("已按列表顺序合并复制"));
             }
-            Method::Export(_) => unreachable!(),
+            Method::Insert(_) | Method::Export(_) => unreachable!(),
         }
         self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
         self.q.post.notify(Notice::Changed);
@@ -478,6 +496,12 @@ impl Writer {
             Job::ClearRecent(tab) => {
                 let data = tools::remember(&self.root, tab, None)?;
                 self.q.post.notify(Notice::Tools(tab, Ok(data)));
+            }
+            Job::UsedTool(tab, value) => {
+                self.q.post.notify(Notice::Tools(
+                    tab,
+                    tools::remember(&self.root, tab, Some(&value)),
+                ));
             }
             Job::ToolText(tab, value, target, seq) => {
                 if tab.find(&value).is_none() {

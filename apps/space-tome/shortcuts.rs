@@ -1,5 +1,6 @@
 //! Global and panel key definitions, overlap rules and Windows registrations.
 //! Register new chords first. A failed save must leave every old chord intact.
+pub(crate) mod routing;
 use serde::{Deserialize, Serialize};
 use space_core::function_keys::{FunctionKeys, ACTIONS};
 use std::collections::BTreeMap;
@@ -22,7 +23,8 @@ pub(crate) const SPACE: u32 = 16;
 pub(crate) const NONE: Shortcut = key(0, 0);
 pub(crate) const GLOBAL: Shortcut = key(4, 32);
 pub(crate) const GOOGLE: Shortcut = key(4, 13);
-pub(crate) const PIN_WINDOW: Shortcut = key(2, 68);
+use space_protocol::window::DEFAULT_PIN;
+pub(crate) const PIN_WINDOW: Shortcut = key(DEFAULT_PIN.0, DEFAULT_PIN.1);
 pub(crate) const FILTERS: [Shortcut; 3] = [key(6, 68), key(2, 84), key(2, 82)];
 
 impl Shortcut {
@@ -260,12 +262,21 @@ pub(crate) fn global_overlap(matches: impl Fn(u32, u32) -> bool) -> Option<&'sta
             .map(name)
     })
 }
+// Both settings editors compare the same normalized Win32 chord, including
+// number groups. A clipboard input action cannot run inside a host window.
+pub(crate) fn host_conflict(clip: usize, chord: Shortcut) -> Option<&'static str> {
+    LABELS.with_borrow(|keys| {
+        all()
+            .find(|&id| {
+                let other = keys.get(&id).copied().unwrap_or_else(|| default_key(id));
+                routing::conflict(id, other, clip, chord)
+            })
+            .map(name)
+    })
+}
 pub(crate) fn overlap(k: Shortcut) -> Option<String> {
     if matches!(k, NONE) || k.mods & SPACE != 0 {
         return None;
-    }
-    if let Some(name) = crate::clip::key_overlap(k.mods, k.key_code) {
-        return Some(format!("剪藏「{name}」"));
     }
     if matches!(
         (k.mods, k.key_code),
@@ -308,7 +319,10 @@ fn validate(keys: &BTreeMap<u8, Shortcut>) -> Result<FunctionKeys, String> {
 
 fn publish(functions: FunctionKeys, keys: BTreeMap<u8, Shortcut>) {
     crate::host::FUNCTIONS.publish(functions);
+    crate::frame::publish_pin(keys[&PIN]);
     LABELS.with(|slot| *slot.borrow_mut() = keys);
+    crate::clip::bindings_changed();
+    crate::view::picker::refresh_shortcut();
 }
 // Keep saved assignments so importing the board again restores them.
 // A standard keyboard must not register the split-only command globally.

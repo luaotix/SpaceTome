@@ -8,7 +8,7 @@ SpaceTome 自有程序代码采用 [GNU GPL 第 3 版](LICENSE)（`GPL-3.0-only`
 
 | 组件 | 允许的用途 | 当前交付方式 |
 | --- | --- | --- |
-| Microsoft Edge WebView2 Loader 和 WebView2 Runtime | 加载和使用 WebView2 嵌入式网页视图 | 随包提供 `WebView2Loader.dll` 及微软的许可和通知。使用本机 Runtime |
+| Microsoft Edge WebView2 Loader 和 WebView2 Runtime | 加载和使用 WebView2 嵌入式网页视图 | 历史授权保留。当前版本已移除加载器和运行时依赖 |
 | NVIDIA Management Library（NVML） | 调用 NVML 读取 GPU 监测数据 | 按需加载本机的 `nvml.dll`。不附带该库或显卡驱动 |
 
 此许可不授予第三方组件的再分发权。分发组件时仍须遵守其自身条款。许可不延伸至同厂商的其他组件，也不免除 GPLv3 的其他义务。再分发者可以按第 7 条移除此附加许可。

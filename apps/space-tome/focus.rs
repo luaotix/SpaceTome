@@ -47,9 +47,14 @@ pub(crate) fn update(h: HWND) {
     }) {
         return;
     }
-    let plain = native::image(h)
-        .and_then(|p| Some(p.file_name()?.to_str()?.to_lowercase()))
-        .unwrap_or_default();
+    let plain = if pid == std::process::id() {
+        // Even a renamed host hands its own chords to the UI queue.
+        "spacetome".to_string()
+    } else {
+        native::image(h)
+            .and_then(|p| Some(p.file_name()?.to_str()?.to_lowercase()))
+            .unwrap_or_default()
+    };
     let name = plain.strip_suffix(".exe").unwrap_or(&plain);
     if let Ok(mut slot) = CURRENT.write() {
         *slot = Some(App {

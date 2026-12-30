@@ -16,12 +16,11 @@ SpaceTome 自有代码采用 [GPL-3.0-only](LICENSE)，另见[链接例外与网
 | [JFLib 0.2.2](https://github.com/JFLibrary/JFLib/blob/61fa5c0aabc9e193f12676f84ac3d5b935fa57e1/lib/plat/win_screen.rs) 屏幕取色 | MIT | 改动见[移植说明](crates/platform/picker/README.md)，随包附 `JFLib-MIT.txt` |
 | [SQLite 3.53.4](https://www.sqlite.org/releaselog/3_53_4.html) | 公有领域 | [SourceGear.sqlite3](https://www.nuget.org/packages/SourceGear.sqlite3/3.53.4) 的 x64 DLL，见 `sourcegear.sqlite3-LICENSE.txt` 和同名 nuspec |
 | [Zstandard 1.6.0](https://packages.msys2.org/packages/mingw-w64-x86_64-zstd) | BSD-3-Clause | MSYS2 的 MinGW 静态库，见 `Zstandard.txt`。[上游源码清单](scripts/source-inputs.json)中的 MSYS2 源码归档含构建配方和补丁 |
-| [WebView2 SDK 1.0.2210.55](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2210.55) | 微软 BSD 三条款 | 仅分发 x64 加载器，见 `WebView2-LICENSE.txt` 和 `WebView2-NOTICE.txt`。Rust 绑定另列入依赖表 |
 | Rust 标准库及 GNU 工具链运行库 | 各自许可 | 见 `rust/COPYRIGHT-library.html`、`rust/licenses`、`rust/COPYING3` 及 `rust/COPYING.RUNTIME`。工具链版本见[工具链清单](scripts/sdk.json) |
 
-执行 `./build.ps1 -Setup` 或显式运行[环境准备脚本](scripts/runtime_inputs.py)的 `--fetch` 命令时，脚本会按锁定版本补齐缺失或校验不符的 SQLite、WebView2 加载器和 QuickJS。加上 `--web-only` 可单独准备 QuickJS。脚本校验上游包和实际分发文件的 SHA-256，源码树不附带这些可执行文件。
+执行 `./build.ps1 -Setup` 或显式运行[环境准备脚本](scripts/runtime_inputs.py)的 `--fetch` 命令时，脚本会按锁定版本补齐缺失或校验不符的 SQLite 和 QuickJS。加上 `--web-only` 可单独准备 QuickJS。脚本校验上游包和实际分发文件的 SHA-256，源码树不附带这些可执行文件。
 
-Windows 组件、WebView2 Runtime、NVIDIA NVML、Core Temp 和 Everything 由本机提供，程序包不附带这些外部程序或驱动。链接例外仅限 [EXCEPTIONS.md](EXCEPTIONS.md) 指定的两项。
+Windows 组件、NVIDIA NVML、Core Temp 和 Everything 由本机提供，程序包不附带这些外部程序或驱动。链接例外仅限 [EXCEPTIONS.md](EXCEPTIONS.md) 指定的两项。
 
 ## 迹录、调色和静态摘要
 
@@ -33,10 +32,7 @@ Windows 组件、WebView2 Runtime、NVIDIA NVML、Core Temp 和 Everything 由�
 | [Three.js r180](https://github.com/mrdoob/three.js/tree/r180) | MIT | `assets/Three.js-LICENSE.txt` |
 | [wordcloud2.js](https://github.com/timdream/wordcloud2.js) | MIT | `assets/wordcloud2-LICENSE.txt` |
 | KeyStats 键盘统计界面，pipizhu | MIT | `assets/KeyStats-LICENSE.txt` |
-| [iro.js 5.5.2](https://github.com/jaames/iro.js/tree/9f0ae6c8dc22fd819885731966357f06fa0b4943)、@irojs/iro-core 1.2.1 | MPL-2.0 | 未修改的浏览器文件，见 `color/iro-LICENSE.txt`、`color/NOTICE.txt`。iro-core 上游原包的 JS 映射文件含 TypeScript 原文 |
-| Preact 10.0.0 | MIT | `color/NOTICE.txt` |
-| [chroma.js 3.3.0](https://github.com/gka/chroma.js/tree/5f7e0bce31729f2134b5ffb734ac6a1d13f894e0) | BSD-3-Clause | `color/chroma-LICENSE.txt`，含 ColorBrewer 和 X11 声明 |
-| chinese-colors、chinacolor、NipponColors.jl 的色名和色值 | MIT | 三份固定版本数据的作者、链接与许可见 `color/NOTICE.txt` |
+| chinese-colors、chinacolor、NipponColors.jl 的色名和色值 | MIT | 数据按书目整理为 [colors.tsv](apps/space-tome/view/picker/editor/colors.tsv)，作者、固定版本与许可见 [SpaceColor-NOTICE.txt](apps/space-tome/view/picker/editor/NOTICE.txt) |
 | [QuickJS-NG 0.18.0](https://github.com/quickjs-ng/quickjs/releases/tag/v0.18.0) | MIT | 独立运行的 x86 解释器，见 `Render/QuickJS-LICENSE.txt` |
 | [LinkeDOM 0.18.12](https://github.com/WebReflection/linkedom/tree/v0.18.12) 和内嵌依赖 | ISC、MIT 等 | `Render/LinkeDOM-LICENSE.txt` 和逐项列出的 `Render/LinkeDOM-dependencies-LICENSE.txt` |
 

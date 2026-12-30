@@ -244,18 +244,15 @@ impl State {
             }
         }
         let x = self.pin_x();
-        if !self.settings && self.editor.prompt.is_none() {
-            c.glyph(B(x - 44, 20, 35, 35), Op::Prefs, "\u{e713}", MUTED);
+        let gear = B(x - 44, 20, 35, 35);
+        if self.editor.prompt.is_some() {
+            c.icon(gear, "\u{e713}", 15, RIM);
+        } else if self.settings {
+            c.glyph(gear, Op::ClosePrefs, "\u{e713}", TEAL);
+        } else {
+            c.glyph(gear, Op::Prefs, "\u{e713}", MUTED);
         }
-        if self.pinned {
-            c.rect(B(x, 20, 35, 35), SELECT, 8);
-        }
-        c.glyph(
-            B(x, 20, 35, 35),
-            Op::Pin,
-            if self.pinned { "\u{e77a}" } else { "\u{e718}" },
-            if self.pinned { TEAL } else { MUTED },
-        );
+        c.window_pin(B(x, 20, 35, 35), self.pinned);
         if self.pinned {
             c.glyph(B(w - 129, 21, 34, 34), Op::Minimize, "\u{e921}", MUTED);
             c.glyph(

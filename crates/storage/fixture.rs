@@ -4,7 +4,7 @@ use space_theme::Module;
 use std::{fs, io::Write, path::PathBuf};
 pub const FRAME: u32 = 0x8000 + 620;
 pub fn target(module: Module, seq: usize) -> Option<PathBuf> {
-    // WebView previews are asynchronous. The same-window run uses eight
+    // The same-window run uses eight
     // snapshots plus a distinct wheel and favorites frame per active theme.
     let limit = if module == Module::Color { 32 } else { 12 };
     if !crate::isolated_station()

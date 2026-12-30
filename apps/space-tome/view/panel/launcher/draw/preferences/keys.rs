@@ -278,6 +278,10 @@ impl Painter<'_> {
                     "不使用空格时，只支持 Ctrl 或 Ctrl + Shift 搭配数字。".into(),
                     p.warning(0x946018),
                 ),
+                Clip(label) => (
+                    format!("与剪藏「{label}」冲突，请换一个组合。"),
+                    p.danger(0xb54d32),
+                ),
                 Taken(other) => (
                     format!("与「{}」冲突，请换一个组合。", shortcuts::name(other)),
                     p.danger(0xb54d32),
@@ -340,7 +344,7 @@ impl Painter<'_> {
             _ if !d.enabled => "已关闭".to_owned(),
             PrefixPlan::Empty => "请选择按键".to_owned(),
             PrefixPlan::Invalid => "请补上空格或调整组合".to_owned(),
-            PrefixPlan::Taken(_) => "这组按键已被占用".to_owned(),
+            PrefixPlan::Taken(_) | PrefixPlan::Clip(_) => "这组按键已被占用".to_owned(),
             _ => format!(
                 "示例　{}   →   第 5 项",
                 prefs::key(d.mods, '5' as u32).label()
@@ -429,7 +433,6 @@ impl Painter<'_> {
             0 => "s",
             54 => "options",
             3 => "keys",
-            65 => "pin",
             47 => "type",
             43 => "control",
             40 => "note",
@@ -454,7 +457,11 @@ impl Painter<'_> {
             63 => "tag",
             _ => "refresh",
         };
-        glyph(&self.c, Box2(260, mid - 10, 20, 20), icon, p.accent);
+        if id == crate::shortcuts::PIN {
+            pin(&self.c, self.p, 270, mid, 1., true, false);
+        } else {
+            glyph(&self.c, Box2(260, mid - 10, 20, 20), icon, p.accent);
+        }
         let name = shortcuts::name(id);
         let hint = if s.bindings.unavailable.contains(&id) {
             "已占用"

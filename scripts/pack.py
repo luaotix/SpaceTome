@@ -55,8 +55,6 @@ def notices(target, packages):
         folder=target/slug
         folder.mkdir(parents=True)
         files=[p for p in source.iterdir() if p.name.lower().startswith(("license","copying","unlicense","notice")) and p.is_file()]
-        if not files and key in {"webview2-com","webview2-com-sys","webview2-com-macros"}:
-            files=[ROOT/"vendor/webview2/webview2-rs-LICENSE.txt"]
         if not files and key == "clipboard-win":
             files=[ROOT/"vendor/clipboard-win/LICENSE"]
         if not files: raise RuntimeError(f"Missing license for {key}")
@@ -67,8 +65,7 @@ def notices(target, packages):
     for name in ("LICENSE", "ORIGIN.md", "PICKER.md", "TWEMOJI-LICENSE.txt", "UNICODE-LICENSE.txt"):
         shutil.copyfile(source_bundle.regular(ROOT/"vendor/qcclip"/name), target/"QcClip"/name)
     shutil.copyfile(ROOT/"vendor/zstd/LICENSE",target/"Zstandard.txt")
-    for file in ("LICENSE.txt", "NOTICE.txt"):
-        shutil.copyfile(ROOT/"vendor/webview2"/file,target/("WebView2-"+file))
+    shutil.copyfile(ROOT/"apps/space-tome/view/picker/editor/NOTICE.txt",target/"SpaceColor-NOTICE.txt")
     for name in ("sourcegear.sqlite3-LICENSE.txt", "sourcegear.sqlite3.nuspec"):
         shutil.copyfile(source_bundle.regular(ROOT/"vendor/sqlite"/name), target/name)
     shutil.copytree(DOCS/"rust/licenses",target/"rust/licenses")
@@ -76,21 +73,10 @@ def notices(target, packages):
     for name in ("COPYING3","COPYING.RUNTIME","README.txt"):
         shutil.copyfile(DOCS/name,target/"rust"/name)
 
-def verify_color_assets(web):
-    expected={"index.html","studio.js","traditional.js","studio.css","iro.min.js","chroma.min.js",
-              "NOTICE.txt","iro-LICENSE.txt","chroma-LICENSE.txt"}
-    folder=web/"color"
-    if not folder.is_dir() or {p.name for p in folder.iterdir()}!=expected:
-        raise RuntimeError("Rebuild the offline color editor before packaging")
-    for name in expected:
-        path=folder/name
-        if path.resolve()!=path or not path.is_file() or digest(path)!=digest(ROOT/"web/color"/name):
-            raise RuntimeError(f"Unexpected or outdated color editor asset: {name}")
-
 def stage(source_id, out):
     """Collect trusted inputs in a private, short-lived staging directory."""
     verify()
-    verify_color_assets(WEB)
+    if (WEB/"color").exists(): raise RuntimeError("Unexpected legacy color editor")
     if out.resolve() != out:
         raise RuntimeError("Expected normal staging directory")
     print("Staging", out, flush=True)
@@ -106,10 +92,6 @@ def stage(source_id, out):
         shutil.copyfile(src,out/name)
     for layout in components(BIN):
         shutil.copyfile(layout,out/layout.name)
-    loader=ROOT/"vendor/webview2/WebView2Loader.dll"
-    if digest(loader)!="31423e905e29c8a40a483e81dae1491990805fa066634d218b35bb96692bef0d":
-        raise RuntimeError("WebView2 loader mismatch")
-    shutil.copyfile(loader,out/loader.name)
     sqlite=ROOT/"vendor/sqlite/e_sqlite3.dll"
     if digest(sqlite)!="6ad8e149f8ce3ed3716402b4b3a2268ebbdc7b64391b5fafed747e03bb1b9418":
         raise RuntimeError("SQLite mismatch")
@@ -122,7 +104,7 @@ def stage(source_id, out):
         if file.resolve()!=file or file.is_symlink():raise RuntimeError("A web link was found")
         if file.is_dir():continue
         if rel != Path("index.html") and rel != Path("Render/qjs.exe"):
-            accepted={"color":[".html",".js",".css",".txt"],"src":[".js",".ts"],"assets":[".js",".css",".webp",".txt",".md"],"Render":[".mjs",".txt"]}
+            accepted={"src":[".js",".ts"],"assets":[".js",".css",".webp",".txt",".md"],"Render":[".mjs",".txt"]}
             if file.suffix not in accepted.get(rel.parts[0],[]):raise RuntimeError("Unexpected web asset")
         (out/"web"/rel).parent.mkdir(exist_ok=True,parents=True)
         shutil.copyfile(file,out/"web"/rel)

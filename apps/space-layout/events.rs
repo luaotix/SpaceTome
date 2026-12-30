@@ -2,6 +2,29 @@
 use super::*;
 
 impl App {
+    fn protects_work(&self) -> bool {
+        self.restore.is_some()
+            || self.state.naming().is_some()
+            || self.state.prompt().is_some()
+            || self.state.menu().is_some()
+            || self.state.press.is_some()
+            || self.edit.is_some()
+            || self.picker.is_some()
+            || matches!(self.state.page, Page::Edit | Page::Add | Page::Pick)
+    }
+    unsafe fn activated(&mut self) {
+        use space_protocol::window::{DEFAULT_PIN, PIN_CHORD};
+        self.ui.pin_chord = self
+            .state
+            .desktop
+            .then(host_window)
+            .flatten()
+            .map(|h| GetPropW(h, wide(PIN_CHORD).as_ptr()) as u32)
+            .and_then(|raw| raw.checked_sub(1))
+            .map(|v| (v >> 16, v & 0xffff))
+            .unwrap_or(DEFAULT_PIN);
+    }
+
     pub(super) unsafe fn event(&mut self, m: &MSG) -> io::Result<()> {
         let h = self.ui.h;
         // Sent cancellation and queued input can arrive in either order.
@@ -22,6 +45,20 @@ impl App {
             let cancel = m.wParam != 0 && (GetCapture() != h || !visible);
             let close = cancel && self.state.menu().is_some();
             let repaint = lost || close || (cancel && self.state.hover.is_some());
+            // Defer deactivation until the owner can check the current page.
+            // Never discard a gesture, an unfinished edit or a layout transaction.
+            if m.lParam != 0
+                && visible
+                && !self.state.pin
+                && self.pending.is_none()
+                && !self.protects_work()
+                && IsWindowEnabled(h) != 0
+                && GetActiveWindow() != h
+                && !navigation::composing(h)
+            {
+                self.quitting = true;
+                return Ok(());
+            }
             if lost || cancel {
                 self.cancel_pointer();
             }
@@ -98,16 +135,8 @@ impl App {
                 } else {
                     Intent::Open
                 };
-                let protected = self.restore.is_some()
-                    || self.state.naming().is_some()
-                    || self.state.prompt().is_some()
-                    || self.state.menu().is_some()
-                    || self.state.press.is_some()
-                    || self.edit.is_some()
-                    || self.picker.is_some()
-                    || matches!(self.state.page, Page::Edit | Page::Add | Page::Pick)
-                    || GetCapture() != 0
-                    || navigation::composing(h);
+                let protected =
+                    self.protects_work() || GetCapture() != 0 || navigation::composing(h);
                 match intent.resolve(
                     h,
                     true,
@@ -129,6 +158,10 @@ impl App {
         } else if m.hwnd == h && m.message == ACTION {
             match m.wParam {
                 QUIT => self.quitting = true,
+                ACTIVATED => {
+                    self.activated();
+                    return Ok(());
+                }
                 VISIT_PREVIOUS => self.travel(space_platform::navigation::Direction::Back),
                 VISIT_NEXT => self.travel(space_platform::navigation::Direction::Forward),
                 WIDTH..=223 if self.state.page == Page::Edit => self.update_fields(),
@@ -161,7 +194,19 @@ impl App {
                 _ if space_platform::navigation::handle(m.message, m.wParam, m.lParam, |d| {
                     self.travel(d)
                 }) => {}
-                WM_KEYDOWN => handled = self.key(m, navigation::composing(h))?,
+                WM_KEYDOWN | WM_SYSKEYDOWN => {
+                    let composing = navigation::composing(h);
+                    if !composing && self.matches_pin(m.wParam as u16) {
+                        if m.lParam & (1 << 30) == 0
+                            && self.state.press.is_none()
+                            && self.state.menu().is_none()
+                        {
+                            self.act(Act::Pin, false)?;
+                        }
+                    } else {
+                        handled = m.message == WM_KEYDOWN && self.key(m, composing)?;
+                    }
+                }
                 0x02A3 if m.hwnd == h => {
                     // WM_MOUSELEAVE
                     self.state.hover = None;

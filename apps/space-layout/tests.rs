@@ -182,6 +182,13 @@ unsafe fn keypress(app: &mut App, vk: u16) {
 unsafe fn check_maximize(app: &mut App) {
     let h = app.ui.h;
     assert_eq!(IsZoomed(h), 0);
+    assert!(app.state.layout.bounds(Act::Maximize).is_none());
+    click(app, Act::Pin, false);
+    assert_eq!(
+        GetWindowLongW(h, GWL_EXSTYLE) as u32
+            & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_TOPMOST),
+        WS_EX_APPWINDOW
+    );
     click(app, Act::Maximize, false);
     assert_ne!(IsZoomed(h), 0);
     assert!(app.state.naming().is_some() || app.state.prompt().is_some());
@@ -194,6 +201,12 @@ unsafe fn check_maximize(app: &mut App) {
     );
     drain(app);
     assert_eq!(IsZoomed(h), 0);
+    click(app, Act::Pin, false);
+    assert_eq!(
+        GetWindowLongW(h, GWL_EXSTYLE) as u32
+            & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_TOPMOST),
+        WS_EX_TOOLWINDOW
+    );
     assert!(app.state.naming().is_some() || app.state.prompt().is_some());
 }
 
@@ -580,7 +593,7 @@ unsafe fn gallery(app: &mut App) {
     assert!(matches!(
         app.state.press,
         Some(Press::Item {
-            action: Act::Close,
+            action: Act::Pin,
             ..
         })
     ));
@@ -854,7 +867,67 @@ unsafe fn exercise(root: &Path) {
     assert!(app.quitting && !activation::visible(h));
     drop(app);
     println!("PASS pending layout, exit after restore, explicit reveal and active toggle");
+    residency(root);
     list_editor(root)
+}
+thread_local! { pub(super) static VISIBILITY:std::cell::RefCell<Vec<(bool,u32)>>=Default::default(); }
+unsafe fn residency(root: &Path) {
+    let mut app = App::open(root, false).unwrap();
+    let h = app.ui.h;
+    let Scope::Examples(pair) = &app.scope else {
+        panic!()
+    };
+    let other = pair[0];
+    drain(&mut app);
+    let ex = || {
+        GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_TOPMOST)
+    };
+    assert_eq!(ex(), WS_EX_TOOLWINDOW);
+    let mut saved = [0u8; 256];
+    assert_ne!(GetKeyboardState(saved.as_mut_ptr()), 0);
+    let mut ctrl = [0u8; 256];
+    ctrl[VK_CONTROL as usize] = 0x80;
+    assert_ne!(SetKeyboardState(ctrl.as_ptr()), 0);
+    VISIBILITY.with_borrow_mut(|v| v.clear());
+    for repeat in [0, 1 << 30] {
+        app.event(&MSG {
+            hwnd: h,
+            message: WM_KEYDOWN,
+            wParam: VK_D as usize,
+            lParam: repeat,
+            ..zeroed()
+        })
+        .unwrap();
+    }
+    assert_ne!(SetKeyboardState(saved.as_ptr()), 0);
+    drain(&mut app);
+    assert_eq!(ex(), WS_EX_APPWINDOW);
+    assert_eq!(GetFocus(), h);
+    VISIBILITY.with_borrow(|v| {
+        assert_eq!(
+            v.as_slice(),
+            [(false, WS_EX_TOOLWINDOW), (true, WS_EX_APPWINDOW)]
+        )
+    });
+    snapshot(h, "layouts-resident");
+    SetActiveWindow(other);
+    drain(&mut app);
+    assert!(app.state.pin && !app.quitting);
+    SetActiveWindow(h);
+    drain(&mut app);
+    VISIBILITY.with_borrow_mut(|v| v.clear());
+    click(&mut app, Act::Pin, false);
+    assert_eq!(ex(), WS_EX_TOOLWINDOW);
+    VISIBILITY.with_borrow(|v| {
+        assert_eq!(
+            v.as_slice(),
+            [(false, WS_EX_APPWINDOW), (true, WS_EX_TOOLWINDOW)]
+        )
+    });
+    assert!(app.ui.visible() && !app.quitting);
+    SetActiveWindow(other);
+    drain(&mut app);
+    assert!(app.quitting);
 }
 unsafe fn list_editor(root: &Path) {
     let mut app = App::open(root, true).unwrap();

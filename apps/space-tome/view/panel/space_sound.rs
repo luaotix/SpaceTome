@@ -696,6 +696,11 @@ unsafe fn interact(h: HWND, action: impl FnOnce(&mut View)) {
     });
 }
 
+pub(crate) fn toggle_pin(h: HWND) {
+    unsafe {
+        navigate(h, |v| v.pinned = !v.pinned);
+    }
+}
 unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if crate::popup::transient(h, msg, wp, lp, || BLURRED.set(GetTickCount64())) {
         return 0;
@@ -752,11 +757,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     },
                 )
             });
-        }
-        WM_KEYDOWN | WM_SYSKEYDOWN if pin_shortcut(wp as u16) => {
-            if lp & (1 << 30) == 0 {
-                navigate(h, |v| v.pinned = !v.pinned);
-            }
         }
         WM_KEYDOWN if wp as u16 != VK_ESCAPE => {
             interact(h, |v| v.key(wp as u16));

@@ -543,7 +543,9 @@ impl Host {
                 crate::clip::drain(|s| self.frame.alert(s, true));
                 continue;
             }
-            if crate::clip::filter(&message)
+            if crate::shortcuts::routing::filter(&message)
+                || view::picker::editor::filter(&message)
+                || crate::clip::filter(&message)
                 || view::panel::launcher::filter(&message)
                 || view::panel::edit_key(&message)
             {

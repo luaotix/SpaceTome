@@ -8,7 +8,6 @@ impl<S: Surface> PageLayout<'_, S> {
         let p = self.p;
         let hot = self.hover == Some(a) && self.enabled(a);
         let icon = match t {
-            "置顶" => Some(Glyph::Tack),
             "分组" => Some(Glyph::Folder),
             "＋" => Some(Glyph::Plus),
             "…" => Some(Glyph::More),
@@ -20,7 +19,7 @@ impl<S: Surface> PageLayout<'_, S> {
             "最大化" if a == Maximize => Some(Glyph::Max),
             _ => None,
         };
-        let lit = matches!(a, Edge(_) | Mode(_) | Pin) && primary;
+        let lit = matches!(a, Edge(_) | Mode(_)) && primary;
         let ink = if lit {
             p.strong
         } else if primary {
@@ -155,7 +154,8 @@ impl<S: Surface> PageLayout<'_, S> {
         self.symbol(r(20, 13, 27, 27), Glyph::Layout, p.strong);
         self.out
             .label(r(57, 0, 45, 52), "窗序", 18, true, p.ink, false);
-        let right = w - if u.desktop { 337 } else { 439 };
+        let gear = w - if u.pin { 200 } else { 83 };
+        let right = gear - if u.desktop { 16 } else { 118 };
         let left = if right >= 510 {
             self.out
                 .label(r(106, 1, 112, 52), "SpaceLayout", 15, false, p.soft, false);
@@ -165,33 +165,25 @@ impl<S: Surface> PageLayout<'_, S> {
         };
         self.out.fill(r(left - 6, 17, 1, 18), p.rim);
         if !u.desktop {
-            self.button(r(w - 427, 11, 92, 31), "打乱位置", Mix, false)
+            self.button(r(gear - 110, 11, 92, 31), "打乱位置", Mix, false)
         }
-        let theme = Menu(Tools::Themes);
-        let box_ = r(w - 321, 9, 131, 34);
-        if self.hover == Some(theme) {
-            self.out.tile(box_, p.hover, p.hover, 6)
-        }
-        self.hit(box_, theme);
-        self.symbol(r(w - 313, 17, 18, 18), Glyph::Theme, p.strong);
-        self.text(r(w - 287, 0, 77, 52), THEMES[u.theme].name, p.soft);
-        self.symbol(r(w - 212, 18, 16, 16), Glyph::Down, p.soft);
-        self.out.fill(r(w - 179, 18, 1, 17), p.rim);
-        for (k, (a, t)) in [
-            (Pin, "置顶"),
-            (Min, "−"),
-            (Maximize, "最大化"),
-            (Close, "×"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.button(
-                r(w - 161 + k as i32 * 39, 10, 32, 32),
-                t,
-                a,
-                a == Pin && u.pin,
-            )
+        self.out.fill(r(gear - 10, 18, 1, 17), p.rim);
+        let controls = [Menu(Tools::Themes), Pin, Min, Maximize, Close];
+        for (i, &a) in controls[..if u.pin { 5 } else { 2 }].iter().enumerate() {
+            let b = r(gear + i as i32 * 39, 10, 32, 32);
+            let hot = self.hover == Some(a) && self.enabled(a);
+            if hot {
+                self.out.tile(b, p.hover, p.hover, 7);
+            }
+            let ink = if !self.enabled(a) {
+                p.rim
+            } else if hot || (a == Pin && u.pin) {
+                p.strong
+            } else {
+                p.soft
+            };
+            self.out.window_icon(b, a, u.pin, ink);
+            self.hit(b, a);
         }
         let hint = if !u.message.is_empty() {
             &u.message
@@ -213,7 +205,8 @@ impl<S: Surface> PageLayout<'_, S> {
                 Some(Refresh) => "刷新窗口和尺寸，保留仍可用的选择",
                 _ if u.page == Page::Add => "Enter 确认，Esc 取消",
                 Some(Name(Naming::NewGroup)) => "新建分组",
-                Some(Pin) => "切换窗口置顶",
+                Some(Pin) if u.pin => "取消常驻",
+                Some(Pin) => "常驻",
                 Some(Menu(Tools::Themes)) if u.inherit => "跟随 SpaceTome",
                 _ if !u.desktop => "独立示例 · 只操作示例窗口",
                 _ if u.page == Page::Edit => "Enter 保存，Esc 取消",

@@ -7,6 +7,18 @@ use windows_sys::Win32::UI::Controls::EM_SETSEL;
 use Act::*;
 
 impl App {
+    pub(super) unsafe fn matches_pin(&self, vk: u16) -> bool {
+        let (mods, key) = self.ui.pin_chord;
+        if key == 0 || key != vk as u32 {
+            return false;
+        }
+        let held = |k: u16| u32::from(GetKeyState(k as i32) < 0);
+        let current = held(VK_MENU)
+            | held(VK_CONTROL) << 1
+            | held(VK_SHIFT) << 2
+            | (held(VK_LWIN) | held(VK_RWIN)) << 3;
+        current == mods && !(mods & 2 != 0 && held(VK_RMENU) != 0)
+    }
     pub(super) unsafe fn key(&mut self, msg: &MSG, composing: bool) -> io::Result<bool> {
         let key = msg.wParam as u16;
         if key == VK_PROCESSKEY || composing {

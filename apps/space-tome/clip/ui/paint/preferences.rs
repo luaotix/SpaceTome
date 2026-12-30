@@ -345,6 +345,26 @@ impl State {
             c.button(B(right - 191, r.1 + 2, 106, 34), Op::ConfirmKeys, ok, true);
             c.button(B(right - 77, r.1 + 2, 77, 34), Op::StopKeys, "取消", false);
         } else {
+            if editor.capture().is_none() {
+                if let Some((i, owner)) = editor
+                    .section
+                    .rows()
+                    .iter()
+                    .find_map(|&i| prefs.occupied(i).map(|name| (i, name)))
+                {
+                    c.text(
+                        r,
+                        &format!(
+                            "「{}」与「{owner}」冲突，已暂停前者，请重新设键。",
+                            settings::KEY_LABELS[i]
+                        ),
+                        13,
+                        ALERT,
+                        false,
+                    );
+                    return;
+                }
+            }
             let tip = match editor.capture() {
                 Some(1) => "点选修饰键或按组合键。1 至 9 对应前九条，0 对应第十条。",
                 Some(_) => "按下新组合键即可保存。遇到冲突时会在这里提示。",

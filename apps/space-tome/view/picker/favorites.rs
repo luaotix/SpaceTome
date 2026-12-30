@@ -1,4 +1,4 @@
-//! Keep favorites in the profile, independent of the disposable WebView cache.
+//! Store only canonical HEX values in the profile.
 use space_storage::config;
 use std::{fs, io, path::Path};
 

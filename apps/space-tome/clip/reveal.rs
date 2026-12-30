@@ -1,10 +1,10 @@
 //! UI-thread native registrations for the three application-scoped reveal commands.
 //! A physical edge only nominates a target. WM_HOTKEY is the sole native launch
 //! authority, so a queued hook message cannot race Windows or launch a second time.
-use super::{Key, Settings, Stroke, MAIN, OPEN, PREFS};
+use super::{Key, Settings, Stroke, MAIN, OPEN};
 use crate::{
     activation::{Request as Intent, RequestSlot, Stamp, Trace},
-    commands::{CLIP, CLIP_EMOJI, CLIP_SYMBOLS},
+    shortcuts::routing::REVEALS,
 };
 use std::{
     cell::Cell,
@@ -18,7 +18,8 @@ use windows_sys::Win32::{
     },
 };
 
-const ACTIONS: [u16; 3] = [CLIP, CLIP_EMOJI, CLIP_SYMBOLS];
+#[cfg(test)]
+use crate::commands::{CLIP, CLIP_EMOJI};
 const BASE: usize = 0x5300;
 thread_local! { static ENABLED: Cell<bool> = const { Cell::new(false) }; }
 
@@ -69,33 +70,41 @@ fn bindings(prefs: &Settings, app: &str) -> [Option<Key>; 3] {
     if matches!(app, "" | "unknown" | "spacetome") || prefs.excludes(app) {
         return [None; 3];
     }
-    [0, 9, 10].map(|i| {
+    REVEALS.map(|(i, _)| {
         let key = prefs.key(i);
         (key.valid(false) && prefs.open_binding(key).is_some()).then_some(key)
     })
 }
 
 pub(crate) fn control(enabled: bool) {
-    ENABLED.set(enabled && MAIN.get() != 0 && !space_storage::isolated_station());
-    if ENABLED.get() {
+    ENABLED.set(enabled);
+    if enabled {
         foreground_changed();
     } else if MAIN.get() != 0 {
         sync(MAIN.get(), [None; 3]);
     }
 }
 
+pub(super) fn enabled() -> bool {
+    ENABLED.get()
+}
+
 pub(crate) fn foreground_changed() {
-    if ENABLED.get() {
+    if enabled() && MAIN.get() != 0 && !space_storage::isolated_station() {
         let h = unsafe { GetForegroundWindow() };
-        let keys = crate::focus::with_app(h, |app| PREFS.with_borrow(|s| bindings(s, app)));
-        sync(MAIN.get(), keys);
+        let prefs = super::resolved();
+        let (keys, local) = crate::focus::with_app(h, |app| {
+            let keys = prefs.as_ref().map_or([None; 3], |p| bindings(p, app));
+            (keys, (app == "spacetome").then_some(h))
+        });
+        change_bindings(keys, local, |i, key| register(MAIN.get(), i, key));
     }
 }
 
 // Release all changed bindings before acquiring any, including a two-way swap.
 // A failed registration retains the application-scoped hook path.
 fn sync(main: HWND, keys: [Option<Key>; 3]) {
-    change_bindings(keys, |i, key| register(main, i, key));
+    change_bindings(keys, None, |i, key| register(main, i, key));
 }
 
 fn register(main: HWND, i: usize, key: Option<Key>) -> bool {
@@ -108,7 +117,11 @@ fn register(main: HWND, i: usize, key: Option<Key>) -> bool {
     }
 }
 
-fn change_bindings(keys: [Option<Key>; 3], mut update: impl FnMut(usize, Option<Key>) -> bool) {
+fn change_bindings(
+    keys: [Option<Key>; 3],
+    local: Option<HWND>,
+    mut update: impl FnMut(usize, Option<Key>) -> bool,
+) {
     for (i, slot) in SLOTS.iter().enumerate() {
         if slot.registered().is_some_and(|old| Some(old) != keys[i]) {
             // Until Windows confirms the next registration, a physical edge
@@ -116,7 +129,13 @@ fn change_bindings(keys: [Option<Key>; 3], mut update: impl FnMut(usize, Option<
             slot.publish(None);
             update(i, None);
         }
-        if let Some(r) = slot.pending.take_if(|r| Some(r.key) != keys[i]) {
+        // A key may already be in flight when the focus notification catches
+        // up with our own window. Keep that single ticket across unregister.
+        // Delivery still validates the owner, binding, state and click stamp.
+        if let Some(r) = slot
+            .pending
+            .take_if(|r| Some(r.key) != keys[i] && Some(r.intent.origin.target) != local)
+        {
             r.intent.trace.mark("注册状态已变化");
         }
     }
@@ -128,7 +147,7 @@ fn change_bindings(keys: [Option<Key>; 3], mut update: impl FnMut(usize, Option<
 }
 
 pub(super) fn press(main: HWND, target: HWND, key: Key, id: u16, trace: Trace) -> Option<Stroke> {
-    let i = ACTIONS.iter().position(|&a| a == id)?;
+    let i = REVEALS.iter().position(|&(_, a)| a == id)?;
     let slot = &SLOTS[i];
     let request = Request {
         intent: Intent::from_trace(trace, Stamp::at(target)).toggle(),
@@ -158,17 +177,15 @@ pub(super) fn press(main: HWND, target: HWND, key: Key, id: u16, trace: Trace) -
 
 fn take_native(i: usize, lp: isize) -> Option<Request> {
     let slot = SLOTS.get(i)?;
-    let key = slot.registered()?;
-    let k = key.chord(false);
-    if lp as u32 & !MOD_NOREPEAT != ((k.key_code << 16) | k.mods) {
-        return None;
-    }
-    slot.pending.take_if(|r| r.native && r.key == key)
+    slot.pending.take_if(|r| {
+        let k = r.key.chord(false);
+        r.native && lp as u32 & !MOD_NOREPEAT == ((k.key_code << 16) | k.mods)
+    })
 }
 
 pub(crate) fn hotkey(token: usize, lp: isize) -> bool {
     let i = token.wrapping_sub(BASE);
-    if i >= ACTIONS.len() {
+    if i >= REVEALS.len() {
         return false;
     }
     if let Some(request) = take_native(i, lp) {
@@ -179,7 +196,7 @@ pub(crate) fn hotkey(token: usize, lp: isize) -> bool {
 }
 
 pub(super) fn fallback(ticket: usize, target: HWND) -> Option<Request> {
-    let i = ACTIONS.iter().position(|&a| a == ticket as u16)?;
+    let i = REVEALS.iter().position(|&(_, a)| a == ticket as u16)?;
     let r = SLOTS[i]
         .pending
         .take_if(|r| !r.native && ticket == r.ticket() && target == r.intent.origin.target)?;
@@ -222,7 +239,7 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
     };
     // Model the hook firing while RegisterHotKey is still returning to
     // the UI. The old implementation held the shared slot lock here.
-    change_bindings(keys, |i, key| {
+    change_bindings(keys, None, |i, key| {
         let registered = register(main, i, key);
         if key == Some(v) {
             assert_eq!(press(main, other, v, CLIP, trace()), Some(Stroke::Consume));
@@ -274,6 +291,21 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
     }
     sync(main, keys);
     assert_eq!(registered(), keys);
+    assert_eq!(press(main, other, v, CLIP, trace()), Some(Stroke::System));
+    let enter_host = || change_bindings([None; 3], Some(other), |i, key| register(main, i, key));
+    enter_host();
+    assert_eq!(registered(), [None; 3]);
+    assert!(take_native(0, clip_msg ^ 3).is_none());
+    assert!(take_native(0, clip_msg).is_some());
+    assert!(take_native(0, clip_msg).is_none());
+    assert_eq!(press(main, other, v, CLIP, trace()), Some(Stroke::Consume));
+    enter_host();
+    let m = next().unwrap();
+    assert!(fallback(m.wParam, other).is_some());
+    assert!(fallback(m.wParam, other).is_none());
+    assert_eq!(press(main, main, v, CLIP, trace()), Some(Stroke::Consume));
+    enter_host();
+    assert!(fallback(next().unwrap().wParam, main).is_none());
     sync(main, [None; 3]);
     println!(
         "PASS scoped clipboard reveal registrations, swap, collision, fallback and cancellation"
@@ -291,7 +323,9 @@ mod tests {
         };
         let v = prefs.key(0);
         assert_eq!((v.chord(false).mods, v.chord(false).key_code), (1, 86));
-        assert_eq!(bindings(&prefs, "explorer"), [Some(v), None, None]);
+        for app in ["explorer", "spacenotes", "spacelayout"] {
+            assert_eq!(bindings(&prefs, app), [Some(v), None, None]);
+        }
         let a = Key { mods: 3, vk: 75 };
         let b = Key { mods: 6, vk: 87 };
         prefs.set_key(9, a);

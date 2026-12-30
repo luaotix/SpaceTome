@@ -38,6 +38,9 @@ impl PrefixDraft {
         if check(self.id, key).is_err() {
             return PrefixPlan::Invalid;
         }
+        if let Some(label) = crate::clip::key_overlap(self.id, key) {
+            return PrefixPlan::Clip(label);
+        }
         let Some(other) = owner(cfg, self.id, key) else {
             return PrefixPlan::Ready;
         };
@@ -55,6 +58,7 @@ pub enum PrefixPlan {
     Empty,
     Invalid,
     Taken(u8),
+    Clip(&'static str),
     Swap(u8),
 }
 impl PrefixPlan {

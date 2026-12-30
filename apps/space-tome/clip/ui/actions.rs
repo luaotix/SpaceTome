@@ -109,6 +109,7 @@ impl State {
     // a search is still part of its parent page. Navigation and opening a
     // specific item must not be mistaken for dismissing that page.
     pub(super) fn invoke(&mut self, id: u16, label: Option<u32>) -> bool {
+        self.cancel_insert();
         use crate::activation::{self, Transition};
         let same = !self.settings
             && match Op::entry(id, label) {
@@ -120,12 +121,7 @@ impl State {
                 }
                 _ => false,
             };
-        let protected = self.gestures()
-            || self.editor.writing
-            || self.editor.prompt.is_some()
-            || self.menu.is_some()
-            || self.prefs.editing()
-            || unsafe { GetCapture() == self.hwnd() };
+        let protected = self.protected();
         match activation::transition(self.hwnd(), same, protected) {
             Transition::Dismiss => {
                 self.hide(true);
@@ -138,6 +134,16 @@ impl State {
                 true
             }
         }
+    }
+
+    pub(super) fn protected(&self) -> bool {
+        self.busy
+            || self.gestures()
+            || self.editor.writing
+            || self.editor.prompt.is_some()
+            || self.menu.is_some()
+            || self.prefs.editing()
+            || unsafe { GetCapture() == self.hwnd() }
     }
 
     pub(super) fn enter(&mut self, id: u16, label: Option<u32>) {
@@ -191,6 +197,7 @@ impl State {
         self.submit(Job::Update(edit));
     }
     pub(super) fn run(&mut self, op: Op) {
+        self.cancel_insert();
         if self.editor.writing || self.busy {
             return;
         }
@@ -361,6 +368,7 @@ impl State {
                 self.note("正在选择，请稍后再试")
             }
             Op::Copy if self.multiple() => self.transfer(Method::Copy(native::sequence())),
+            Op::Paste if self.has_editor() => self.request_insert(),
             Op::Paste if self.multiple() => {
                 self.transfer(Method::Paste(self.target, native::sequence()))
             }

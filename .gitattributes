@@ -9,7 +9,6 @@
 
 # Keep the bytes of licenses and build inputs that are copied or embedded verbatim.
 crates/platform/picker/LICENSE-MIT -text whitespace=cr-at-eol
-vendor/webview2/LICENSE.txt -text whitespace=-blank-at-eol
 vendor/qcclip/TWEMOJI-LICENSE.txt -text whitespace=-blank-at-eol
 vendor/sqlite/sourcegear.sqlite3-LICENSE.txt whitespace=-blank-at-eof
 vendor/sqlite/sourcegear.sqlite3.nuspec whitespace=-blank-at-eol

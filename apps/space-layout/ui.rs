@@ -30,6 +30,7 @@ pub const SENT_REVEAL: u32 = WM_APP + 37;
 pub const VISIT_PREVIOUS: usize = 112;
 pub const VISIT_NEXT: usize = 113;
 pub const QUIT: usize = 110;
+pub const ACTIVATED: usize = 111;
 pub const INPUT: usize = 119;
 pub const WIDTH: usize = 220;
 pub const ARGS: usize = 224;
@@ -64,6 +65,8 @@ thread_local! {
 pub struct Ui {
     pub h: HWND,
     classes: Vec<Option<WindowClass>>,
+    _graphics: space_platform::gdiplus::Startup,
+    pub(super) pin_chord: (u32, u32),
     pub hint: space_platform::hint::Popup,
     layer: Option<Layer>,
     fonts: paint::Fonts,
@@ -250,6 +253,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             PostMessageW(h, REFLOW, 0, 0);
             0
         }
+        #[cfg(test)]
+        WM_WINDOWPOSCHANGED => {
+            let flags = (*(lp as *const WINDOWPOS)).flags;
+            if flags & (SWP_HIDEWINDOW | SWP_SHOWWINDOW) != 0 {
+                let style =
+                    GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW);
+                crate::tests::VISIBILITY
+                    .with_borrow_mut(|v| v.push((flags & SWP_SHOWWINDOW != 0, style)));
+            }
+            DefWindowProcW(h, msg, wp, lp)
+        }
         WM_CAPTURECHANGED => {
             // A normal button-up also sends this synchronously. The owner
             // rechecks capture when it processes the notification.
@@ -263,7 +277,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             if cancel && GetCapture() == h {
                 ReleaseCapture();
             }
-            PostMessageW(h, DISMISS_HINT, cancel as usize, 0);
+            let blur = msg == WM_ACTIVATE && cancel;
+            if msg == WM_ACTIVATE && !blur {
+                PostMessageW(h, ACTION, ACTIVATED, 0);
+            }
+            PostMessageW(h, DISMISS_HINT, cancel as usize, blur as isize);
             if msg == WM_SHOWWINDOW && wp != 0 {
                 // Restart any visible icon work paused on hide.
                 PostMessageW(h, REFLOW, 0, 0);
@@ -311,6 +329,9 @@ pub unsafe fn scale(h: HWND, n: i32) -> i32 {
     (n * (GetDpiForWindow(h) as i32).max(96) + 48) / 96
 }
 pub unsafe fn font(size: i32, bold: bool) -> Object {
+    face(size, bold, "Microsoft YaHei UI")
+}
+unsafe fn face(size: i32, bold: bool, name: &str) -> Object {
     Object::from_raw(CreateFontW(
         -size,
         0,
@@ -325,7 +346,7 @@ pub unsafe fn font(size: i32, bold: bool) -> Object {
         0,
         CLEARTYPE_QUALITY as u32,
         0,
-        wide("Microsoft YaHei UI").as_ptr(),
+        wide(name).as_ptr(),
     ))
 }
 unsafe fn child(parent: HWND, id: usize, cls: &str, name: &str, opts: u32) -> HWND {
@@ -360,6 +381,7 @@ pub unsafe fn alert(h: HWND, msg: &str) {
 
 impl Ui {
     pub unsafe fn create(desktop: bool) -> io::Result<Self> {
+        let graphics = space_platform::gdiplus::Startup::new().map_err(io::Error::other)?;
         let classes = vec![register(MAIN, false)?];
         let name = if desktop {
             DESKTOP_TITLE
@@ -367,7 +389,7 @@ impl Ui {
             "窗序 · SpaceLayout 独立示例"
         };
         let h = CreateWindowExW(
-            WS_EX_CONTROLPARENT,
+            WS_EX_CONTROLPARENT | WS_EX_TOOLWINDOW,
             wide(MAIN).as_ptr(),
             wide(name).as_ptr(),
             WS_POPUP
@@ -391,6 +413,8 @@ impl Ui {
         let ui = Self {
             h,
             classes,
+            _graphics: graphics,
+            pin_chord: space_protocol::window::DEFAULT_PIN,
             hint: Default::default(),
             layer: None,
             fonts: Default::default(),
@@ -514,9 +538,9 @@ impl App {
             Act::Solo(true) => "只预览选中的窗口",
             Act::Pin => {
                 if self.state.pin {
-                    "取消窗口置顶"
+                    "取消常驻"
                 } else {
-                    "窗口置顶"
+                    "常驻"
                 }
             }
             Act::Min => "最小化",
@@ -528,7 +552,7 @@ impl App {
                 }
             }
             Act::Close => "关闭窗序",
-            Act::Menu(Menu::Themes) => "切换主题",
+            Act::Menu(Menu::Themes) => "设置 · 窗序主题",
             Act::Menu(Menu::Plan(_)) => "方案操作",
             Act::Menu(Menu::Group(_)) => "分组操作",
             Act::Menu(Menu::Entry(_)) => "窗口操作",

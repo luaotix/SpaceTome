@@ -26,9 +26,7 @@ impl Painter<'_> {
             mountains(&self.c, Box2(320, 7, 252, 60));
         }
         self.field(Box2(597, 19, 227, 37));
-        if s.pinned && p.dark {
-            glyph(&self.c, Box2(609, 28, 18, 18), "pin", p.strong);
-        } else if s.pinned {
+        if s.pinned {
             pin(&self.c, self.p, 618, 37, 0.9, true, false);
         } else {
             glyph(&self.c, Box2(609, 28, 18, 18), "search", p.soft);
@@ -590,7 +588,7 @@ impl Painter<'_> {
             181,
             "你可以使用、研究、修改和再分发本程序。分发时请遵守 GPL 第 3 版。",
         );
-        self.note(212, "WebView2 和 NVIDIA NVML 适用有限的链接例外。");
+        self.note(212, "NVIDIA NVML 适用有限的链接例外。");
         self.caption(270, "感谢开源社区");
         self.note(
             303,

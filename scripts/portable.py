@@ -22,8 +22,7 @@ PROJECT_NAME = 'SpaceTome'
 APP = PROJECT_NAME + '/'
 BINARIES = {'SpaceNotes.exe':'SpaceNotes/SpaceNotes.exe',
             'SpaceLayout.exe':'SpaceLayout/SpaceLayout.exe', 'SpaceData.exe':'SpaceData/SpaceData.exe',
-            'e_sqlite3.dll':'SpaceData/e_sqlite3.dll',
-            'WebView2Loader.dll':'Shared/WebView2Loader.dll'}
+            'e_sqlite3.dll':'SpaceData/e_sqlite3.dll'}
 
 
 def digest(file):
@@ -74,7 +73,7 @@ def programs(release,edition):
         elif name.startswith('licenses/'):
             result[PROGRAM+'Shared/'+name]=file
     required=ROOT_EXES|{PROGRAM+n for n in binaries.values()}|{
-        PROGRAM+'Jilu/index.html', PROGRAM+'Jilu/Render/qjs.exe', PROGRAM+'Jilu/color/index.html'}
+        PROGRAM+'Jilu/index.html', PROGRAM+'Jilu/Render/qjs.exe', PROGRAM+'Shared/licenses/SpaceColor-NOTICE.txt'}
     if not required.issubset(result) or not all(
         PROGRAM + "Shared/licenses/SpaceTome/" + name in result
         for name in ("LICENSE", "EXCEPTIONS.md", "THIRD_PARTY.md", "BRAND.md", "SOURCE.txt", "RUST-DEPENDENCIES.tsv")

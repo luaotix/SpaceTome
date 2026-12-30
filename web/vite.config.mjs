@@ -96,7 +96,6 @@ export default defineConfig({
       for (const { id, exhibit } of themes) {
         if (exhibit) cpSync('src/themes/' + id + '/art', resolve(out, 'assets/themes', id, 'art'), {recursive:true});
       }
-      cpSync('color', resolve(out, 'color'), {recursive:true});
       renderer(out);
     }
   }]

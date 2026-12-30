@@ -34,10 +34,15 @@ pub(super) struct Controls {
 }
 
 pub(super) fn read(edit: HWND) -> String {
+    String::from_utf16_lossy(&read_utf16(edit))
+}
+
+pub(super) fn read_utf16(edit: HWND) -> Vec<u16> {
     unsafe {
         let mut buf = vec![0u16; GetWindowTextLengthW(edit).clamp(0, MAX_TEXT as i32) as usize + 1];
         let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32);
-        String::from_utf16_lossy(&buf[..n as usize])
+        buf.truncate(n as usize);
+        buf
     }
 }
 
@@ -50,7 +55,7 @@ impl State {
             lpfnWndProc: Some(proc),
             hInstance: instance,
             hCursor: LoadCursorW(0, IDC_ARROW),
-            hIcon: LoadIconW(instance, 1 as _),
+            hIcon: LoadIconW(instance, 4 as _),
             lpszClassName: w!("SpaceTome.Clip"),
             ..zeroed()
         })
@@ -86,6 +91,7 @@ impl State {
             return Err("无法创建剪藏窗口");
         }
         let window = Window::from_raw(hwnd);
+        crate::native::module_icon(hwnd, instance, 4, "SpaceTome.SpaceClip");
         let edit = |id, style: u32| {
             CreateWindowExW(
                 0,
@@ -144,7 +150,8 @@ impl State {
             busy: false,
             editor: Default::default(),
             batch: Default::default(),
-            target: Target::new(target),
+            target: Target::default(),
+            handoff: Default::default(),
             settings: false,
             prefs: Default::default(),
             menu: None,
@@ -254,13 +261,8 @@ impl State {
         if !self.pinned || self.gestures() || self.editor.prompt.is_some() || h == self.hwnd() {
             return;
         }
-        let mut pid = 0;
-        unsafe {
-            GetWindowThreadProcessId(h, &mut pid);
-        }
-        let target = Target::new(h);
-        if pid != std::process::id() && target.valid() {
-            self.target = target;
+        if !popup::paired(h, self.hwnd()) {
+            self.set_destination(h, None);
         }
     }
     pub(super) fn pin(&mut self, on: bool) {
@@ -269,33 +271,7 @@ impl State {
         }
         self.pinned = on;
         let h = self.hwnd();
-        popup::pin(h, on);
-        unsafe {
-            if !on && IsZoomed(h) != 0 {
-                ShowWindow(h, SW_RESTORE);
-            }
-            let style =
-                GetWindowLongW(h, GWL_EXSTYLE) as u32 & !(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW);
-            SetWindowLongW(
-                h,
-                GWL_EXSTYLE,
-                (style
-                    | if on {
-                        WS_EX_APPWINDOW
-                    } else {
-                        WS_EX_TOOLWINDOW
-                    }) as i32,
-            );
-            SetWindowPos(
-                h,
-                0,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-            );
-        }
+        popup::taskbar_pin(h, on);
         self.layout();
     }
     pub(super) fn return_to_target(&mut self) {
@@ -339,6 +315,7 @@ impl State {
     }
 
     pub(super) fn hide(&mut self, restore: bool) {
+        let field = self.take_editor();
         crate::activation::cancel(self.hwnd());
         self.end_pointer(false);
         self.dismiss_menu();
@@ -356,8 +333,8 @@ impl State {
             // Hidden views must not issue a late search. The status timer is
             // kept so a transient notice still expires while the view is hidden.
             KillTimer(self.hwnd(), DEBOUNCE);
-            let target = (restore && self.target.valid()).then_some(self.target.hwnd);
-            space_platform::activation::leave(self.hwnd(), target, true);
+            let target = self.target.valid().then_some(self.target.hwnd);
+            handoff::leave(self.hwnd(), true, restore, field.as_ref(), target);
             SetWindowTextW(self.controls.body, w!(""));
             SetWindowTextW(self.controls.field, w!(""));
         }
@@ -379,6 +356,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         return 0;
     }
     match msg {
+        WM_DESTROY => crate::native::clear_module_id(h),
         PICKER_STATUS if space_storage::isolated_station() => {
             return with(|s| {
                 let Some(p) = &s.picker else { return 0 };
@@ -437,6 +415,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         }
         WM_ACTIVATE => {
             if w & 65535 == WA_INACTIVE as usize {
+                // A subsequent activation must acquire its own destination.
+                // Never return to an edit after the user switched windows.
+                with(|s| {
+                    s.take_editor();
+                });
                 popup::defer_blur(h, BLUR);
             } else {
                 popup::menu_consumed(h, false);

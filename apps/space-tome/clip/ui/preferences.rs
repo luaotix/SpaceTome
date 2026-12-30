@@ -136,12 +136,7 @@ fn conflict(index: usize, k: Key) -> Option<String> {
             "请用 Ctrl 或 Alt 搭配字母、数字或功能键，避开系统编辑键。".into()
         });
     }
-    let pin = crate::shortcuts::pin_binding();
-    let clash = |mods, code| k.matches_system(mods, code, index == 1);
-    if clash(pin.mods, pin.key_code) {
-        return Some("此键用于「暂停自动收起」，请在 SpaceTome 中修改常驻键。".into());
-    }
-    crate::shortcuts::global_overlap(clash)
+    crate::shortcuts::host_conflict(index, k.chord(index == 1))
         .map(|name| format!("此键已用于 SpaceTome「{name}」，请换一个组合。"))
 }
 

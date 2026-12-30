@@ -410,6 +410,23 @@ pub(crate) fn network_settings(source: Box<network::ReturnView>) {
         unsafe { source.resume(None) }
     }
 }
+pub(crate) fn shortcut_busy() -> bool {
+    STATE.with(|cell| {
+        cell.try_borrow()
+            .ok()
+            .and_then(|s| s.as_ref().map(State::interaction_busy))
+            .unwrap_or(true)
+    })
+}
+pub(crate) fn toggle_pin(h: HWND) {
+    use_state(|s| {
+        if s.visible && s.h == h {
+            s.pinned = !s.pinned;
+            dismissal::pin(s.h, s.pinned);
+            s.invalidate();
+        }
+    });
+}
 pub(crate) fn filter(msg: &MSG) -> bool {
     if !matches!(
         msg.message,
@@ -422,20 +439,6 @@ pub(crate) fn filter(msg: &MSG) -> bool {
             return false;
         }
         let vk = msg.wParam as u16;
-        if matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-            && pin_shortcut(vk)
-            && (msg.hwnd == s.h || unsafe { IsChild(s.h, msg.hwnd) } != 0)
-            && !s.composing
-            && s.options.recording.is_none()
-            && s.options.prefix.is_none()
-        {
-            if msg.lParam & (1 << 30) == 0 {
-                s.pinned = !s.pinned;
-                dismissal::pin(s.h, s.pinned);
-                s.invalidate();
-            }
-            return true;
-        }
         (msg.hwnd == s.h
             || s.edits.contains(&msg.hwnd)
             || (msg.hwnd == settings_hwnd() && vk == VK_F && modifiers() == 2))

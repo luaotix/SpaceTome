@@ -104,7 +104,7 @@ const BINDINGS:&[(&str,&str,&str,&str,&str)]=&[
     ("apps/space-tome/view/panel/menu.rs", "build.popup", "Host", "", "Module::Host"),
     ("apps/space-tome/view/panel/network.rs", "create.popup", "Network", "network/paint.rs", "Module::Network"),
     ("apps/space-tome/view/panel/space_sound.rs", "create.popup", "Sound", "space_sound/paint.rs", "Module::Sound"),
-    ("apps/space-tome/view/picker/editor.rs", "create_window.CreateWindowExW", "Color", "", "Module::Color"),
+    ("apps/space-tome/view/picker/editor.rs", "create_window.CreateWindowExW open.CreateWindowExW", "Color", "editor/draw.rs", "Module::Color"),
     ("crates/keys/pairs/tests.rs", "new.CreateWindowExW", "IsolatedTest", "", ""),
     ("crates/monitor-win/appearance/mod.rs", "open.CreateWindowExW", "Taskbar", "", ""),
     ("crates/monitor-win/glass/glass.rs", "bind.CreateWindowExW", "Taskbar", "", ""),
@@ -115,6 +115,62 @@ const BINDINGS:&[(&str,&str,&str,&str,&str)]=&[
     ("crates/platform/picker/mod.rs", "pick_start.CreateWindowExW", "Color", "", "readout.surface"),
     ("crates/platform/window.rs", "popup.CreatePopupMenu", "Owner", "", "CreatePopupMenu("),
 ];
+// Include child controls and presentation-only windows in the review. Adding
+// a root or changing an editor factory must account for keyboard routing too.
+fn shortcut_owner(path: &str) -> Option<&'static str> {
+    Some(match path {
+        "apps/space-tome/frame.rs" => "SpaceTome.Help",
+        "apps/space-tome/clip/ui/window.rs" => "SpaceTome.Clip",
+        "apps/space-tome/view/panel/launcher/window.rs" => "SpaceTome.Launcher",
+        "apps/space-tome/view/panel/network.rs" => "SpaceMonitor.Network",
+        "apps/space-tome/view/panel/space_sound.rs" => "SpaceSound.Panel",
+        "apps/space-tome/view/picker/editor.rs" => "SpaceTome.ColorStudio",
+        "crates/platform/picker/mod.rs" => "SpaceTome.Picker",
+        "apps/space-tome/view/panel.rs" | "apps/space-tome/view/panel/editor/space_monitor.rs" => {
+            "child"
+        }
+        "apps/space-tome/view/notice.rs" | "apps/space-tome/view/panel/launcher/glass.rs" => {
+            "passive"
+        }
+        _ => return None,
+    })
+}
+
+fn check_shortcuts(path: &str, calls: &[String], source: &str, policy: &str) -> bool {
+    if !(path.starts_with("apps/space-tome/") || path == "crates/platform/picker/mod.rs")
+        || calls
+            .iter()
+            .all(|c| c.contains("Menu") || matches!(c.as_str(), "menu.popup" | "build.popup"))
+    {
+        return true;
+    }
+    match shortcut_owner(path) {
+        None => false,
+        Some("child" | "passive") => true,
+        Some(class) => source.contains(class) && policy.contains(&format!("\"{class}\"=>Self::")),
+    }
+}
+
+#[test]
+fn shortcut_ownership_rejects_missing_or_unrouted_roots() {
+    let calls = collect_calls("fn open(){unsafe{CreateWindowExW();}}");
+    let color = "apps/space-tome/view/picker/editor.rs";
+    let policy = "\"SpaceTome.ColorStudio\"=>Self::Color";
+    assert!(check_shortcuts(
+        color,
+        &calls,
+        "SpaceTome.ColorStudio",
+        policy
+    ));
+    assert!(!check_shortcuts(color, &calls, "SpaceTome.ColorStudio", ""));
+    assert!(!check_shortcuts(
+        "apps/space-tome/new.rs",
+        &calls,
+        "SpaceTome.ColorStudio",
+        policy
+    ));
+    assert!(!check_shortcuts(color, &calls, "SpaceTome.Renamed", policy));
+}
 #[test]
 fn factories() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -158,6 +214,12 @@ fn factories() {
             "missing window adapter for {name}"
         );
     }
+    let dispatch = fs::read_to_string(root.join("apps/space-tome/shortcuts/routing.rs")).unwrap();
+    let routing = syn::parse_file(&dispatch)
+        .unwrap()
+        .into_token_stream()
+        .to_string()
+        .replace(' ', "");
     for path in paths {
         let source = fs::read_to_string(root.join(&path)).unwrap();
         let calls = collect_calls(&source);
@@ -172,6 +234,10 @@ fn factories() {
             expected,
             "review new or changed {owner} windows in {path}"
         );
+        if owner != "IsolatedTest" {
+            assert!(check_shortcuts(&path, &calls, &source, &routing),
+                "{path}: declare keyboard ownership and paste policy in shortcuts/routing.rs and tests/boundaries/themes.rs");
+        }
         if binding.is_empty() {
             assert!(matches!(owner, "Taskbar" | "MessageOnly" | "IsolatedTest"));
             continue;

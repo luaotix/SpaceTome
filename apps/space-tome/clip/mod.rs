@@ -55,6 +55,23 @@ fn active() -> Option<Arc<Settings>> {
 fn settings() -> Settings {
     PREFS.with(|s| s.borrow().clone())
 }
+fn resolved() -> Option<Arc<Settings>> {
+    ROUTE.read().ok()?.as_ref().map(|r| r.settings.clone())
+}
+pub(crate) fn bindings_changed() {
+    if MAIN.get() == 0 {
+        return;
+    }
+    let prefs = PREFS.with_borrow(Settings::resolved);
+    if let Ok(mut guard) = ROUTE.write() {
+        if let Some(route) = guard.as_mut() {
+            ACTIVE.store(prefs.active(), Ordering::Release);
+            route.settings = Arc::new(prefs);
+        }
+    }
+    foreground_changed();
+    ui::refresh_fonts();
+}
 fn configure(prefs: Settings, save: bool) -> Output<()> {
     let main = MAIN.get();
     if main == 0 {
@@ -74,10 +91,11 @@ fn configure(prefs: Settings, save: bool) -> Output<()> {
                 return Err(e);
             }
         }
-        ACTIVE.store(prefs.active(), Ordering::Release);
+        let live = prefs.resolved();
+        ACTIVE.store(live.active(), Ordering::Release);
         *ROUTE.write().map_err(|_| "快捷键暂不可用")? = Some(Route {
             queue: w.queue.clone(),
-            settings: Arc::new(prefs.clone()),
+            settings: Arc::new(live),
         });
         PREFS.with(|s| *s.borrow_mut() = prefs);
         Ok(())
@@ -145,8 +163,8 @@ impl Drop for Session {
 pub fn open(target: HWND) {
     launch(target, crate::commands::CLIP)
 }
-pub(crate) fn key_overlap(mods: u32, code: u32) -> Option<&'static str> {
-    settings().overlap(mods, code)
+pub(crate) fn key_overlap(id: u8, chord: crate::shortcuts::Shortcut) -> Option<&'static str> {
+    PREFS.with_borrow(|s| s.overlap(id, chord))
 }
 pub fn open_label(target: HWND, id: u32) {
     open_view(target, crate::commands::SNIPPETS, Some(id));
@@ -168,6 +186,35 @@ pub fn legacy(action: usize, label: isize) {
 }
 pub fn launch(target: HWND, id: u16) {
     open_view(target, id, None);
+}
+// Normal keyboard messages and a late fallback after a focus-cache miss
+// resolve the exact same preferences. A page change keeps the return path.
+fn host_binding(key: Key) -> Option<u16> {
+    if key.mods & 3 == 0 || !reveal::enabled() {
+        return None;
+    }
+    let prefs = resolved();
+    #[cfg(test)]
+    let prefs = prefs.or_else(|| Some(Arc::new(settings().resolved())));
+    let prefs = prefs?;
+    let id = prefs.open_binding(key)?;
+    (!prefs.excludes("spacetome")).then_some(id)
+}
+pub(crate) fn local_binding(vk: u16) -> Option<u16> {
+    if MAIN.get() == 0 || !ACTIVE.load(Ordering::Acquire) {
+        return None;
+    }
+    host_binding(Key {
+        mods: settings::local_modifiers(),
+        vk,
+    })
+}
+pub(crate) fn from_host(root: HWND, id: u16) {
+    if ui::owns(root) {
+        ui::switch(id);
+    } else {
+        launch(root, id);
+    }
 }
 fn open_view(target: HWND, id: u16, label: Option<u32>) {
     crate::activation::scoped(crate::activation::CLIP, || open_current(target, id, label));
@@ -202,7 +249,20 @@ fn deliver(request: reveal::Request) {
             crate::activation::finish("无前台窗口");
             return;
         }
-        let prefs = settings();
+        use crate::shortcuts::routing::{self, Window};
+        if !routing::allowed(target, None) {
+            crate::activation::finish("当前操作占用");
+            return;
+        }
+        if Window::at(target) != Window::External {
+            if host_binding(request.key) == Some(request.id) {
+                from_host(target, request.id);
+            } else {
+                crate::activation::finish("快捷键已变更");
+            }
+            return;
+        }
+        let Some(prefs) = resolved() else { return };
         crate::focus::update(target);
         let rejected = crate::focus::with_app(target, |app| {
             if app == "unknown" || app.is_empty() {
@@ -245,7 +305,7 @@ pub fn drain(mut alert: impl FnMut(&str)) {
         ui::receive(Notice::Changed);
     }
 }
-pub(crate) use ui::{record_registered, refresh_fonts};
+pub(crate) use ui::{record_registered, refresh_fonts, shortcut_busy, toggle_pin};
 pub fn filter(msg: &MSG) -> bool {
     ui::filter(msg)
 }
@@ -277,7 +337,7 @@ pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<
         mods: settings::modifiers(),
         vk,
     };
-    if key.mods & 3 == 0 || hwnd == 0 || ui::owns(hwnd) {
+    if key.mods & 3 == 0 || hwnd == 0 {
         return None;
     }
     let Ok(lock) = ROUTE.try_read() else {
@@ -285,15 +345,20 @@ pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<
     };
     let route = lock.as_ref()?;
     let stroke = if let Some(id) = route.settings.open_binding(key) {
-        let trace = crate::activation::Trace::start(crate::activation::CLIP);
-        let allowed = crate::focus::with_app(hwnd, |app| {
+        // The message loop owns this chord. Let the key through without
+        // emitting a misleading "excluded" trace for every local reveal.
+        let (trace, allowed) = crate::focus::with_app(hwnd, |app| {
+            if app == "spacetome" {
+                return None;
+            }
+            let trace = crate::activation::Trace::start(crate::activation::CLIP);
             if app == "unknown" {
                 trace.mark("待核对应用");
-                true
+                Some((trace, true))
             } else {
-                app != "spacetome" && !route.settings.excludes(app)
+                Some((trace, !route.settings.excludes(app)))
             }
-        });
+        })?;
         if !allowed {
             trace.mark("应用范围排除");
             return None;
@@ -301,6 +366,10 @@ pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<
         reveal::press(route.queue.post.main, hwnd, key, id, trace)?
     } else {
         let index_key = crate::focus::with_app(hwnd, |name| route.settings.lookup(key, name))?;
+        use crate::shortcuts::routing::{clip_scope, Scope};
+        if clip_scope(index_key) != Scope::ExternalInput {
+            return None;
+        }
         let target = Target::new(hwnd);
         let action = match index_key {
             1 => Action::Paste(
