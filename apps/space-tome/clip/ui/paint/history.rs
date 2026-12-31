@@ -1,609 +1,543 @@
-//! Sidebar, results, and preview. Native edit rectangles come from layout.
+//! Sidebar and content cards share geometry with pointer and keyboard events.
+use super::super::actions::CardOp;
 use super::*;
 use chrono::{Local, TimeZone};
 
-fn when(ms: i64, long: bool) -> String {
-    let Some(d) = Local.timestamp_millis_opt(ms).single() else {
+pub(super) fn when(stamp: i64, full: bool) -> String {
+    let Some(t) = Local.timestamp_millis_opt(stamp).single() else {
         return String::new();
     };
-    let now = Local::now().date_naive();
-    let days = (now - d.date_naive()).num_days();
-    match (days, long) {
-        (0, false) => d.format("%H:%M").to_string(),
-        (0, true) => d.format("今天 %H:%M").to_string(),
-        (1, false) => "昨天".into(),
-        (1, true) => d.format("昨天 %H:%M").to_string(),
-        (_, false) => d.format("%m/%d").to_string(),
-        _ => d.format("%Y年%-m月%-d日 %H:%M").to_string(),
+    let days = (Local::now().date_naive() - t.date_naive()).num_days();
+    match (days, full) {
+        (_, true) => t.format("%Y年%-m月%-d日 %H:%M").to_string(),
+        (0, _) => t.format("%H:%M").to_string(),
+        (1, _) => t.format("昨天 %H:%M").to_string(),
+        _ => t.format("%-m月%-d日").to_string(),
     }
 }
 impl State {
     pub(super) fn sidebar(&self, c: &mut Canvas, a: i32) {
+        let tiny = a == layout::ICONS;
         let h = self.h;
-        c.rect(B(21, 20, 35, 35), PRIMARY, 10);
-        c.icon(B(21, 20, 35, 35), "\u{e77f}", 20, ON_PRIMARY);
-        c.text(B(68, 11, a - 77, 51), "剪藏", 22, INK, true);
-        let normal = self.picker.is_none() && !self.settings;
-        let shelf = &self.history.query.shelf;
-        let collection = shelf.collection() && self.picker.is_none();
-        let mut row = |y: i32, op: Op, icon: &str, title: &str, count: Option<usize>, on: bool| {
-            let r = B(11, y, a - 22, 38);
-            let hot = c.hit(r, op);
-            if hot || on {
-                c.rect(r, if on { SELECT } else { HOVER }, 8);
+        let page = &self.history.page;
+        let q = &self.history.query;
+        let active = self.picker.as_ref().map(|p| p.tab);
+        let b = B(if tiny { 9 } else { 16 }, 13, 34, 34);
+        c.rect(b, PRIMARY, 10);
+        c.icon(b, "\u{e77f}", 19, ON_PRIMARY);
+        c.hit(b, Op::Collapse);
+        if !tiny {
+            c.text(B(60, 7, a - 91, 46), "剪藏", 20, INK, true);
+            c.glyph(B(a - 39, 15, 28, 30), Op::Collapse, "\u{e89f}", MUTED);
+        }
+        for i in self.history.group_row
+            ..self
+                .nav_count()
+                .min(self.history.group_row + self.group_rows())
+        {
+            let (op, title, icon, count) = match i {
+                0 => (Op::History, "历史记录", "\u{e81c}", Some(page.history)),
+                1 => (Op::Tab(1), "文字", "\u{e8e4}", None),
+                2 => (Op::Tab(2), "图片", "\u{eb9f}", None),
+                3 => (Op::Tab(3), "链接", "\u{e71b}", None),
+                4 => (Op::Tab(4), "文件", "\u{f12b}", None),
+                5 => (
+                    Op::Slots,
+                    "独立存储",
+                    "\u{e8f1}",
+                    Some(page.slots.iter().filter(|n| **n != 0).count()),
+                ),
+                6 => (Op::Tools(Tab::Emoji), "表情", "\u{e899}", None),
+                7 => (Op::Tools(Tab::Symbols), "符号", "Ω", None),
+                8 => (Op::Favorites, "文匣", "\u{e734}", Some(page.stars)),
+                9 => (Op::Important, "重点收藏", "\u{e735}", Some(page.important)),
+                10 => (Op::Untagged, "未分类", "\u{e8ec}", Some(page.untagged)),
+                _ => {
+                    let (key, name, n) = &page.labels[i - 11];
+                    (Op::Label(*key), name.as_str(), "\u{f12b}", Some(*n))
+                }
+            };
+            let selected = match op {
+                Op::Tools(tab) => active == Some(tab),
+                _ if active.is_some() => false,
+                Op::History => q.shelf == Shelf::History && q.kind.is_none(),
+                Op::Slots => q.shelf == Shelf::Slots,
+                Op::Tab(n) => {
+                    q.shelf == Shelf::History
+                        && q.kind
+                            == Some(
+                                [Kind::Text, Kind::Image, Kind::Link, Kind::Files][n as usize - 1],
+                            )
+                }
+                Op::Favorites => q.shelf == Shelf::Favorites,
+                Op::Important => q.shelf == Shelf::Important,
+                Op::Untagged => q.shelf == Shelf::Untagged,
+                Op::Label(key) => q.shelf == Shelf::Label(key),
+                _ => false,
+            };
+            let row = self.group_box(i - self.history.group_row);
+            let B(x, y, w, h) = row;
+            if matches!(i, 5 | 8) && i != self.history.group_row {
+                c.rect(B(x + 9, y - 2, w - 18, 1), RULE, 0);
             }
-            let color = if on { TEAL } else { INK };
-            let icon_box = B(17, y, 31, 38);
-            let tint = if on { TEAL } else { MUTED };
-            if op == Op::Tools(Tab::Symbols) {
-                c.center(icon_box, "Ω", 17, tint, true);
+            let hot = c.hit(row, op);
+            if selected || hot {
+                c.rect(row, if selected { SELECT } else { HOVER }, 8);
+            }
+            let major = matches!(i, 0 | 5 | 6 | 7 | 8);
+            let icon_x = if tiny {
+                x + (w - 26) / 2
+            } else if major {
+                x + 6
             } else {
-                c.icon(icon_box, icon, 16, tint);
+                x + 16
+            };
+            let shade = if selected {
+                TEAL
+            } else if major {
+                INK
+            } else {
+                MUTED
+            };
+            if i == 7 {
+                c.center(B(icon_x, y, 26, h), icon, 17, shade, false);
+            } else {
+                c.icon(
+                    B(icon_x, y, 26, h),
+                    icon,
+                    if major { 16 } else { 14 },
+                    shade,
+                );
             }
+            if !tiny {
+                let left = icon_x + 29;
+                let mut right = x + w - 8;
+                if i == 8 {
+                    c.glyph(B(right - 22, y + 4, 26, 26), Op::NewLabel, "\u{e710}", TEAL);
+                    right -= 23;
+                }
+                if let Some(count) = count {
+                    let digits = count.to_string();
+                    let cw = (digits.len() as i32 * (self.style.ui / 2 + 2) + 4).min(w / 3);
+                    if right - left > cw + 40 {
+                        c.label(
+                            B(right - cw, y, cw, h),
+                            &digits,
+                            12,
+                            if selected { TEAL } else { MUTED },
+                            false,
+                            DT_RIGHT,
+                        );
+                        right -= cw + 4;
+                    }
+                }
+                c.text(
+                    B(left, y, right - left, h),
+                    title,
+                    if major { 14 } else { 13 },
+                    if selected { TEAL } else { INK },
+                    selected || i == 8,
+                );
+            }
+        }
+        if let Some(b) = self.group_thumb(self.nav_count()) {
+            c.rect(b, RIM, 2);
+        }
+        if tiny {
+            c.glyph(B(8, h - 43, 36, 34), Op::CollectionMenu, "\u{e710}", TEAL);
+        } else {
+            let add = B(11, h - 46, a - 22, 35);
+            let hot = c.hit(add, Op::NewPhrase);
+            c.border(add, if hot { HOVER } else { WHITE }, RULE, 8);
+            c.icon(B(19, h - 46, 26, 35), "\u{e710}", 13, TEAL);
+            c.text(B(50, h - 46, a - 66, 35), "新建短语", 13, TEAL, true);
+        }
+    }
+
+    pub(super) fn list(&self, c: &mut Canvas, a: i32, recording: bool) {
+        let q = &self.history.query;
+        if let Some(name) = &q.source {
+            let r = B(a + 12, 66, self.w - a - 28, 29);
+            c.rect(r, SELECT, 7);
             c.text(
-                B(52, y, a - if count.is_some() { 105 } else { 65 }, 38),
+                B(r.0 + 10, 66, r.2 - 44, 29),
+                &format!("来源  ·  {name}"),
+                13,
+                TEAL,
+                true,
+            );
+            c.glyph(
+                B(self.w - 46, 67, 26, 26),
+                Op::ClearSource,
+                "\u{e711}",
+                TEAL,
+            );
+        }
+        if self.history.page.items.is_empty() {
+            let y = self.list_top() + ((self.list_bottom() - self.list_top() - 110) / 2).max(0);
+            let (title, action) = if self.history.load_failed {
+                ("暂时无法读取剪藏", Some((Op::Retry, "重试")))
+            } else if !self.history.loaded {
+                ("正在读取…", None)
+            } else if !q.term.is_empty() || q.source.is_some() {
+                ("没有找到匹配的内容", Some((Op::ResetFilter, "清除筛选")))
+            } else if q.shelf.collection() {
+                ("这个分组里还没有内容", Some((Op::NewPhrase, "新建短语")))
+            } else if q.shelf == Shelf::Slots {
+                ("还没有独立存储的内容", Some((Op::Prefs, "剪藏设置")))
+            } else if !recording {
+                (
+                    "开启记录后，复制的内容会显示在这里",
+                    Some((Op::Prefs, "剪藏设置")),
+                )
+            } else {
+                ("暂无复制记录", None)
+            };
+            c.icon(B(a, y, self.w - a, 35), "\u{e77f}", 26, RIM);
+            c.center(
+                B(a + 10, y + 39, self.w - a - 20, 38),
                 title,
                 14,
-                color,
-                on,
+                MUTED,
+                false,
             );
-            if let Some(n) = count {
-                c.label(
-                    B(a - 57, y, 40, 38),
-                    &if n < 1000 {
-                        n.to_string()
+            if let Some((op, label)) = action {
+                c.button(B((a + self.w - 118) / 2, y + 87, 118, 35), op, label, true);
+            }
+            return;
+        }
+        let top = self.list_top();
+        let bottom = self.list_bottom();
+        let saved = c.clip(B(a, top, self.w - a, bottom - top));
+        let faces = (c.dc != 0).then(|| flow::Faces::new(&self.style, self.s));
+        for (i, b) in self.visible_cards() {
+            let start = c.hits.len();
+            self.card(c, &self.history.page.items[i], b, faces.as_ref());
+            for (rect, _) in &mut c.hits[start..] {
+                rect.3 = rect.3.min((bottom - rect.1).max(0));
+            }
+        }
+        c.unclip(saved);
+        let n = self.history.page.total;
+        let rows = self.rows();
+        if n > rows {
+            let length = bottom - top - 7;
+            let size = (length as usize * rows / n).max(25) as i32;
+            let scroll = (q.offset + self.history.row).min(n - rows);
+            let y = ((length - size) as usize * scroll / (n - rows)) as i32;
+            c.rect(B(self.w - 9, top + y, 4, size), RIM, 2);
+        }
+    }
+
+    fn card(&self, c: &mut Canvas, e: &Entry, b: B, faces: Option<&flow::Faces>) {
+        let B(x, y, w, h) = b;
+        let id = e.id;
+        let checked = self.batch.marked.contains(&id);
+        let selected = if self.batch.marked.is_empty() {
+            self.history.selected == id
+        } else {
+            checked
+        };
+        let hot = self.cards.hover == id
+            && self.menu.is_none()
+            && self.hot != Some(Op::Card(id, CardOp::Source));
+        let line = if selected {
+            TEAL
+        } else if hot {
+            RIM
+        } else {
+            RULE
+        };
+        c.hit(b, Op::Select(id));
+        c.border(b, if checked { SELECT } else { WHITE }, line, 10);
+        if selected {
+            c.rect(B(x + 1, y + 12, 3, h - 24), TEAL, 2);
+        }
+        let mut right = x + w - 8;
+        if e.rank > 0 {
+            right -= 27;
+            c.rect(
+                B(right, y + 5, 26, 23),
+                if selected { SELECT } else { LIGHT },
+                6,
+            );
+            c.center(B(right, y + 5, 26, 23), &e.rank.to_string(), 12, TEAL, true);
+        }
+        let (glyph, color, _) = category(e.kind);
+        right -= 27;
+        c.icon(B(right, y + 4, 27, 25), glyph, 14, color);
+        if hot && !self.multiple() {
+            let mut ops = vec![
+                (CardOp::More, "\u{e712}"),
+                (CardOp::Paste, "\u{e77f}"),
+                (CardOp::Copy, "\u{e8c8}"),
+                (CardOp::Star, if e.star { "\u{e735}" } else { "\u{e734}" }),
+            ];
+            if w >= 446 {
+                ops.push((CardOp::Edit, "\u{e70f}"));
+            }
+            if w >= 510 {
+                ops.push((CardOp::Delete, "\u{e74d}"));
+            }
+            for (op, icon) in ops {
+                right -= 28;
+                c.glyph(
+                    B(right, y + 3, 27, 27),
+                    Op::Card(id, op),
+                    icon,
+                    if op == CardOp::Delete {
+                        ALERT
+                    } else if op == CardOp::Star && e.star {
+                        AMBER
                     } else {
-                        "999+".into()
+                        MUTED
                     },
+                );
+            }
+        } else {
+            if e.star {
+                right -= 24;
+                c.icon(
+                    B(right, y + 4, 24, 24),
+                    if e.important { "\u{e840}" } else { "\u{e735}" },
+                    14,
+                    AMBER,
+                );
+            }
+            if !e.slots.is_empty() {
+                right -= 54;
+                c.label(
+                    B(right, y + 4, 54, 24),
+                    &format!("位置 {}", e.slots[0]),
                     12,
-                    if on { TEAL } else { MUTED },
+                    TEAL,
                     false,
                     DT_RIGHT,
                 );
             }
-        };
-        row(
-            77,
-            Op::History,
-            "\u{e81c}",
-            "历史记录",
-            Some(self.history.page.history),
-            normal && matches!(shelf, Shelf::History),
-        );
-        row(
-            119,
-            Op::Favorites,
-            "\u{e734}",
-            "文匣",
-            Some(self.history.page.stars),
-            normal && collection,
-        );
-        row(
-            161,
-            Op::Slots,
-            "\u{e8f1}",
-            "独立存储",
-            Some(self.history.page.slots.iter().filter(|v| **v != 0).count()),
-            normal && matches!(shelf, Shelf::Slots),
-        );
-        for (i, tab, icon) in [(0, Tab::Emoji, "\u{e76e}"), (1, Tab::Symbols, "\u{e8ef}")] {
-            row(
-                215 + i * 42,
-                Op::Tools(tab),
-                icon,
-                tab.title(),
-                None,
-                !self.settings && self.picker.as_ref().is_some_and(|p| p.tab == tab),
+        }
+        let mut left = x + 14;
+        if self.multiple() {
+            let box_ = B(left, y + 8, 17, 17);
+            c.border(
+                box_,
+                if checked { PRIMARY } else { WHITE },
+                if checked { TEAL } else { RIM },
+                5,
             );
+            if checked {
+                c.icon(box_, "\u{e73e}", 12, ON_PRIMARY);
+            }
+            left += 24;
         }
-        c.rect(B(22, 206, a - 44, 1), RULE, 0);
-        if self.picker.is_some() || *shelf == Shelf::Slots {
-            return;
-        }
-        c.rect(B(22, 302, a - 44, 1), RULE, 0);
+        let time = when(e.stamp, false);
+        let measure = match e.kind {
+            Kind::Image => {
+                let dims = format!("{} × {}", e.width, e.height);
+                match self.cards.picture(id) {
+                    Some(p) => format!("{dims}  ·  {}", bytes(p.original_bytes)),
+                    None => dims,
+                }
+            }
+            Kind::Files => format!("{} 个文件", e.paths),
+            _ => format!("{} 字符", e.characters),
+        };
+        let info = format!("{time}  ·  {measure}");
+        let units = info
+            .chars()
+            .map(|v| match v {
+                ' ' | '·' | '.' | ':' => 3,
+                '×' => 8,
+                v if v.is_ascii() => 6,
+                _ => 10,
+            })
+            .sum::<i32>();
+        let space = right - left;
+        let show_source = space >= 188 && !e.source.is_empty();
+        let width = (units * self.style.size(12) / 10 + 8).min(space - 60);
         c.text(
-            B(22, 305, a - 69, 32),
-            if collection {
-                "收藏标签"
-            } else {
-                "我的分组"
-            },
+            B(
+                left,
+                y + 3,
+                if show_source { width } else { right - left - 4 },
+                27,
+            ),
+            &info,
             12,
             MUTED,
-            true,
+            false,
         );
-        c.glyph(
-            B(a - 47, 305, 30, 30),
-            if collection {
-                Op::NewLabel
-            } else {
-                Op::NewGroup
-            },
-            "\u{e710}",
-            MUTED,
-        );
-        let n = self.nav_count();
-        let rows = self.group_rows();
-        for i in self.history.group_row..(self.history.group_row + rows).min(n) {
-            let (op, name, num, on, icon) = if collection {
-                match i {
-                    0 => (
-                        Op::Important,
-                        "重点收藏",
-                        self.history.page.important,
-                        *shelf == Shelf::Important,
-                        "\u{e735}",
-                    ),
-                    1 => (
-                        Op::Untagged,
-                        "未分类",
-                        self.history.page.untagged,
-                        *shelf == Shelf::Untagged,
-                        "\u{e8b7}",
-                    ),
-                    _ => {
-                        let (id, name, num) = &self.history.page.labels[i - 2];
-                        (
-                            Op::Label(*id),
-                            name.as_str(),
-                            *num,
-                            *shelf == Shelf::Label(*id),
-                            "\u{e8ec}",
-                        )
-                    }
-                }
-            } else {
-                let (id, name, num) = &self.history.page.groups[i];
-                (
-                    Op::Group(*id),
-                    name.as_str(),
-                    *num as usize,
-                    *shelf == Shelf::Group(*id),
-                    "\u{e8b7}",
-                )
-            };
-            let r = self.group_box(i - self.history.group_row);
-            let y = r.1;
-            let active = on && normal;
-            let hot = c.hit(r, op);
-            if active || hot {
-                c.rect(r, if active { SELECT } else { HOVER }, 8);
+        if show_source {
+            let sx = left + width;
+            let r = B(sx, y + 4, (right - sx - 4).min(165), 25);
+            if c.hit(r, Op::Card(id, CardOp::Source)) {
+                c.rect(r, SELECT, 6);
             }
-            let color = if active { TEAL } else { MUTED };
-            c.icon(
-                B(18, y, 29, 33),
-                icon,
+            c.text(B(sx + 4, y + 3, r.2 - 6, 27), &e.source, 12, TEAL, false);
+        }
+        let mut content = B(x + 14, y + 33, w - 28, h - 43);
+        if cards::caption(e) {
+            c.text(
+                B(content.0, content.1, content.2, cards::TITLE),
+                &e.title,
                 14,
-                if op == Op::Important { AMBER } else { color },
-            );
-            c.text(
-                B(51, y, a - 96, 33),
-                name,
-                13,
-                if active { TEAL } else { INK },
-                active,
-            );
-            c.label(
-                B(a - 52, y, 31, 33),
-                &num.to_string(),
-                12,
-                color,
-                false,
-                DT_RIGHT,
-            );
-        }
-        if let Some(thumb) = self.group_thumb(n) {
-            c.rect(thumb, RULE, 2);
-        }
-        if normal && collection && self.editor.prompt.is_none() {
-            c.rect(B(21, h - 67, a - 42, 1), RULE, 0);
-            c.button(
-                B(16, h - 53, a - 32, 37),
-                Op::NewPhrase,
-                "＋  新建短语",
-                false,
-            );
-        }
-    }
-    pub(super) fn list(&self, c: &mut Canvas, a: i32, b: i32) {
-        let h = self.h;
-        for (i, (label, kind)) in [
-            ("全部", None),
-            ("文字", Some(Kind::Text)),
-            ("图片", Some(Kind::Image)),
-            ("链接", Some(Kind::Link)),
-            ("文件", Some(Kind::Files)),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let step = ((b - a - 94) / 5).clamp(42, 54);
-            let r = B(a + 10 + i as i32 * step, 92, step - 2, 30);
-            let active = kind == self.history.query.kind;
-            let hot = c.hit(r, Op::Tab(i as u8));
-            if hot || active {
-                c.rect(r, if active { SELECT } else { LIGHT }, 8);
-            }
-            c.center(r, label, 13, if active { TEAL } else { MUTED }, active);
-        }
-        if self.history.page.total > PAGE {
-            c.glyph(B(b - 74, 91, 29, 32), Op::Up, "\u{e76b}", MUTED);
-            c.glyph(B(b - 41, 91, 29, 32), Op::Down, "\u{e76c}", MUTED);
-        } else if !self.history.query.term.is_empty() {
-            c.label(
-                B(b - 83, 91, 62, 32),
-                &format!("{} 条", self.history.page.total),
-                13,
-                MUTED,
-                false,
-                DT_RIGHT,
-            );
-        }
-        let layout = self.history_layout();
-        let rows = layout.rows();
-        let scroll = self.history.page.total > rows;
-        for (i, e) in self
-            .history
-            .page
-            .items
-            .iter()
-            .skip(self.history.row)
-            .take(rows)
-            .enumerate()
-        {
-            let r = layout.row(i, scroll);
-            let y = r.1;
-            let edge = r.0 + r.2;
-            let hot = c.hit(r, Op::Select(e.id));
-            let marked = if self.batch.marked.is_empty() {
-                self.history.selected == e.id
-            } else {
-                self.batch.marked.contains(&e.id)
-            };
-            if marked {
-                c.border(r, SELECT, TEAL, 11);
-            } else if hot {
-                c.rect(r, LIGHT, 10);
-            }
-            let area = B(a + 27, y + 15, 43, 43);
-            if let Some((_, p)) = self.history.thumbs.iter().find(|(id, _)| *id == e.id) {
-                c.photo(area, p, true);
-            } else {
-                let (glyph, tint, bg) = category(e.kind);
-                c.rect(area, bg, 10);
-                c.icon(area, glyph, 18, tint);
-            }
-            let slot = self.history.query.shelf == Shelf::Slots;
-            let badge = if marked && self.multiple() {
-                "✓".into()
-            } else if slot {
-                format!(
-                    "位置 {}",
-                    e.slots
-                        .iter()
-                        .map(u8::to_string)
-                        .collect::<Vec<_>>()
-                        .join("/")
-                )
-            } else if e.rank > 0 && !self.history.query.shelf.collection() {
-                (e.rank % 10).to_string()
-            } else {
-                String::new()
-            };
-            let right = if badge.is_empty() {
-                edge - 12
-            } else {
-                let n = if slot {
-                    3 * self.style.size(12) + 14 + (e.slots.len() as i32 - 1) * self.style.size(12)
-                } else {
-                    23
-                };
-                let key = B(edge - n - 12, y + 25, n, 23);
-                c.border(key, LIGHT, RIM, 6);
-                c.center(key, &badge, 12, MUTED, true);
-                key.0 - 9
-            };
-            let start = a + 82;
-            c.text(
-                B(start, y + 12, right - start, 26),
-                &e.title.replace('\t', " "),
-                15,
                 INK,
-                false,
+                true,
             );
-            let starred = if self.history.query.shelf.collection() {
-                e.important
-            } else {
-                e.star
-            };
-            if starred {
-                c.icon(B(start, y + 37, 14, 24), "\u{e735}", 12, AMBER);
-            }
-            let source = if starred { start + 19 } else { start };
-            c.text(
-                B(source, y + 37, right - source - 52, 24),
-                &if self.history.query.shelf.collection() && !e.labels.is_empty() {
-                    e.labels
-                        .iter()
-                        .map(|id| self.label_name(*id))
-                        .collect::<Vec<_>>()
-                        .join(" · ")
+            content.1 += cards::TITLE;
+            content.3 -= cards::TITLE;
+        }
+        let mut more = false;
+        match e.kind {
+            Kind::Image => {
+                if let Some(p) = self
+                    .cards
+                    .picture(id)
+                    .or_else(|| self.history.thumbs.iter().find(|t| t.0 == id).map(|t| &t.1))
+                {
+                    let image_w =
+                        (content.3 as f64 * e.width as f64 / e.height.max(1) as f64) as i32;
+                    c.photo(
+                        B(content.0, content.1, image_w.clamp(1, content.2), content.3),
+                        p,
+                        false,
+                    );
                 } else {
-                    e.source.clone()
-                },
-                13,
-                MUTED,
-                false,
-            );
-            c.label(
-                B(right - 50, y + 37, 50, 24),
-                &when(e.stamp, false),
-                12,
-                MUTED,
-                false,
-                DT_RIGHT,
-            );
-        }
-        if let Some(thumb) = layout.thumb(
-            self.history.page.total,
-            self.history.query.offset + self.history.row,
-        ) {
-            c.rect(thumb, RIM, 3);
-        }
-        if self.history.page.items.is_empty() {
-            let label = if self.history.load_failed {
-                "暂时无法读取"
-            } else if !self.history.loaded {
-                "正在读取…"
-            } else if !self.history.query.term.is_empty() || self.history.query.kind.is_some() {
-                "没有匹配的内容"
-            } else {
-                match self.history.query.shelf {
-                    Shelf::Important => "还没有重点收藏",
-                    Shelf::Untagged => "暂无未分类收藏",
-                    Shelf::Label(_) => "标签下暂无收藏",
-                    Shelf::Favorites => "还没有收藏",
-                    Shelf::History => "暂无历史记录",
-                    Shelf::Group(_) => "分组里还没有内容",
-                    Shelf::Slots => "三个位置都是空的",
+                    c.center(content, "图片", 14, MUTED, false);
                 }
+            }
+            Kind::Files => {
+                let count = (content.3 / 48).max(1) as usize;
+                for (i, path) in e.body.lines().take(count).enumerate() {
+                    let y = content.1 + i as i32 * 48;
+                    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+                    c.icon(B(x + 12, y, 26, 42), "\u{e8a5}", 19, MUTED);
+                    c.text(B(x + 45, y, w - 65, 22), name, 14, INK, false);
+                    c.text(B(x + 45, y + 21, w - 65, 21), path, 12, MUTED, false);
+                }
+                more = e.paths > count;
+            }
+            _ => {
+                if let Some(lines) = self.cards.flows.get(&id) {
+                    if let Some(faces) = faces {
+                        c.flow(content, faces, lines, 0);
+                    }
+                    more = lines.more;
+                }
+            }
+        }
+        let expanded = self.cards.expanded == id;
+        if more || expanded {
+            let mut r = B(x + w - 65, y + h - 29, 54, 23);
+            let mut action = |op, title: &str| {
+                let on = c.hit(r, Op::Card(id, op));
+                c.border(r, if on { SELECT } else { LIGHT }, RULE, 6);
+                c.center(r, title, 12, TEAL, false);
+                r.0 -= 61;
             };
-            c.center(
-                B(a + 12, h / 2 - 23, b - a - 24, 42),
-                label,
-                15,
-                MUTED,
-                false,
-            );
+            action(CardOp::Expand, if expanded { "收起" } else { "展开" });
+            if more {
+                action(CardOp::Preview, "预览");
+            }
         }
     }
-
-    pub(super) fn content(&self, c: &mut Canvas, b: i32, recording: bool) {
-        let w = self.w;
-        let h = self.h;
-        let x = b + 24;
-        let width = w - x - 24;
-        let Some(e) = self.item() else {
-            let mid = x + width / 2;
-            let y = h / 2 - 124;
-            c.rect(B(mid - 36, y, 72, 72), SELECT, 21);
-            c.icon(B(mid - 36, y, 72, 72), "\u{e77f}", 35, TEAL);
-            let (t, l) = if self.history.load_failed {
-                ("剪藏暂时不可用", "请检查本地数据库或 SpaceData 服务。")
-            } else if !self.history.query.term.is_empty() || self.history.query.kind.is_some() {
-                ("试试其他条件", "换一个关键词，或者切回「全部」。")
-            } else if self.history.query.shelf == Shelf::Slots {
-                (
-                    "随取随用的三个位置",
-                    "右键历史记录，选择「独立存储」后存入。",
-                )
-            } else if self.history.query.shelf.collection() {
-                ("保留常用内容", "新建短语，或在历史中点击星标收藏到文匣。")
-            } else if matches!(self.history.query.shelf, Shelf::Group(_)) {
-                ("整理剪藏", "右键历史记录，选择「设置分组」。")
-            } else if recording {
-                ("等待下一次复制", "复制文字、链接或图片后，会出现在这里。")
-            } else {
-                ("剪藏已就绪", "开启后保存新复制的文字、链接、富文本和图片。")
-            };
-            c.center(B(x, y + 91, width, 34), t, 20, INK, true);
-            c.prose(
-                B(x + 4, y + 134, width - 8, 60),
-                l,
-                self.style.ui,
-                MUTED,
-                DT_CENTER | DT_WORDBREAK,
-            );
-            if self.history.load_failed {
-                c.button(B(mid - 59, y + 197, 118, 39), Op::Retry, "重新读取", true);
-            } else if !self.history.query.term.is_empty() || self.history.query.kind.is_some() {
-                c.button(
-                    B(mid - 62, y + 197, 124, 39),
-                    Op::ResetFilter,
-                    "清除筛选",
-                    false,
-                );
-            } else if !recording && self.history.query.shelf == Shelf::History {
-                c.button(B(mid - 59, y + 197, 118, 39), Op::Toggle, "开始记录", true);
-            }
-            return;
-        };
-        let (glyph, tint, bg) = category(e.kind);
-        let badge = B(
-            x,
-            96,
-            36 + self.style.size(13) * if e.kind == Kind::Rich { 3 } else { 2 },
-            28,
-        );
-        c.rect(badge, bg, 7);
-        c.icon(B(x + 5, 96, 23, 27), glyph, 13, tint);
+    pub(super) fn batch_view(&self, c: &mut Canvas, a: i32) {
+        let y = self.list_bottom();
+        let w = self.w - a;
+        c.rect(B(a, y, w, 54), LIGHT, 0);
+        c.rect(B(a, y, w, 1), RULE, 0);
         c.text(
-            B(x + 29, 96, badge.2 - 29, 27),
-            e.kind.label(),
+            B(a + 13, y, 105, 54),
+            &format!("已选 {} 条", self.batch.marked.len()),
             13,
-            tint,
+            TEAL,
             true,
         );
-        let start = x + badge.2 + 12;
-        c.text(
-            B(start, 88, w - start - 136, 42),
-            &if e.manual {
-                when(e.stamp, true)
+        let mut r = self.w - 12;
+        c.button(B(r - 76, y + 10, 76, 34), Op::Paste, "粘贴", true);
+        r -= 84;
+        c.button(
+            B(r - 74, y + 10, 74, 34),
+            Op::Reverse,
+            if self.batch.reverse {
+                "反序"
             } else {
-                format!("{}  ·  {}", e.source, when(e.stamp, width > 400))
+                "正序"
             },
-            13,
-            MUTED,
             false,
         );
-        if self.history.query.shelf.collection() {
-            c.glyph(
-                B(w - 131, 93, 33, 33),
-                Op::Mark,
-                if e.important { "\u{e735}" } else { "\u{e734}" },
-                if e.important { AMBER } else { MUTED },
-            );
-            c.glyph(B(w - 97, 93, 33, 33), Op::Tags, "\u{e8ec}", MUTED);
-        } else {
-            c.glyph(
-                B(w - 131, 93, 33, 33),
-                Op::Star,
-                if e.star { "\u{e735}" } else { "\u{e734}" },
-                if e.star { AMBER } else { MUTED },
-            );
-            c.glyph(B(w - 97, 93, 33, 33), Op::Groups, "\u{e8f4}", MUTED);
-        }
-        c.glyph(B(w - 63, 93, 33, 33), Op::More, "\u{e712}", MUTED);
-        let area = self.preview_box(b);
-        if let Some((_, Some(image))) = &self.history.detail {
-            c.photo(area, image, false);
-        } else {
-            c.border(area, PANEL, RULE, 13);
-            if self.history.detail.is_none() || e.kind == Kind::Image {
-                c.center(
-                    area,
-                    if self.history.detail.is_none() {
-                        "正在读取…"
-                    } else {
-                        "图片预览不可用"
-                    },
-                    14,
-                    MUTED,
-                    false,
-                );
-            }
-        }
-        let caption = self.has_caption(e);
-        let y = area.1 + area.3 + 6;
-        if caption {
-            c.text(B(x, y, width - 40, 35), &e.title, 17, INK, true);
-        }
-        c.glyph(
-            B(w - 60, y, 34, 34),
-            if e.manual { Op::EditPhrase } else { Op::Rename },
-            "\u{e70f}",
-            MUTED,
-        );
-        let meta = if e.kind == Kind::Files {
-            self.history
-                .detail
-                .as_ref()
-                .map(|(v, _)| format!("{} 项 · 仅保存路径", v.body.lines().count()))
-                .unwrap_or_default()
-        } else if e.kind == Kind::Image {
-            format!("{} × {} 像素", e.width, e.height)
-        } else {
-            self.history
-                .detail
-                .as_ref()
-                .map(|(e, _)| format!("{} 字符", e.body.chars().count()))
-                .unwrap_or_default()
-        };
-        let available = width - if caption { 0 } else { 40 };
-        let info = if !e.manual && available >= 23 * self.style.size(13) {
-            format!(
-                "{meta}  ·  {}  ·  复制 {} 次  ·  取用 {} 次",
-                bytes(e.bytes),
-                e.copies,
-                e.uses
-            )
-        } else {
-            if !e.manual && available >= 18 * self.style.size(13) {
-                format!(
-                    "{meta}  ·  {}  ·  复制 {}  ·  取用 {}",
-                    bytes(e.bytes),
-                    e.copies,
-                    e.uses
-                )
-            } else {
-                format!("{meta}  ·  {}  ·  取用 {} 次", bytes(e.bytes), e.uses)
-            }
-        };
-        c.text(
-            B(x, y + i32::from(caption) * 35, available, 34),
-            &info,
-            13,
-            MUTED,
-            false,
-        );
-        let mut pos = x;
-        let mut names = if self.history.query.shelf.collection() {
-            self.history
-                .page
-                .labels
-                .iter()
-                .filter(|v| e.labels.contains(&v.0))
-                .map(|v| v.1.clone())
-                .collect::<Vec<_>>()
-        } else {
-            self.history
-                .page
-                .groups
-                .iter()
-                .filter(|v| e.groups.contains(&v.0))
-                .map(|v| v.1.clone())
-                .collect::<Vec<_>>()
-        };
-        if names.is_empty() && self.history.query.shelf.collection() {
-            names.push("＋ 添加标签".into());
-        }
-        let manage = if self.history.query.shelf.collection() {
-            Op::Tags
-        } else {
-            Op::Groups
-        };
-        for (name, op) in names
-            .into_iter()
-            .map(|n| (n, manage))
-            .chain(e.slots.iter().map(|n| (format!("位置 {n}"), Op::SlotList)))
-        {
-            let n = (name.chars().count() as i32 * self.style.size(12) + 24).min(165);
-            if pos + n > w - 20 {
+        r -= 78;
+        for (op, icon) in [
+            (Op::Unselect, "\u{e711}"),
+            (Op::More, "\u{e712}"),
+            (Op::Groups, "\u{f12b}"),
+            (Op::Copy, "\u{e8c8}"),
+            (Op::Delete, "\u{e74d}"),
+        ] {
+            if r < a + 140 {
                 break;
             }
-            let r = B(pos, h - 150, n, 25);
-            c.rect(r, SELECT, 8);
-            c.center(r, &name, 12, TEAL, false);
-            c.hit(r, op);
-            pos += n + 7;
+            r -= 34;
+            c.glyph(
+                B(r, y + 11, 32, 32),
+                op,
+                icon,
+                if op == Op::Delete { ALERT } else { MUTED },
+            );
         }
-        c.glyph(B(x, h - 102, 36, 36), Op::Delete, "\u{e74d}", MUTED);
-        if e.kind == Kind::Image {
-            c.button(B(x + 43, h - 103, 73, 38), Op::Export, "导出", false);
+    }
+    pub(super) fn summary_bar(&self, c: &mut Canvas, a: i32, prefs: &settings::Settings) {
+        let p = &self.history.page;
+        let y = self.h - FOOTER;
+        let mut right = self.w - 10;
+        if p.total > PAGE {
+            right -= 66;
+            c.glyph(B(right, y + 3, 30, 31), Op::Up, "\u{e76b}", MUTED);
+            c.glyph(B(right + 32, y + 3, 30, 31), Op::Down, "\u{e76c}", MUTED);
         }
-        let space = (width - if e.kind == Kind::Image { 140 } else { 30 }).clamp(145, 202);
-        let paste = space / 2 + 7;
-        c.button(
-            B(x + width - space, h - 103, space - paste - 10, 38),
-            Op::Copy,
-            "复制",
+        let room = right - a;
+        let stats = if !prefs.recording {
+            "记录已暂停".into()
+        } else if !prefs.statistics {
+            "剪贴板统计已关闭".into()
+        } else if let Some([copy, paste]) = self.history.today {
+            format!("今日复制 {copy}   粘贴 {paste}")
+        } else {
+            "剪贴板统计".into()
+        };
+        let width = (room * 55 / 100).clamp(165, 270);
+        let r = B(a + 8, y + 4, width, 30);
+        if c.hit(r, Op::Report) {
+            c.rect(r, SELECT, 7);
+        }
+        c.icon(B(a + 12, y, 21, FOOTER), "\u{e9d2}", 14, TEAL);
+        c.text(B(a + 38, y, width - 32, FOOTER), &stats, 12, TEAL, false);
+        let n = if p.total > PAGE {
+            format!(
+                "{} / {} 页",
+                (self.history.query.offset / PAGE) + 1,
+                p.total.div_ceil(PAGE)
+            )
+        } else if p.history == p.total {
+            format!("历史 {} 条", p.history)
+        } else {
+            format!("{} 条", p.total)
+        };
+        let storage = bytes(p.storage_bytes as i64);
+        let label = if room > 506 && p.total > PAGE {
+            format!("{n}  ·  历史 {} 条  ·  {storage}", p.history)
+        } else if room > 348 {
+            format!("{n}  ·  {storage}")
+        } else {
+            n
+        };
+        c.label(
+            B(a + width + 6, y, right - a - width - 12, FOOTER),
+            &label,
+            12,
+            MUTED,
             false,
-        );
-        c.button(
-            B(x + width - paste, h - 103, paste, 38),
-            Op::Paste,
-            "粘贴   ↵",
-            true,
+            DT_RIGHT,
         );
     }
 }

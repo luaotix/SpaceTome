@@ -235,10 +235,17 @@ fn space(a: &Value, b: &Value, sub: bool) -> Result<Value> {
     }
     Ok(v)
 }
+fn clipboard(a: &Value, b: &Value, subtract: bool) -> Result<Value> {
+    let left: space_core::clipboard_stats::Day = serde_json::from_value(a.clone())?;
+    Ok(serde_json::to_value(
+        left.combine(&serde_json::from_value(b.clone())?, subtract)?,
+    )?)
+}
 pub fn difference(kind: &str, a: &Value, b: &Value) -> Result<Value> {
     match kind {
         KB => keyboard(a, b, true),
         SPACE => space(a, b, true),
+        CLIPBOARD => clipboard(a, b, true),
         WIND => wind(a, b, true),
         WORDS => counts(a, b, true),
         _ => bail!("该类记录不可相减"),
@@ -248,6 +255,7 @@ fn plus(kind: &str, a: &Value, b: &Value) -> Result<Value> {
     match kind {
         KB => keyboard(a, b, false),
         SPACE => space(a, b, false),
+        CLIPBOARD => clipboard(a, b, false),
         WIND => wind(a, b, false),
         WORDS => counts(a, b, false),
         _ => bail!("写作报告不能直接相加"),
@@ -344,7 +352,7 @@ pub fn select(
     override_choice: Option<&Value>,
 ) -> Result<Selection> {
     let first = parts.first().context("缺少统计记录")?;
-    let simple = matches!(kind, KB | SPACE);
+    let simple = matches!(kind, KB | SPACE | CLIPBOARD);
     let sig = if simple || parts.len() == 1 {
         String::new()
     } else {

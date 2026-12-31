@@ -9,6 +9,7 @@ use std::{
 };
 mod api;
 mod clip;
+mod clipboard_stats;
 mod db;
 mod devices;
 mod facts;
@@ -207,6 +208,7 @@ async fn run() -> Result<()> {
             profile.clone(),
             quit.clone(),
             clip_maintenance.clone(),
+            store.clone(),
         ))
     });
     let mut pipes = tokio::spawn(serve_input(

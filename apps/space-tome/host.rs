@@ -539,6 +539,18 @@ impl Host {
                 crate::clip::legacy(message.wParam, message.lParam);
                 continue;
             }
+            if message.hwnd == self.frame.main && message.message == crate::clip::REPORT {
+                if let Some(service) = self.service.as_ref() {
+                    if let Err(err) = service.request(Request::Show {
+                        visit: service::Visit::new(None),
+                        checkpoint: false,
+                        page: service::Page::Clipboard,
+                    }) {
+                        self.frame.alert(&err, true);
+                    }
+                }
+                continue;
+            }
             if message.hwnd == self.frame.main && message.message == crate::clip::WAKE {
                 crate::clip::drain(|s| self.frame.alert(s, true));
                 continue;

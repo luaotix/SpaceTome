@@ -17,7 +17,7 @@ import uuid
 import zlib
 
 from pairs_station import _launch, _api, _check, begin, ARTIFACTS, editions, worker
-from daily_station import prepare
+from daily_station import prepare, input_workers
 from SpaceData.packed import Section, migrate
 from desktop import edit_font, Child, c, w, u, find, visible, text, get_pid, get_rect, get_child, send, post
 
@@ -30,6 +30,35 @@ def wait(test, label, seconds=8):
             return ok
         time.sleep(.04)
     raise AssertionError(label)
+
+
+def metric(view, index, item=0):
+    return send(view, 0x8000 + 623, index, item)
+
+
+def card_text(view, profile):
+    """Resolve only against the disposable station fixture, never the user's data."""
+    row = metric(view, 0)
+    if not row or not visible(view):
+        return ""
+    path = profile / "Data/SpaceData/SpaceData.Clipboard.db"
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as con:
+        result = con.execute("SELECT body FROM finder WHERE rowid=?", (row,)).fetchone()
+    return result[0].replace("\r\n", "\n") if result else ""
+
+
+def point_for(view, action, item=0):
+    return wait(lambda: metric(view, action, item), ("hit area", action, item))
+
+
+def card_click(view, action, item=0, flags=0, right=False):
+    point = point_for(view, action, item)
+    if right:
+        send(view, 0x205, flags, point)
+    else:
+        send(view, 0x201, flags | 1, point)
+        send(view, 0x202, flags, point)
+    time.sleep(.12)
 
 
 def post_key(view, vk, *, ctrl=False, target=None, shift=False, repeat=False, alt=False):
@@ -63,6 +92,30 @@ def post_key(view, vk, *, ctrl=False, target=None, shift=False, repeat=False, al
                 _check(u.SetKeyboardState((c.c_ubyte * 256)()))
             finally:
                 _check(attach(tid, thread, False))
+
+
+def preview_wheel(view, step, *, switch=False):
+    """Ctrl+wheel for the noninteractive host. Never inject system input."""
+    attach = _api(u, "AttachThreadInput", w.BOOL, w.DWORD, w.DWORD, w.BOOL)
+    tid = c.WinDLL("kernel32").GetCurrentThreadId()
+    thread = get_pid(view, None)
+    _check(attach(tid, thread, True))
+    try:
+        keys = (c.c_ubyte * 256)()
+        keys[17] = keys[162] = 128
+        if switch:
+            keys[18] = keys[164] = 128
+        _check(u.SetKeyboardState(keys))
+        send(view, 0x20a, ((120 * step & 0xffff) << 16) | 8, 0)
+    finally:
+        _check(u.SetKeyboardState((c.c_ubyte * 256)()))
+        _check(attach(tid, thread, False))
+
+
+def double_click(view, row):
+    p = point_for(view, 20, row)
+    for msg, flags in ((0x201, 1), (0x202, 0), (0x203, 1), (0x202, 0)):
+        send(view, msg, flags, p)
 
 
 def png(width, height, scanlines):
@@ -229,6 +282,27 @@ def exercise():
     def count():
         return query("select count(*) from items where recent>0")[0][0]
 
+    def activity():
+        # Check only aggregates in the isolated profile. Opening the view or
+        # changing a filter must never cause a new statistics transaction.
+        main_db = db.with_name("SpaceData.db")
+        with closing(sqlite3.connect(main_db.as_uri() + "?mode=ro", uri=True)) as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_schema WHERE name='clipboard_days'").fetchone():
+                return {}
+            row = conn.execute("SELECT body FROM clipboard_days ORDER BY day DESC LIMIT 1").fetchone()
+            return json.loads(row[0]) if row else {}
+
+    def clip_cycles():
+        kernel=c.WinDLL("kernel32", use_last_error=True)
+        query_cycles=_api(kernel,"QueryThreadCycleTime",w.BOOL,w.HANDLE,c.POINTER(c.c_ulonglong))
+        sample={}
+        def measure(name, handle):
+            if name in ("SpaceClip", "SpaceClip.Listener"):
+                n=c.c_ulonglong()
+                _check(query_cycles(handle,c.byref(n)))
+                sample[name]=n.value
+        return sample if input_workers(kernel,main,measure) is not None and len(sample)==2 else None
+
     def latest():
         return query("select kind,title,width,height from items order by recent desc limit 1")[0]
 
@@ -278,7 +352,21 @@ def exercise():
         r = w.RECT()
         _check(get_rect(view, c.byref(r)))
         dpi = _api(u, 'GetDpiForWindow', w.UINT, w.HWND)(view)
-        s = max(.55, min(dpi/96, r.right/878, r.bottom/574))
+        s = metric(view,7)/10000
+        assert not get_child(view,502), "permanent preview was removed"
+        assert s > 0, "missing isolated probe"
+        snapshot(view,work,1,"clip-default.png")
+        initial_width = round(r.right/s)
+        expected = min(176, initial_width-412) if initial_width >= 565 else 52
+        assert metric(view,1)==expected, (r.right, r.bottom, dpi, s, metric(view,1), expected)
+        resize=_api(u,'SetWindowPos',w.BOOL,w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT)
+        def fit(width,height):
+            _check(resize(view,0,0,0,int(width*s),int(height*s),0x16))
+            _check(get_rect(view,c.byref(r)))
+        s=dpi/96
+        fit(960,762)
+        s=metric(view,7)/10000
+        assert metric(view,1)==176,(r.right, r.bottom, s, metric(view,1))
         width, height = round(r.right/s), round(r.bottom/s)
         a = 176 if width < 1010 else 198
         print('Private window', r.right, r.bottom, s, width, height)
@@ -300,7 +388,9 @@ def exercise():
         def snap(name):
             return snapshot(view, work, 1, name)
 
-        body = get_child(view, BODY_ID)
+        def selected(): return card_text(view,profile)
+        def hit(action,index=0,**kwargs): card_click(view,action,index,**kwargs)
+        def reading(px): assert metric(view,2)==px,(metric(view,2),px)
         left = a+158
 
         # Private HWND probe. Nothing is published on a normal desktop.
@@ -327,9 +417,9 @@ def exercise():
 
         def tool(i, *, recent_tab=False):
             if i == 2:
-                click(71,139)
+                hit(27)
                 return
-            click(71, (234,276)[i], queued=True)
+            hit(31,i)
             # Select recent immediately, including before the background reply.
             if recent_tab:
                 click(a+64,102,queued=True)
@@ -345,7 +435,10 @@ def exercise():
 
         def copy_tool(value):
             old = board.seq()
-            click(width-175,height-76,queued=True)
+            if picker()[0]=='none':
+                post_key(view,67,ctrl=True)
+            else:
+                click(width-175,height-76,queued=True)
             try:
                 wait(lambda: board.seq()!=old, 'copy from tools')
             except AssertionError as exc:
@@ -370,7 +463,7 @@ def exercise():
         def prefs():
             return json.loads(config.read_text('utf8'))
         size(get_child(view,501),16)
-        size(body,19)
+        reading(19)
         snap('clip-popup.png')
         tool(0)
         snap('clip-emoji.png')
@@ -403,23 +496,23 @@ def exercise():
         state = json.loads(recent.read_bytes())
         assert state == {"emoji":["😂","👩🏽‍💻","👍🏻"],"symbols":["→","《"]}, state
         tool(2)
-        wait(lambda: text(body)==rows[0]['text'].replace('\r\n','\n'),'saved phrase preview')
+        wait(lambda: selected()==rows[0]['text'].replace('\r\n','\n'),'saved phrase preview')
         snap('clip-phrases.png')
         copy_tool(rows[0]['text'])
-        click(71,390)
-        wait(lambda: text(body)==rows[3]['text'],'untagged phrase')
-        click(71,353)
-        wait(lambda: text(body)==rows[0]['text'].replace('\r\n','\n'),'starred phrase')
-        click(71,424)
+        hit(29)
+        wait(lambda: selected()==rows[3]['text'],'untagged phrase')
+        hit(28)
+        wait(lambda: selected()==rows[0]['text'].replace('\r\n','\n'),'starred phrase')
+        hit(21)
         search('小满 写作')
-        wait(lambda:text(body)==rows[1]['text'],'label and phrase selection')
+        wait(lambda:selected()==rows[1]['text'],'label and phrase selection')
         copy_tool(rows[1]['text'])
         assert library.read_bytes()==saved and json.loads(recent.read_bytes())==state
         assert not config.exists() and count()==0
         print('PASS opt-out picker, Chinese and U+ search, Unicode variants, recent separation, imported phrases')
-        click(68,110)
+        hit(30)
         seed = board.seq()
-        click(width-92,37)
+        hit(23)
         plain()
         click(a+140,121)
         plain()
@@ -430,24 +523,37 @@ def exercise():
         assert board.seq() == seed and count() == 0
         print("PASS explicit opt in; no previous data imported")
         url = 'https://example.org/chapters/12?view=story'
-        html = b'Version:1.0\r\n<html><b>test</b></html>\0'
+        html = ('Version:1.0\r\n<html><b>第三章</b> · '
+                '<span style="color:#117390">港口来信</span></html>\0').encode()
         rich = utf16("第三章 · 港口来信")
         rtf = b'{\\rtf1\\ansi story}\0'
         board.publish({13: rich, 'Rich Text Format': rtf, 'HTML Format':html}, delayed_private=True)
         wait(lambda: count()==1,'rich copy')
         assert latest()[0]==1
-        board.publish({13: utf16(url), 'HTML Format':html, 'UniformResourceLocatorW':utf16(url)})
+        wait(lambda: metric(view,15)==1 and metric(view,10)==1, "rich card and one copy")
+        snap("clip-rich.png")
+        key(0x72)
+        peek=wait(lambda:window("SpaceTome.Clip.Preview") or None,'F3 rich preview')
+        wait(lambda:visible(peek),'format preview')
+        preview_wheel(view,1,switch=True)
+        assert metric(view,9)
+        preview_wheel(view,-1,switch=True)
+        assert not metric(view,9)
+        key(27)
+        hit(36)
+        wait(lambda:metric(view,12) and selected()=='第三章 · 港口来信','source filter')
+        hit(39)
+        wait(lambda:not metric(view,12) and selected()=='第三章 · 港口来信','clear source filter')
+        board.publish({13: utf16(url), 'HTML Format':('<html><a href="'+url+'">'+url+'</a></html>\0').encode(), 'UniformResourceLocatorW':utf16(url)})
         wait(lambda: count()==2, 'address')
         assert latest()[:2]==(2,url)
-        body = get_child(view,BODY_ID)
-        wait(lambda: text(body)==url,'link preview')
-        tab_step=max(42,min(54,(max(306,min(460,(width-a)*40//100))-94)//5))
-        click(a+10+3.5*tab_step,104)
-        wait(lambda: text(body)==url,'filtered link')
+        wait(lambda: selected()==url,'link preview')
+        hit(32,2)
+        wait(lambda: selected()==url,'filtered link')
         search("chapters")
-        assert text(body)==url
+        assert selected()==url
         window_style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
-        assert not window_style(body,-16)&0x200000, "short link needs no vertical scroll bar"
+        assert metric(view,8)==1 and not metric(view,14)
         click(a+102,37)
         focused_search=get_child(view,501)
         wait(lambda:visible(focused_search),'search edit')
@@ -458,7 +564,7 @@ def exercise():
         for _ in range(3): click(width-111,337)
         assert prefs()['ui_size']==20 and prefs()['reading_size']==22
         size(get_child(view,501),20)
-        size(body,22)
+        reading(22)
         click(74,190)
         card=min(257,(height-172)//2)
         click(width-117,106+card-30)
@@ -481,35 +587,33 @@ def exercise():
         click(width-240,106+26)
         assert not prefs()['only']
         click(74,36)
-        wait(lambda:visible(body) and text(body)==url,'return to filtered link')
+        wait(lambda:bool(metric(view,0)) and selected()==url,'return to filtered link')
         assert text(get_child(view,501))=='chapters'
-        send(body,0xb1,4,14)
-        selected=send(body,0xb0,0,0)
-        right(a+158,174)
+        focused_id=metric(view,0)
+        hit(20,right=True)
         snap('clip-large.png')
         key(27)
-        assert visible(view) and visible(body) and text(body)==url
-        assert text(get_child(view,501))=='chapters' and send(body,0xb0,0,0)==selected
-        click(width-45,109)
+        assert visible(view) and bool(metric(view,0)) and selected()==url
+        assert text(get_child(view,501))=='chapters' and metric(view,0)==focused_id
+        hit(20,right=True)
         snap('clip-more.png')
-        click(width-92,37)
-        assert visible(body) and text(body)==url, "outside click must only close the action list"
+        click(width-74,31)
+        assert bool(metric(view,0)) and selected()==url, "outside click must only close the action list"
         search('')
-        click(width-92,37)
+        hit(23)
         click(width-61,277)
         click(width-61,337)
         assert prefs()['ui_size']==16 and prefs()['reading_size']==19
         key(27)
-        size(body,19)
-        assert visible(body) and text(body)==url
+        reading(19)
+        assert bool(metric(view,0)) and selected()==url
         print('PASS global typeface, independent list/body sizes, inline app editor, restore and return to filtered item')
         search("no-such-link-clipboard")
-        wait(lambda:not visible(body),'empty link filter')
-        split=a+min(460,max(306,(width-a)*40//100))
-        click((split+width)//2,height//2+92)
-        wait(lambda:visible(body) and text(body)==url and not text(get_child(view,501)), 'reset empty filters')
+        wait(lambda:not bool(metric(view,0)),'empty link filter')
+        hit(24)
+        wait(lambda:bool(metric(view,0)) and selected()==url and not text(get_child(view,501)), 'reset empty filters')
         print('PASS menu preserves native text and selection, one-click dismissal, reset empty filters')
-        click(a+41,104)
+        hit(30)
         time.sleep(.3)
         for i, label in enumerate(["手边的札记", "春来江水绿如蓝", "归帆 · 湖畔", "山色有无中", "清晨的石板街上，只有面包店的灯亮着。"]):
             board.publish({13:utf16(label)})
@@ -518,20 +622,77 @@ def exercise():
         board.publish({"HTML Format":html, "PNG":image, 13:utf16("test image")})
         wait(lambda: count()==8, 'multi format browser image')
         assert latest()[::2]==(3,480) and latest()[-1]==300
-        click(width-114,110)
+        wait(lambda:metric(view,8)==8 and metric(view,17)==3 and metric(view,13),'visible formatted cards')
+        point=point_for(view,20)
+        send(view,0x200,0,point)
+        time.sleep(.08)
+        hit(40)
         wait(lambda:query("select count(*) from items where starred=1 and recent>0")[0][0]==1,'favorite')
-        click(a-34,317)
+        hit(25)
         field(503,"写作素材")
         key(13,target=get_child(view,503))
-        wait(lambda:query('select name from tags')==[('写作素材',)],'group')
+        wait(lambda:query("select count(*) from favorite_labels where name='写作素材'")==[(1,)],'group')
+        hit(30)
+        wait(lambda:metric(view,8)==8,"history after group creation")
+        before=board.seq()
+        send(view,0x201,1,point_for(view,20))
+        destination=point_for(view,21,3)
+        send(view,0x200,1,destination)
+        send(view,0x202,0,destination)
+        wait(lambda:query("select count(*) from favorite_links f join favorite_labels l on l.id=f.label where l.name='写作素材'")==[(1,)],'internal drop into collection')
+        assert before==board.seq()
+        key(0x72)
+        peek=wait(lambda:window("SpaceTome.Clip.Preview"),'F3 image preview')
+        wait(lambda:visible(peek),'visible image preview')
+        snapshot(peek,work,2,'clip-image-preview.png')
+        assert window_style(peek,-20)&0x08000000
+        preview_wheel(view,1)
+        assert metric(view,5)==115
+        snapshot(peek,work,2,'clip-zoom.png')
+        preview_wheel(view,-1)
+        assert metric(view,5)==100
+        key(27)
+        wait(lambda:not visible(peek),'Esc closes only the preview')
+        assert visible(view) and board.seq()==before
+        send(view,0x2a3,0,0)
+        send(view,0x200,0,point_for(view,20))
+        time.sleep(.11)
+        assert not visible(peek)
+        wait(lambda:visible(peek),'delayed image preview')
+        send(view,0x2a3,0,0)
+        wait(lambda:not visible(peek),'leave cancels hover')
+        print('PASS in-window group drop, delayed preview, no activation, Escape and mouse leave')
         card = snap('clip.png')
         assert card == 0xdce5ef, ("pinned Nord Light card", hex(card))
         print("PASS clipboard keeps its pinned Nord Light theme")
+        def split(to):
+            origin=point_for(view,35)
+            end=round(to*s)+(origin&0xffff0000)
+            send(view,0x201,1,origin)
+            send(view,0x200,1,end)
+            send(view,0x202,0,end)
+        split(245)
+        assert abs(metric(view,1)-245)<=1 and prefs()['sidebar']==metric(view,1)
+        split(74)
+        assert metric(view,1)==prefs()['sidebar']==52
+        snap('clip-icons.png')
+        hit(41)
+        assert metric(view,1)==176 and prefs()['sidebar']==176
+        split(246)
+        send(view,0x203,1,point_for(view,35))
+        assert metric(view,1)==176 and prefs()['sidebar']==176
+        fit(470,600)
+        assert metric(view,1)==52 and prefs()['sidebar']==176
+        snap("clip-narrow.png")
+        fit(960,762)
+        assert metric(view,1)==176
+        print("PASS sidebar dragging, icon snap, double-click reset and automatic narrow mode")
+        wait(lambda:metric(view,10)==8,'one copy per format set')
         previous=board.seq()
-        right(a+176,174)
+        hit(20,right=True)
         snap("clip-context.png")
         key(0x24)
-        for _ in range(5): key(0x28)
+        for _ in range(7): key(0x28)
         key(0x27)
         snap("clip-positions.png")
         key(0x25)
@@ -554,6 +715,7 @@ def exercise():
         wait(lambda:count()==10 and latest()[0]==3,'file list plus independent image')
         assert latest()==(3,path.name,12,7)
         assert seq==board.seq() and board.owner()==board.h and board.read(15).startswith(drop)
+        wait(lambda:metric(view,10)==10,'one file copy including the derived image')
         path.unlink()
         board.publish({15:drop, 'Preferred DropEffect':struct.pack('<I',2)})
         time.sleep(.45)
@@ -571,8 +733,8 @@ def exercise():
             get_pid(h,c.byref(pid))
             assert pid.value==main.pid
             return h
-        b=a+min(460,max(306,(width-a)*40//100))
-        point=round((b+106)*s)+(round((height-83)*s)<<16)
+        hit(20,right=True)
+        point=point_for(view,22,2)
         _check(post(view,0x201,1,point))
         _check(post(view,0x202,0,point))
         dialog=wait(folder_picker,'image export directory picker')
@@ -583,32 +745,32 @@ def exercise():
         print('PASS image export opens native folder picker, cancel preserves file clipboard and popup')
         # Explicitly copy the archived image after removal of the source file.
         old = board.seq()
-        click(width-188,height-84)
+        key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'copy archived image')
         assert board.read('PNG').startswith(b'\x89PNG') and board.read(8)[:4]==struct.pack('<I',40)
         time.sleep(.48)
         assert count()==10
         # Native list stays searchable, even if one original has since gone.
-        click(a+10+4.5*tab_step,104)
+        hit(32,3)
         path_text=str(path)+'\r\n'+str(work/'prepared')
-        wait(lambda:visible(body) and text(body).replace('\r\n','\n')==path_text.replace('\r\n','\n'),'file paths')
+        wait(lambda:bool(metric(view,0)) and selected().replace('\r\n','\n')==path_text.replace('\r\n','\n'),'file paths')
         snap('clip-files.png')
         assert query("select count(*),sum(length(bytes)) from formats where name='@file-paths-v1'")==[(1,len(utf16(path_text)))]
         old=board.seq()
-        click(width-188,height-84)
+        key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'replay original file list')
         assert board.read(15).startswith(drop) and board.read(13).startswith(utf16(path_text))
-        click(a+110,172)
+        hit(20)
         key(0x2e)
         key(13)
         wait(lambda:count()==9,'delete just path list')
         assert (work/'prepared').is_file() and not path.exists()
-        click(a+31,104)
+        hit(30)
         print('PASS mixed files unchanged, same owner and sequence, independent image replay, no self-record')
         field(501, '港口来信')
-        wait(lambda:text(body)=='第三章 · 港口来信','FTS Chinese search')
+        wait(lambda:selected()=='第三章 · 港口来信','FTS Chinese search')
         old = board.seq()
-        click(width-186,height-86)
+        key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'copy rich')
         assert board.read(13).startswith(rich)
         assert board.read('HTML Format').startswith(html)
@@ -618,8 +780,8 @@ def exercise():
         copy_tool("≤")
         time.sleep(.35)
         assert count()==9
-        click(68,110)
-        wait(lambda:text(body)=='第三章 · 港口来信','restore history after symbol search')
+        hit(30)
+        wait(lambda:selected()=='第三章 · 港口来信','restore history after symbol search')
         assert text(get_child(view,501))=='港口来信'
         field(501,'')
         time.sleep(.35)
@@ -629,24 +791,30 @@ def exercise():
         print('PASS owner-managed format allows rich text and respects history exclusion')
         # A sorted range and a non-adjacent set survive list repaints.
         search('山色')
-        wait(lambda:text(body)=='山色有无中','search history after restoring full query')
+        wait(lambda:selected()=='山色有无中','search history after restoring full query')
         search('')
         time.sleep(.3)
         def mark(row,modifier=0):
-            p=round((a+120)*s)+(round((170+row*78)*s)<<16)
+            p=point_for(view,20,row)
             send(view,0x201,1|modifier,p)
             send(view,0x202,modifier,p)
             time.sleep(.13)
         mark(2)
         mark(4,8)
         snap("clip-batch.png")
-        right(a+121,170+2*78)
+        hit(20,2,right=True)
         snap("clip-multiple.png")
         key(27)
         old=board.seq()
         key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'Ctrl+C merges a non-contiguous selection')
         assert board.read(13).startswith(utf16("清晨的石板街上，只有面包店的灯亮着。\r\n归帆 · 湖畔"))
+        hit(33)
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old,'reverse ordered copy')
+        assert board.read(13).startswith(utf16("归帆 · 湖畔\r\n清晨的石板街上，只有面包店的灯亮着。"))
+        key(27)
         mark(2)
         mark(4,4)
         old=board.seq()
@@ -668,7 +836,7 @@ def exercise():
         assert latest()[1]=='确认期间的新复制'
         assert query('select count(*) from items where recent>0 and title in ("山色有无中","归帆 · 湖畔")')==[(0,)]
         search('确认期间')
-        wait(lambda:text(body)=='确认期间的新复制','only filtered result')
+        wait(lambda:selected()=='确认期间的新复制','only filtered result')
         mark(0)
         key(65,ctrl=True)
         key(0x2e)
@@ -709,11 +877,11 @@ def exercise():
         original_size=(r.right,r.bottom)
         _check(get_rect(view,c.byref(r)))
         assert (r.right,r.bottom)==original_size,'pin must not shift the client area'
-        s=max(.55,min(dpi/96,r.right/878,r.bottom/574))
+        s=metric(view,7)/10000
         width,height=round(r.right/s),round(r.bottom/s)
         a=176 if width<1010 else 198
-        click(width-92,37)
-        click(76,288)
+        hit(23)
+        click(76,327)
         line=min(max((height-318)//6,42),58)
         def bind(row):
             click(a+135,218+(row+.5)*line)
@@ -730,7 +898,7 @@ def exercise():
         assert prefs()==original and style(view,-20)&0x80
         snap('clip-reserved.png')
         key(86,alt=True)
-        assert visible(view) and not visible(body) and prefs()==original, 'recorder owns Alt+V'
+        assert visible(view) and not bool(metric(view,0)) and prefs()==original, 'recorder owns Alt+V'
         key(27)
         # Key messages are posted. Wait for the saved binding before the
         # next synchronous click, which can otherwise overtake the queue.
@@ -773,7 +941,7 @@ def exercise():
         wait(lambda:prefs()['keys'][1]=={'mods':5,'vk':49},'save number prefix',2)
         click(width-55,prefix+line/2)
         wait(lambda:prefs()==state,'reset number prefix',2)
-        click(76,335)
+        click(76,371)
         snap('clip-slots.png')
         click(width-82,116)
         key(27)
@@ -835,10 +1003,10 @@ def exercise():
         library.write_bytes(b'broken synthetic legacy file')
         tool(2)
         search('雾散')
-        wait(lambda:text(body)==rows[0]['text'].replace('\r\n','\n'),'import is independent of old file')
+        wait(lambda:selected()==rows[0]['text'].replace('\r\n','\n'),'import is independent of old file')
         library.write_bytes(saved)
         search('')
-        click(75,height-35)
+        hit(26)
         editor=get_child(view,503)
         wait(lambda:visible(editor),'integrated editor')
         phrase="  要保留的空格。\r\n行二 😀  "
@@ -847,7 +1015,7 @@ def exercise():
         click(a+110,height-160)
         snap("clip-editor.png")
         key(83,ctrl=True,target=editor)
-        wait(lambda:not visible(editor) and text(body)==phrase.replace('\r\n','\n'),'new multi-line favorite')
+        wait(lambda:not visible(editor) and selected()==phrase.replace('\r\n','\n'),'new multi-line favorite')
         assert count()==6
         assert query('select count(*) from favorite_links where label=91')==[(3,)]
         key(0x71)
@@ -855,31 +1023,38 @@ def exercise():
         updated='  修改后的短语\r\n第二行  '
         field(503,updated)
         key(13,ctrl=True,target=editor)
-        wait(lambda:not visible(editor) and text(body)==updated.replace('\r\n','\n'),'edit favorite')
+        wait(lambda:not visible(editor) and selected()==updated.replace('\r\n','\n'),'edit favorite')
         snap('clip-collection.png')
         assert not find("SpaceNotes.Snippets",None)
         assert library.read_bytes()==saved
-        assert len(json.loads(tag_index.read_bytes()))==3
+        assert len(json.loads(tag_index.read_bytes()))==4
         # Create a label and a phrase from its page, then remove this phrase.
         # The original library, favorite count and unrelated history must survive.
         key(78,ctrl=True,shift=True)
         wait(lambda:visible(editor),'new label')
         field(503,"例句")
         key(13,target=editor)
-        wait(lambda:not visible(editor) and len(json.loads(tag_index.read_bytes()))==4,'new label indexed')
+        wait(lambda:not visible(editor) and len(json.loads(tag_index.read_bytes()))==5,'new label indexed')
         key(78,ctrl=True)
         wait(lambda:visible(editor),'new phrase in label')
         field(503,'仅在例句中')
         key(83,ctrl=True,target=editor)
-        wait(lambda:not visible(editor) and text(body)=='仅在例句中','new label attached')
+        wait(lambda:not visible(editor) and selected()=='仅在例句中','new label attached')
+        key(0x2e)
+        key(13)
+        wait(lambda:query("select count(*) from favorite_links f join favorite_labels l on f.label=l.id where l.name='例句'")==[(0,)],'remove only the selected membership')
+        assert query('select count(*) from favorite_meta')==[(7,)]
+        hit(29)
+        search('仅在例句中')
+        wait(lambda:selected()=='仅在例句中','still in ungrouped favorites')
         key(0x2e)
         key(13)
         wait(lambda:query('select count(*) from favorite_meta')==[(6,)],'only new phrase removed')
         assert count()==6 and library.read_bytes()==saved
         print('PASS editable collection, tags, old file only imported once and untouched')
-        click(76,101)
-        wait(lambda:visible(body) or count()==6,'history after collection')
-        click(width-94,37)
+        hit(30)
+        wait(lambda:bool(metric(view,0)) or count()==6,'history after collection')
+        hit(23)
         click(a+140,121)
         click(width-94,124)
         wait(lambda:prefs()['recording'],'resume')
@@ -888,20 +1063,81 @@ def exercise():
         board.publish({13:utf16(long_text)})
         wait(lambda:count()==7,'long text')
         search('山间的雾')
-        wait(lambda:visible(body) and text(body).startswith('0  山间'),'long preview')
-        assert window_style(body,-16)&0x200000,"long preview should scroll"
-        send(body,0xb6,0,25)
-        top=send(body,0xce,0,0)
-        assert top>0
-        right(a+130,165)
+        wait(lambda:bool(metric(view,0)) and selected().startswith('0  山间'),'long preview')
+        key(0x72)
+        wait(lambda:visible(peek) and metric(view,14)>=240,'long preview should scroll')
+        snapshot(peek,work,2,'clip-long-preview.png')
+        preview_wheel(view,-1)
+        assert metric(view,4)==3
+        preview_wheel(view,1)
+        assert metric(view,4)==0
         key(27)
-        assert send(body,0xce,0,0)==top and text(get_child(view,501))=='山间的雾'
-        click(width-94,37)
+        assert not visible(peek) and text(get_child(view,501))=='山间的雾'
+        hit(37)
+        assert metric(view,16)==metric(view,0)
+        hit(37)
+        assert not metric(view,16), 'close the expanded card in place'
+        long_count=metric(view,10)
+        wait(lambda:sum(activity().get('copyHours',[]))==long_count,'committed daily rollup')
+        stats=activity()
+        assert stats['images']==3 and stats['files']==4, (stats['images'],stats['files'])
+        assert sum(stats['pasteHours'])==metric(view,11)==0
+        assert sum(sum(app['copies']) for app in stats['apps'].values())==long_count
+        assert sum(app['copies'][3] for app in stats['apps'].values())==1
+        assert len(stats['apps'])>=2 and 'spacetome' in stats['apps']
+        # Leave the active view completely idle for a full checkpoint interval.
+        # Cycle counts are observations only, Windows can wake either thread.
+        time.sleep(.25)
+        with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as con:
+            version=con.execute('PRAGMA data_version').fetchone()
+            first=wait(clip_cycles,'thread baseline')
+            time.sleep(5.5)
+            last=wait(clip_cycles,'thread sample')
+            assert con.execute('PRAGMA data_version').fetchone()==version
+        assert activity()==stats
+        print("PASS 5.5 s idle, no clipboard writes, unchanged aggregates, thread cycles", {name:last[name]-n for name,n in first.items()})
+        assert all(label not in json.dumps(stats,ensure_ascii=False) for label in ('山间','港口','本地图片','private','prepared'))
+        hit(23)
+        click(65,235)
+        snap("clip-display.png")
+        click(width-107,113)
+        click(width-107,172)
+        click(width-107,235)
+        click(width-120,337)
+        assert prefs()['preview']==2 and prefs()['picture_height']==220
+        assert prefs()['lines']==9 and prefs()['hover_ms']==250
+        click(width-59,113)
+        click(width-59,172)
+        click(width-59,235)
+        click(width-85,453)
+        assert not prefs()['statistics']
+        key(27)
+        send(view,0x200,0,point_for(view,20))
+        time.sleep(.45)
+        assert not visible(peek)
+        key(0x20)
+        assert not visible(peek)
+        key(0x72)
+        wait(lambda:visible(peek),'F3 enabled while hover off')
+        key(27)
+        board.publish({13:utf16(long_text)})
+        wait(lambda:query("select copies from items order by recent desc limit 1")==[(2,)],
+             'history continues with statistics off')
+        hit(23)
+        click(65,235)
+        click(a+106,337)
+        click(width-85,453)
+        key(27)
+        wait(lambda:metric(view,10)==long_count,'no statistics from disabled interval')
+        assert prefs()['preview']==0 and prefs()['statistics']
+        assert prefs()['lines']==8 and prefs()['hover_ms']==200 and prefs()['picture_height']==200
+        print('PASS card expansion, preview modes, scroll and independent usage toggle')
+        hit(23)
         click(width-111,337)
         key(27)
-        size(body,20)
+        reading(20)
         assert prefs()['reading_size']==20 and prefs()['ui_size']==16
-        print('PASS long preview scroll position, distinct registered hotkey guard and live body size')
+        print('PASS long preview, search preservation, distinct registered hotkey guard and live body size')
         assert query("pragma quick_check")==[("ok",)]
         print('PASS search, exact HTML/RTF replay, privacy exclusion, paused capture, reopen, quick_check')
 
@@ -915,7 +1151,7 @@ def exercise():
         assert persisted['ui_size']==14 and persisted['reading_size']==32
         assert persisted['panels']==state['panels']
         key(27)
-        size(body,32)
+        reading(32)
         _check(post(host,0x8001,108,0))
         assert main.wait(10)==0
         host=None
@@ -924,15 +1160,40 @@ def exercise():
         wait(lambda:(profile/'Runtime/activity.json').exists(),'restarted service')
         _check(post(host,0x8001,423,0))
         view=wait(lambda:window('SpaceTome.Clip'),'clip after restart')
-        body=wait(lambda:get_child(view,BODY_ID),'new preview handle')
-        wait(lambda:visible(body) and text(body).startswith('0  山间'),'same long text after restart')
+        wait(lambda:bool(metric(view,0)) and selected().startswith('0  山间'),'same long text after restart')
         _check(get_rect(view,c.byref(r)))
         dpi=_api(u,'GetDpiForWindow',w.UINT,w.HWND)(view)
-        s=max(.55,min(dpi/96,r.right/878,r.bottom/574))
+        s=metric(view,7)/10000
         size(get_child(view,501),14)
-        size(body,32)
+        reading(32)
         assert prefs()==persisted and count()==7 and library.read_bytes()==saved
+        wait(lambda:metric(view,10)==long_count,'restore footer from daily aggregates')
+        assert activity()==stats
+        print('PASS matching footer and daily rollups, no content, no changes on preview, disabled interval or restart')
         print('PASS size limits, independent font sizes and shortcuts persist across host restart')
+        # Real clipboard listener and pagination. The last two rows of the
+        # selection are on different query pages, even at a large font size.
+        for n in range(52):
+            board.publish({13:utf16(f"远山行记 {n:02d}")})
+            time.sleep(.07)
+        wait(lambda:count()==59 and metric(view,10)==long_count+52,'one copy per queued event')
+        search('远山行记')
+        wait(lambda:metric(view,8)==52 and selected()=='远山行记 51','filtered page one')
+        hit(20)
+        key(0x23)
+        wait(lambda:selected()=='远山行记 04' and metric(view,19)>0,'last card on first page')
+        key(0x28,shift=True)
+        wait(lambda:metric(view,18)==48 and metric(view,3)==2,'extend selection across pages')
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old,'copy across pages')
+        assert board.read(13).startswith(utf16('远山行记 04\r\n远山行记 03'))
+        key(65,ctrl=True)
+        wait(lambda:metric(view,3)==52,'all filtered rows across both pages')
+        key(27)
+        key(0x26)
+        wait(lambda:metric(view,18)==0 and selected()=='远山行记 04','go back to previous page')
+        print('PASS 52-copy burst, Shift extends across variable-height pages, Ctrl+A filtered all, return to previous page')
         # The summary has no write actions. Only applying the cleanup draft
         # may create a setting, never clicking a former backup switch.
         send(view,0x6,0,0)
@@ -1005,7 +1266,6 @@ def exercise():
     print("PASS SpaceClip station")
 
 
-BODY_ID = 502
 if __name__ == '__main__':
     if not __debug__ or editions.EDITION!='Desktop':
         raise RuntimeError('Desktop build and assertions required')
@@ -1017,7 +1277,7 @@ if __name__ == '__main__':
         runner=worker(clip=True)
         prepare(work)
         try:
-            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=135)
+            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=170)
         finally:
             log=work/'result.log'
             if log.is_file():

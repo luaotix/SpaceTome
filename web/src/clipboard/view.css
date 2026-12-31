@@ -1,0 +1,63 @@
+.clp { --copy:var(--chart-1); --paste:var(--chart-3); }
+.clp button[aria-pressed=true] { color:var(--accent-ink); border-color:var(--accent-ink); background:var(--accent-soft) }
+.clp #clp-form {justify-content:flex-end;margin-bottom:var(--gap)}
+.clp #clp-status { margin-bottom:var(--gap);padding:12px 16px;border-radius:var(--radius-control);background:var(--accent-soft) }
+.clp-pair { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap) }
+.clp-card { min-width:0;border:1px solid var(--border-subtle);background:var(--bg-surface);border-radius:var(--radius-panel);box-shadow:var(--shadow-card);padding:var(--pad);margin-bottom:var(--gap) }
+.clp .clp-card p { margin-top:12px }
+.clp #clp-copy,.clp #clp-sources { --tone:var(--copy) }
+.clp #clp-paste,.clp #clp-targets { --tone:var(--paste) }
+.clp-total {font-size:clamp(28px,3vw,40px);font-weight:650;line-height:1.2}
+.clp-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:18px 0}
+.clp-list>div {display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;font-size:var(--text-label)}
+.clp-track {display:block;background:var(--border-subtle);height:6px;border-radius:4px;overflow:hidden}
+.clp-track i {display:block;background:var(--tone);height:100%;border-radius:inherit}
+.clp #clp-chart {display:flex;height:184px;align-items:flex-end;overflow:auto;padding:14px 0 30px;margin-top:6px;
+  background:linear-gradient(to top,transparent 49%,var(--border-subtle) 50%, transparent 51%) center / 100% 25%}
+.clp .clp-col {cursor:crosshair;position:relative;display:flex;flex:1 0 16px;align-items:flex-end;justify-content:center;gap:2px;height:100%}
+.clp .clp-col.active {background:var(--accent-soft);border-radius:6px}
+.clp .clp-col i {width:32%;max-width:22px;border-radius:3px 3px 0 0}
+.clp .clp-col i:first-child,.clp-legend i:first-child {background:var(--copy)}
+.clp .clp-col i+i,.clp-legend i:nth-child(2) {background:var(--paste)}
+.clp .clp-col small {position:absolute;white-space:nowrap;bottom:-22px;color:var(--ink-secondary);font-size:11px}
+.clp .clp-col:first-child small {left:2px}
+.clp .clp-col:last-child small {right:2px}
+.clp-legend {display:flex;align-items:center;gap:6px;font-size:var(--text-label);color:var(--ink-secondary)}
+.clp-legend i {width:10px;height:10px;border-radius:3px;margin-left:12px}
+.clp summary {cursor:pointer}
+.clp #clipboard-apps h2 {margin-bottom:12px}
+.clp #clipboard-apps .clp-card>div {max-height:480px;overflow:auto}
+.clp #clipboard-apps summary {display:grid;gap:5px 12px;grid-template-columns:auto 1fr auto 60px;align-items:center;margin-right:6px;padding:9px 6px;font-size:var(--text-label)}
+.clp #clipboard-apps summary:hover {background:var(--bg-hover)}
+.clp #clipboard-apps summary>span:nth-child(2) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.clp #clipboard-apps summary small {text-align:right;color:var(--ink-secondary)}
+.clp #clipboard-apps .clp-track {grid-column:2 / -1;height:4px}
+.clp #clipboard-apps details>p {margin:0 8px 8px 46px}
+.clp #clp-uses {display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:12px;margin:20px 0 12px}
+.clp #clp-uses span {color:var(--ink-secondary);font-size:var(--text-label)}
+.clp #clp-uses b {display:block;font-size:1.5rem;margin-top:4px}
+.clp b {font-weight:600}
+@media (max-width:900px) {
+  .clp-pair {display:block}
+  .clp-legend {order:3}
+  .clp #clp-chart[data-mode=hour] .clp-col {flex-basis:12px}
+}
+/* Clear the docked directory on either side. Subtract the gutter already
+   available on a centred page. Include room for a non-overlay scrollbar. */
+@media screen {
+  .clp { --clp-edge:80px; --clp-clear:max(0px, calc(var(--clp-edge) - 50vw + 50%)) }
+  #floating-nav[data-side=right] ~ main .clp { padding-right:var(--clp-clear) }
+  #floating-nav[data-side=left] ~ main .clp { padding-left:var(--clp-clear) }
+}
+@media(max-width:800px) { .clp { --clp-edge:74px } }
+@media(max-width:600px) { .clp { --clp-edge:70px } }
+@media(max-width:460px) {
+  .clp-list {grid-template-columns:1fr}
+  .clp #clp-form, .clp #clp-period {gap:5px}
+}
+@media(max-width:410px) {
+  .clp #clp-period {display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+  .clp #clp-form:not([hidden]) {display:grid;grid-template-columns:1fr auto 1fr}
+  .clp #clp-form input {width:100%;min-width:0;padding-inline:3px}
+  .clp #clp-form button {grid-column:1/-1}
+}

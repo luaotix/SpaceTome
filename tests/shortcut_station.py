@@ -4,13 +4,15 @@ No keyboard hooks or SendInput. Use the launcher's private reducer, the host
 message loop and the station clipboard with a single new, synthetic profile.
 """
 import json
+import sqlite3
+from contextlib import closing
 import os
 from pathlib import Path
 import sys
 import time
 import uuid
 
-from clip_station import BODY_ID, Source, post_key, wait
+from clip_station import card_text, Source, post_key, wait, double_click, metric, card_click
 from daily_station import prepare
 from desktop import Child, c, w, u, find, visible, text, get_pid, get_rect, get_child, send, post
 from pairs_station import _launch, _api, _check, begin, ARTIFACTS, editions
@@ -65,7 +67,6 @@ def exercise():
         wait(lambda: (profile / "Runtime/activity.json").exists(), "SpaceData")
         _check(post(host, 0x8001, 423, 0))
         view = wait(lambda: window("SpaceTome.Clip"), "clipboard")
-        body = wait(lambda: get_child(view, BODY_ID), "preview")
         wait(lambda: visible(view), "clipboard shown")
 
         def key(vk, **kwargs):
@@ -78,7 +79,7 @@ def exercise():
 
         def reveal(source):
             key(86, alt=True, target=source, repeat=True)
-            wait(lambda: visible(view) and visible(body) and text(body) == "#247ACE",
+            wait(lambda: visible(view) and card_text(view, profile) == "#247ACE",
                  "Alt+V opens history once even when held")
 
         def close_history():
@@ -91,7 +92,7 @@ def exercise():
                 assert send(panel, 0x8000 + 622, vk, down) == 1
 
         stamp = board.publish({13: "#247ACE\0".encode("utf-16-le")})
-        wait(lambda: visible(body) and text(body) == "#247ACE", "synthetic color captured")
+        wait(lambda: card_text(view, profile) == "#247ACE", "synthetic color captured")
         key(27)
         wait(lambda: not visible(view), "hide history")
         _check(post(host, 0x8001, 422, 0))
@@ -118,7 +119,7 @@ def exercise():
 
         send(edit, 0xb1, 0, -1)
         snippets()
-        wait(lambda: visible(view) and visible(body) and text(body) == "sample snippet",
+        wait(lambda: visible(view) and card_text(view, profile) == "sample snippet",
              "held Space+F3 opens collection once")
         assert visible(edit)
         reveal(view)
@@ -211,17 +212,48 @@ def exercise():
         stamp = board.publish({13: "two lines\r\nsecond line\0".encode("utf-16-le")})
         search = get_child(view, 501)
         edit_value(search, "two lines")
-        wait(lambda: text(body) == "two lines\nsecond line", "multiline selection")
+        wait(lambda: card_text(view, profile) == "two lines\nsecond line", "multiline selection")
         key(13)
         assert visible(view) and focused(view) and text(query) == "#247ACE" and board.seq() == stamp
         edit_value(search, "247ACE")
-        wait(lambda: text(body) == "#247ACE", "single-line selection")
+        wait(lambda: card_text(view, profile) == "#247ACE", "single-line selection")
         # Change the value without changing the UTF-16 length. A length-only
         # guard would now overwrite the wrong part of the user's new text.
         edit_value(query, "#FAFBFC")
         key(13)
         assert visible(view) and focused(view) and text(query) == "#FAFBFC" and board.seq() == stamp
         print("PASS no multiline insertion or return after same-length field edit")
+        key(68, ctrl=True)
+        key(86, alt=True)
+        wait(lambda: not visible(view), "close pinned history")
+        # The preceding case invalidated the paired field, so no focus
+        # should be restored to it. Start a fresh pair for the next gesture.
+        if visible(panel):
+            _check(post(panel, 0x10, 0, 0))
+            wait(lambda: not visible(panel), "leave invalidated editor")
+        _check(post(panel, 0x312, 1, 0x200004))
+        wait(lambda: visible(query) and focused(query), "return to query")
+        edit_value(query, "A-B")
+        send(query, 0xb1, 1, 2)
+        key(86, alt=True, target=query)
+        wait(lambda: visible(view), "reopen chooser for double click")
+        stamp = board.publish({13: "front\0".encode("utf-16-le")})
+        wait(lambda: card_text(view, profile) == "front", "new single-line clip")
+        before = wait(lambda: metric(view, 11) if metric(view, 11)>0 else 0, "prior direct inserts")
+        double_click(view, 0)
+        wait(lambda: focused(query) and text(query)=="AfrontB","single double-click paste")
+        assert not visible(view) and board.seq() == stamp
+        send(query, 0xb1, 1, 6)
+        key(86, alt=True, target=query)
+        wait(lambda: card_text(view,profile) == "front", "reopen for multiple selection")
+        wait(lambda: metric(view,11)==before+1, 'one direct paste')
+        card_click(view, 20)
+        card_click(view, 20, 2, flags=8)
+        assert metric(view, 3) == 2
+        double_click(view, 2)
+        wait(lambda: focused(query) and text(query) == "Afront #247ACEB", "selected rows double-click paste")
+        assert not visible(view) and board.seq() == stamp
+        print("PASS double-click pastes one or multiple rows, including first button-up, to paired editor")
     finally:
         if host and main.poll() is None:
             post(host, 0x8001, 108, 0)
@@ -230,6 +262,12 @@ def exercise():
             main.wait(3)
             raise AssertionError("synthetic host did not exit")
     assert main.poll() == 0
+    db=profile / "Data/SpaceData/SpaceData.db"
+    with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+        d=json.loads(conn.execute("SELECT body FROM clipboard_days ORDER BY day DESC LIMIT 1").fetchone()[0])
+    assert sum(d["pasteHours"]) == before+2 == d["apps"]["spacetome"]["pastes"][0]
+    assert d["batches"] == 1 and d["taken"] == before+3 and not d["inferred"]
+    print("PASS one paste per completed insertion, two selected rows accounted for, no invalidated destination")
     print("PASS shortcut station")
 
 

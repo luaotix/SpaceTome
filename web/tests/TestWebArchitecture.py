@@ -278,7 +278,7 @@ def main() -> int:
         checks.append("stats-template.html loads base.css, theme stylesheets, visual-polish.css, and data-scheme")
 
     entry = [WEB / "app.js", WEB / "main.ts"]
-    for domain in ("core", "overview", "keyboard", "space", "text", "writing", "monitor", "shared", "score"):
+    for domain in ("core", "overview", "keyboard", "space", "text", "writing", "monitor", "clipboard", "shared", "score"):
         entry.extend(f for f in (WEB / domain).rglob("*") if f.suffix in {".js", ".ts"})
     for f in entry:
         text = f.read_text(encoding="utf-8")

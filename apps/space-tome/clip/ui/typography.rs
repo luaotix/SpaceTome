@@ -57,32 +57,6 @@ pub(super) fn edit_brush(color: u32) -> HBRUSH {
 }
 
 impl State {
-    pub(super) fn preview_scroll(&self) {
-        unsafe {
-            let mut rc: RECT = zeroed();
-            SendMessageW(
-                self.controls.body,
-                EM_GETRECT,
-                0,
-                &mut rc as *mut RECT as isize,
-            );
-            if rc.bottom <= rc.top {
-                return;
-            }
-            let lines = SendMessageW(self.controls.body, EM_GETLINECOUNT, 0, 0) as i32;
-            let dc = space_platform::gdi::WindowDc::get(self.controls.body);
-            let _font = space_platform::gdi::Selection::select(dc.raw(), self.controls.large.raw());
-            let mut tm: TEXTMETRICW = zeroed();
-            if GetTextMetricsW(dc.raw(), &mut tm) == 0 {
-                return;
-            }
-            let overflow = lines.saturating_mul(tm.tmHeight) > rc.bottom - rc.top;
-            let visible = GetWindowLongW(self.controls.body, GWL_STYLE) as u32 & WS_VSCROLL != 0;
-            if visible != overflow {
-                ShowScrollBar(self.controls.body, SB_VERT, i32::from(overflow));
-            }
-        }
-    }
     pub(super) fn layout_type(&mut self, scale: f64) {
         let style = Typography::read();
         if (scale - self.s).abs() < 0.001 && self.style == style {
@@ -95,7 +69,6 @@ impl State {
         unsafe {
             // No SetWindowText: keep draft, undo buffer, caret and selection.
             SendMessageW(self.controls.search, WM_SETFONT, font.raw() as usize, 1);
-            SendMessageW(self.controls.body, WM_SETFONT, reading.raw() as usize, 1);
         }
         self.controls.edit = font;
         self.controls.large = reading;

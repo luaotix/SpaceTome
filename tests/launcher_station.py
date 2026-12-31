@@ -1865,8 +1865,9 @@ def exercise():
         # Hold an unsaved clip draft while committing the host preference.
         post_to(frame,0x8001,50)
         clip=wait(lambda:owned("Clip"),"open collection for live fonts")
+        from clip_station import card_text, metric
         clip_text=get_child(clip,503)
-        wait(lambda:visible(clip) and text(get_child(clip,502))==body(tags[0]),"initial collection")
+        wait(lambda:visible(clip) and card_text(clip,work/'Profile')==body(tags[1]),"initial collection")
         with recording_state(17):
             key(68,clip)
         wait(lambda:u.GetWindowLongW(clip,-20)&0x40000,"clip and studio pinned together")
@@ -1913,7 +1914,7 @@ def exercise():
         face,px,_=edit_font(clip_text)
         assert face==appearance['font'] and px==face_before[1], (face,px,face_before,appearance['font'])
         assert visible(clip_text) and get_child(clip,503)==clip_text
-        assert send(clip_text,0xb0,0,0)==held and text(clip_text)==body(tags[0])
+        assert send(clip_text,0xb0,0,0)==held and text(clip_text)==body(tags[1])
         # Reopen the saved style, step down from both limits and restore
         # default sizes before other tests that assert the default geometry.
         wait(lambda:visible(search),"host search after save")
@@ -1928,7 +1929,7 @@ def exercise():
         restored=json.loads((work/"Profile/Config/SpaceKeys/panel.json").read_text("utf-8-sig"))
         assert restored==dict(appearance,body=20,secondary=17)
         assert probe_fonts()==2 and page_is(2) and rendered(studio,0x236a8e)
-        assert send(clip_text,0xb0,0,0)==held and text(clip_text)==body(tags[0])
+        assert send(clip_text,0xb0,0,0)==held and text(clip_text)==body(tags[1])
         print("PASS 30/26 size limits save, reopen and decrease without a font, sample or draft reset")
         # Leave the settings page before returning focus to the held clip
         # draft, so the launcher's restore-last-page option remains testable.
@@ -1974,9 +1975,8 @@ def exercise():
         post_to(frame,0x8001,50)
         h=wait(lambda:owned("Clip"),"F3 opens my collection")
         edit=get_child(h,503)
-        preview=get_child(h,502)
-        wait(lambda:visible(h) and text(preview)==body(tags[0]),"first imported phrase")
-        assert owner(h)==host.pid and owner(preview)==host.pid
+        wait(lambda:visible(h) and card_text(h,work/'Profile')==body(tags[1]),"first imported phrase")
+        assert owner(h)==host.pid and owner(edit)==host.pid
         assert not find("SpaceNotes.Window",None) and not find("SpaceNotes.Snippets",None)
         index=work/"Profile/Config/SpaceClipTags.json"
         wait(index.exists,"publish tag-only index")
@@ -1984,10 +1984,10 @@ def exercise():
         assert [(e["name"],e["id"],e["count"]) for e in catalog]==[(tags[0],17,1),(tags[1],91,1)]
         assert all(set(t)=={"name","id","count"} for t in catalog)
         key(0x71,h)
-        wait(lambda:visible(edit) and text(edit)==body(tags[0]),"edit imported phrase in host")
+        wait(lambda:visible(edit) and text(edit)==body(tags[1]),"edit imported phrase in host")
         raw=c.create_unicode_buffer(100)
         send(edit,13,len(raw),c.addressof(raw))
-        assert raw.value==body(tags[0]).replace("\n","\r\n") and send(edit,0xba,0,0)==2
+        assert raw.value==body(tags[1]).replace("\n","\r\n") and send(edit,0xba,0,0)==2
         set_edit(edit,"fixture-unsaved")
         send(edit,0xb1,7,7)
         insertion=c.create_unicode_buffer("!")
@@ -2041,9 +2041,9 @@ def exercise():
             key(13)
             wait(lambda:not visible(panel) and visible(h),"launch "+term)
             assert owned("Clip")==h and not find("SpaceNotes.Snippets",None)
-        for term,expected in [("文匣",tags[0]),(tags[1],tags[1]),("重点收藏",tags[1]),("我的收藏",tags[0])]:
+        for term,expected in [("文匣",tags[1]),(tags[1],tags[1]),("重点收藏",tags[1]),("我的收藏",tags[1])]:
             launch_collection(term)
-            wait(lambda:visible(preview) and text(preview)==body(expected),"first collection entry for "+term)
+            wait(lambda:card_text(h,work/'Profile')==body(expected),"first collection entry for "+term)
             if term==tags[1]:
                 wait(lambda:cfg()["Recent"][0]=="wenxia:91","stable tag ID")
             post_to(h,0x10)
@@ -2052,7 +2052,7 @@ def exercise():
         # entry directly. Check the actual child, not a fabricated host message.
         relay=Child(work/"Modules/SpaceNotes/SpaceNotes.exe","--snippets","--daily","--tag-id=91")
         assert relay.wait(6)==0,"legacy entry must forward and exit"
-        wait(lambda:visible(h) and text(preview)==body(tags[1]),"legacy label route")
+        wait(lambda:visible(h) and card_text(h,work/'Profile')==body(tags[1]),"legacy label route")
         assert owned("Clip")==h and not find("SpaceNotes.Snippets",None)
         post_to(h,0x10)
         wait(lambda:not visible(h),"hide after old shortcut")
@@ -2064,22 +2064,22 @@ def exercise():
         post_to(h,0x10)
         wait(lambda:not visible(h),"hide new phrase view")
         launch_collection("剪藏设置")
-        wait(lambda:not visible(preview) and not visible(edit),"direct settings")
+        wait(lambda:not bool(metric(h,0)) and not visible(edit),"direct settings")
         key(27,h)
-        wait(lambda:visible(preview),"return from settings")
+        wait(lambda:bool(metric(h,0)),"return from settings")
         post_to(h,0x10)
         wait(lambda:not visible(h),"close clip settings")
         def inline_keys():
             wait(lambda:visible(h) and not visible(panel),"open clip key settings")
-            assert not visible(preview) and not visible(edit)
+            assert not bool(metric(h,0)) and not visible(edit)
             key(0x28,h)
             key(13,h)
             key(27,h)
             # In the key list Esc first cancels capture. In General the same
             # sequence would have returned to the underlying collection.
-            assert visible(h) and not visible(preview) and not visible(edit)
+            assert visible(h) and not bool(metric(h,0)) and not visible(edit)
             key(27,h)
-            wait(lambda:visible(preview),"leave key page")
+            wait(lambda:bool(metric(h,0)),"leave key page")
             post_to(h,0x10)
             wait(lambda:not visible(h),"close clip after key page")
         launch_collection("剪藏快捷键")
@@ -2095,7 +2095,7 @@ def exercise():
         tap(85,531)
         tap(610,443)
         wait(lambda:visible(h) and not visible(panel),"open clip settings from module")
-        assert not visible(preview) and not visible(edit)
+        assert not bool(metric(h,0)) and not visible(edit)
         post_to(h,0x10)
         wait(lambda:not visible(h),"close settings")
         assert not find("SpaceNotes.Window",None)

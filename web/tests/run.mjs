@@ -13,3 +13,4 @@ run('python','-B','tests/TestWebArchitecture.py');
 run(process.execPath,'tests/monitor-model.mjs');
 run(process.execPath,'tests/incremental.mjs');
 run(process.execPath,'tests/sound-model.mjs');
+run(process.execPath,'tests/clipboard-model.mjs');

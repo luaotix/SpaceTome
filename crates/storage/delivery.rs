@@ -43,10 +43,15 @@ fn directory(profile: &Path) -> Result<PathBuf> {
     }
     Ok(path)
 }
+// The keyboard and clipboard producers may checkpoint at the same time.
+// Never open a partially written .pending file. No lock spans pipe I/O.
+static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn stage(profile: &Path, batches: &[Batch]) -> Result<()> {
     if batches.is_empty() {
         return Ok(());
     }
+    let _writing = WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let dir = directory(profile)?;
     for batch in batches {
         let name = filename(batch)?;
@@ -99,14 +104,18 @@ pub enum DrainStatus {
 
 /// Skip individual damaged or unconfirmed files so later days can still drain.
 /// Stop this pass on transport errors and retry from the original files later.
-pub async fn drain_pending(
+pub async fn drain_pending<F: std::future::Future<Output = Result<bool>>>(
     profile: &Path,
-    mut confirm: impl AsyncFnMut(&[u8]) -> Result<bool>,
+    mut confirm: impl FnMut(std::sync::Arc<Vec<u8>>) -> F,
 ) -> Result<DrainStatus> {
-    let dir = directory(profile)?;
-    let mut files = fs::read_dir(dir)?
-        .map(|r| r.map(|e| e.path()))
-        .collect::<std::io::Result<Vec<_>>>()?;
+    let mut files = {
+        // Take the directory snapshot between writes. Otherwise another
+        // producer could rename a .pending file before we open it.
+        let _reading = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+        fs::read_dir(directory(profile)?)?
+            .map(|r| r.map(|e| e.path()))
+            .collect::<std::io::Result<Vec<_>>>()?
+    };
     files.sort();
     let mut status = DrainStatus::Complete;
     for path in files {
@@ -114,12 +123,22 @@ pub async fn drain_pending(
         if !name.ends_with(".json") && !name.ends_with(".json.pending") {
             continue;
         }
-        let Ok(body) = load(&path) else {
+        let loaded = {
+            let _reading = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+            load(&path)
+        };
+        let Ok(bytes) = loaded else {
             status = DrainStatus::Retained;
             continue;
         };
         // The acknowledgement covers only the submitted bytes. Recheck after waiting.
-        if !confirm(&body).await? || !load(&path).is_ok_and(|bytes| bytes == body) {
+        let body = std::sync::Arc::new(bytes);
+        if !confirm(body.clone()).await? {
+            status = DrainStatus::Retained;
+            continue;
+        }
+        let _removing = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+        if !load(&path).is_ok_and(|bytes| bytes == *body) {
             status = DrainStatus::Retained;
             continue;
         }
@@ -169,14 +188,14 @@ mod tests {
         batch.injected = 1;
         let replaced = serde_json::to_vec(&batch)?;
         let changed = run(drain_pending(&profile, async |body| {
-            assert_eq!(body, &original);
+            assert_eq!(*body, original);
             fs::write(&path, &replaced)?;
             Ok(true)
         }))?;
         assert_eq!(changed, DrainStatus::Retained);
         assert_eq!(fs::read(&path)?, replaced);
         assert_eq!(
-            run(drain_pending(&profile, async |body| Ok(body == replaced)))?,
+            run(drain_pending(&profile, async |body| Ok(*body == replaced)))?,
             DrainStatus::Complete
         );
         assert!(!path.try_exists()?);

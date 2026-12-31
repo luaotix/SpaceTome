@@ -8,10 +8,8 @@ pub(super) enum Prompt {
     Phrase(i64),
     Label(u32),
     RemoveLabel(u32),
-    NewGroup,
     Rename(i64),
     Delete,
-    RemoveGroup(i64),
     ClearRecent(Tab),
     Apps,
     Exclude,
@@ -21,12 +19,7 @@ impl Prompt {
     pub(super) fn has_field(self) -> bool {
         matches!(
             self,
-            Self::NewGroup
-                | Self::Rename(_)
-                | Self::Apps
-                | Self::Exclude
-                | Self::Phrase(_)
-                | Self::Label(_)
+            Self::Rename(_) | Self::Apps | Self::Exclude | Self::Phrase(_) | Self::Label(_)
         )
     }
 }
@@ -34,11 +27,14 @@ impl Prompt {
 #[derive(Default)]
 pub(super) struct History {
     pub(super) query: Query,
+    pub(super) today: Option<[i64; 2]>,
     pub(super) page: Page,
     pub(super) thumbs: Vec<(i64, Pixels)>,
     pub(super) selected: i64,
     pub(super) focus_saved: i64,
     pub(super) detail: Option<(Entry, Option<Pixels>)>,
+    pub(super) rich: Option<crate::clip::rich::Document>,
+    pub(super) pending_edit: i64,
     pub(super) row: usize,
     pub(super) group_row: usize,
     pub(super) loaded: bool,
@@ -57,6 +53,10 @@ pub(super) struct Editor {
 pub(super) struct State {
     // The owned popup must be dropped before its window.
     pub(super) hint: space_platform::hint::Popup,
+    pub(super) lens: preview::Lens,
+    pub(super) cards: cards::Deck,
+    pub(super) sidebar: i32,
+    pub(super) splitting: bool,
     pub(super) controls: window::Controls,
     pub(super) style: Typography,
     pub(super) s: f64,
@@ -91,37 +91,5 @@ impl State {
             .items
             .iter()
             .find(|e| e.id == self.history.selected)
-    }
-    // A URL or the first line already fills the preview. Reserve a caption
-    // only for a distinct title. Keep the pencil reachable in both layouts.
-    pub(super) fn has_caption(&self, e: &Entry) -> bool {
-        if e.kind == Kind::Image {
-            return !e.title.is_empty() && e.title != format!("图片  {} × {}", e.width, e.height);
-        }
-        let Some((detail, _)) = &self.history.detail else {
-            return false;
-        };
-        !e.title.is_empty()
-            && !detail
-                .body
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-                .is_some_and(|line| line.chars().take(150).eq(e.title.chars()))
-            && !(e.manual
-                && detail
-                    .body
-                    .chars()
-                    .take(120)
-                    .collect::<String>()
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .chars()
-                    .take(80)
-                    .eq(e.title.chars()))
-    }
-    pub(super) fn has_tags(&self, e: &Entry) -> bool {
-        self.history.query.shelf.collection() || !e.groups.is_empty() || !e.slots.is_empty()
     }
 }

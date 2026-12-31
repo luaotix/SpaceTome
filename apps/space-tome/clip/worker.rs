@@ -1,6 +1,7 @@
 //! A bounded pipeline. Never await storage, reread files, decode thumbnails
 //! or replay a clipboard operation on the host's input or UI threads.
 use super::{
+    activity::{self, Via, Volume},
     catalog::Tab,
     media::{self, Pixels},
     native::{self, Observation, Output, Target},
@@ -10,7 +11,7 @@ use super::{
     WAKE,
 };
 use anyhow::Context;
-use space_core::clip::*;
+use space_core::{clip::*, clipboard_stats::Content};
 use space_platform::clipboard::Owner;
 use space_transport as ipc;
 use std::{
@@ -26,12 +27,31 @@ use std::{
 use tokio::io::AsyncWriteExt;
 use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::PostMessageW};
 
+/// Only the paired control knows whether it actually accepted the insertion.
+/// These counters travel with the payload and return only after that check.
+pub(super) struct Inserted {
+    ids: Vec<i64>,
+    content: Content,
+    via: Via,
+    plain: bool,
+}
 pub(super) enum Job {
-    Observed(Observation, Instant, i64),
+    Inserted(Inserted, Option<i64>),
+    Observed(Observation, Instant, i64, Option<u32>),
+    SystemPaste {
+        sequence: u32,
+        app: String,
+        inferred: bool,
+        stamp: i64,
+    },
+    Report,
+    StatsSettled(bool),
+    ResetSource,
     List(Query, u64),
     Preview(i64, u64),
-    Transfer(Query, Vec<i64>, Method),
-    Dragged(Vec<i64>, Option<Scratch>),
+    Card(i64, u64),
+    Transfer(Query, Vec<i64>, Method, bool),
+    Dragged(Vec<i64>, Option<Scratch>, Option<i64>),
     Selection(Query, Option<(i64, i64)>, u64),
     Update(Edit),
     Action(Action, u32),
@@ -41,15 +61,33 @@ pub(super) enum Job {
     UsedTool(Tab, String),
     Quit,
 }
+impl Job {
+    // The UI has confirmed the delivery. Sample the policy and time now.
+    // A mode change or orderly exit can clear ROUTE before the queue drains.
+    pub fn inserted(data: Inserted) -> Self {
+        Self::Inserted(
+            data,
+            activity::self_enabled().then(|| chrono::Utc::now().timestamp_millis()),
+        )
+    }
+    pub fn dragged(ids: Vec<i64>, scratch: Option<Scratch>) -> Self {
+        Self::Dragged(
+            ids,
+            scratch,
+            activity::enabled().then(|| chrono::Utc::now().timestamp_millis()),
+        )
+    }
+}
 #[derive(Clone, Copy)]
 pub(super) enum Action {
     Copy(i64),
-    Paste(Pick, Target),
+    Paste(Pick, Target, Via),
     Plain(Target),
     Store(u8, Target),
 }
 pub(super) enum Notice {
-    Insert(usize, Vec<i64>, String),
+    Today([i64; 2]),
+    Insert(usize, Inserted, String),
     Selected(Query, u64, Vec<i64>),
     Drag(u64, Vec<i64>, Payload),
     Exported(usize),
@@ -57,7 +95,8 @@ pub(super) enum Notice {
     SaveFailed(&'static str),
     Listed(Query, Page, Vec<(i64, Pixels)>),
     ListFailed(Query),
-    Detail(Entry, Option<Pixels>),
+    Detail(Entry, Option<Pixels>, Option<super::rich::Document>),
+    Card(i64, u64, Option<Pixels>, Option<super::rich::Document>),
     Tools(Tab, Output<Loaded>),
     Changed,
     Status(&'static str),
@@ -79,6 +118,7 @@ pub(super) struct Queue {
     pub post: Post,
     pub list: Arc<AtomicU64>,
     pub detail: Arc<AtomicU64>,
+    pub card: Arc<AtomicU64>,
     bytes: Arc<AtomicUsize>,
 }
 pub(super) struct Worker {
@@ -126,6 +166,7 @@ impl Worker {
             bytes: Default::default(),
             list: Default::default(),
             detail: Default::default(),
+            card: Default::default(),
         };
         let running = queue.clone();
         let root = space_storage::profile();
@@ -182,7 +223,12 @@ impl Worker {
                         if !reserved
                             || queue
                                 .jobs
-                                .try_send(Job::Observed(shot, observed, stamp))
+                                .try_send(Job::Observed(
+                                    shot,
+                                    observed,
+                                    stamp,
+                                    prefs.statistics.then_some(current),
+                                ))
                                 .is_err()
                         {
                             if reserved {
@@ -218,6 +264,7 @@ struct Writer {
     q: Queue,
     pending: TransientClipboardFilter,
     leases: Vec<Scratch>,
+    book: activity::Book,
 }
 async fn exchange(
     root: &std::path::Path,
@@ -272,16 +319,45 @@ impl Writer {
             Err(_) => Err("未能连接 SpaceData，剪藏暂时不可用"),
         }
     }
-    fn save(&self, data: (Command, Parts)) -> Output<()> {
-        self.request(data.0, data.1)?;
+    fn summary(&mut self) {
+        if !super::ui::visible() || !activity::enabled() {
+            return;
+        }
+        let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+        if !self.book.footer.as_ref().is_some_and(|f| f.0 == date) {
+            if let Ok((Reply::Today(day, n), _)) = self.request(Command::Today, vec![]) {
+                self.book.seed(day, n);
+            }
+        }
+        if let Some((_, n)) = &self.book.footer {
+            self.q.post.notify(Notice::Today(*n));
+        }
+    }
+    fn save(&mut self, data: (Command, Parts), seq: Option<u32>) -> Output<()> {
+        let tally = match (&data.0, seq) {
+            (Command::Save { entry: e, .. }, Some(token)) => {
+                let content = Content::from(e.kind);
+                let v = Volume::item(e);
+                Some((token, e.stamp, e.source.clone(), content, v))
+            }
+            _ => None,
+        };
+        let (reply, _) = self.request(data.0, data.1)?;
+        if let Some((token, stamp, source, content, v)) = tally {
+            self.book.classify(token, content);
+            if !matches!(reply, Reply::Saved(0)) {
+                self.book.copy(stamp, &source, content, v);
+            }
+        }
         self.q.post.notify(Notice::Changed);
         Ok(())
     }
-    fn commit(&self, items: Vec<super::qc::capture::CapturedClipboard>) {
+    fn commit(&mut self, items: Vec<super::qc::capture::CapturedClipboard>) {
         for item in items {
             let stamp = item.observed_ms;
+            let seq = item.statistics_sequence;
             if let Some(record) = media::record(item, 0, stamp) {
-                if let Err(e) = self.save(record) {
+                if let Err(e) = self.save(record, seq) {
                     self.q.post.notify(Notice::Error(e));
                 }
             }
@@ -293,38 +369,50 @@ impl Writer {
     }
     fn action(&mut self, action: Action, expected: u32) -> Output<()> {
         match action {
-            Action::Plain(target) => native::paste(&self.owner, target, None, expected)?,
+            Action::Plain(target) => {
+                native::paste(&self.owner, target, None, expected)?;
+                if self.book.current.is_some_and(|(seq, _)| seq == expected) {
+                    self.book
+                        .delivered(expected, target, Content::Text, Via::Plain, 0, true);
+                    self.summary();
+                }
+            }
             Action::Store(slot, target) => {
                 let prefs = super::active().ok_or("剪藏已暂停")?;
                 let shot = native::select(&self.owner, target, &prefs, expected)?;
                 let record = media::record(shot, slot, chrono::Utc::now().timestamp_millis())
                     .ok_or("选区没有可存储的内容")?;
-                self.save(record)?;
+                self.save(record, None)?;
                 self.q.post.notify(Notice::Status("已存入独立存储"));
             }
             Action::Paste(..) | Action::Copy(_) => {
                 let pick = match action {
-                    Action::Paste(p, _) => p,
+                    Action::Paste(p, _, _) => p,
                     Action::Copy(id) => Pick::Id(id),
                     _ => unreachable!(),
                 };
                 let (Reply::Item(entry), parts) = self.request(Command::Read(pick), vec![])? else {
                     return Err("对应位置还没有内容");
                 };
-                if let Action::Paste(_, target) = action {
+                if let Action::Paste(_, target, via) = action {
                     native::paste(&self.owner, target, Some((entry.kind, &parts)), expected)?;
+                    self.book
+                        .delivered(expected, target, entry.kind.into(), via, 1, false);
                 } else {
                     native::copy(&self.owner, entry.kind, &parts, expected)?;
+                    self.book.published(entry.kind.into(), Volume::item(&entry));
                     self.q.post.notify(Notice::Status("已复制到剪贴板"));
                 }
+                self.summary();
                 self.request(Command::Update(Edit::Used(entry.id)), vec![])?;
                 self.q.post.notify(Notice::Changed);
             }
         }
         Ok(())
     }
-    fn batch(&mut self, q: Query, mut ids: Vec<i64>, method: Method) -> Output<()> {
+    fn batch(&mut self, q: Query, mut ids: Vec<i64>, method: Method, reverse: bool) -> Output<()> {
         const CHANGED: &str = "列表已变化，请重新选择";
+        let via = Via::shelf(&q.shelf);
         if ids.len() > 1 {
             let (Reply::Selected(order), _) = self.request(Command::Selection(q, None), vec![])?
             else {
@@ -335,6 +423,9 @@ impl Writer {
                 .into_iter()
                 .filter(|id| requested.contains(id))
                 .collect();
+            if reverse {
+                ids.reverse();
+            }
             if ids.len() != requested.len() {
                 return Err(CHANGED);
             }
@@ -348,67 +439,140 @@ impl Writer {
             self.q.post.notify(Notice::Exported(count));
             return Ok(());
         }
-        if let Method::Insert(token) = method {
-            let [id] = ids.as_slice() else {
-                return Err("原输入框只接受一条文字");
-            };
-            let (item, _) = read(*id)?;
-            if matches!(item.kind, Kind::Image | Kind::Files) {
-                return Err("原输入框只接受文字");
+        if let Method::Insert(token, plain) = method {
+            // This route is restricted to our own single-line editor controls.
+            // Keep each single line verbatim and separate selected rows with a space.
+            let mut text = String::new();
+            let mut kind = None;
+            for &id in &ids {
+                let (item, _) = read(id)?;
+                let ty = Content::from(item.kind);
+                kind = Some(if kind.is_some_and(|old| old != ty) {
+                    Content::Mixed
+                } else {
+                    ty
+                });
+                if matches!(item.kind, Kind::Image | Kind::Files) {
+                    return Err("原输入框只接受文字");
+                }
+                let part = if item.body.is_empty() {
+                    item.link
+                } else {
+                    item.body
+                };
+                if part.is_empty()
+                    || part.contains(['\n', '\r', '\0'])
+                    || text.len().saturating_add(part.len()).saturating_add(1) > MAX_TEXT
+                {
+                    return Err("原输入框只接受长度合适的单行文字");
+                }
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(&part);
             }
-            let text = if item.body.is_empty() {
-                item.link
-            } else {
-                item.body
+            let inserted = Inserted {
+                ids,
+                content: kind.ok_or(CHANGED)?,
+                via,
+                plain,
             };
-            self.q.post.notify(Notice::Insert(token, ids, text));
+            self.q.post.notify(Notice::Insert(token, inserted, text));
             return Ok(());
         }
-        let data = transfer::prepare(&self.root, &ids, read)?;
+        let plain = matches!(method, Method::Paste(_, _, true));
+        let data = transfer::prepare(&self.root, &ids, plain, read)?;
+        let convert = |(id, bytes): &(u16, Vec<u8>)| {
+            space_platform::clipboard::Data::bytes(*id, bytes).ok_or("所选内容无法粘贴")
+        };
         match method {
             Method::Drag(seq) => {
                 self.q.post.notify(Notice::Drag(seq, ids, data));
                 return Ok(());
             }
-            Method::Paste(target, stamp) => {
-                let payload = data
+            Method::Paste(target, stamp, _) => {
+                let mut payload = data
                     .formats
                     .iter()
-                    .map(|(id, bytes)| {
-                        space_platform::clipboard::Data::bytes(*id, bytes).ok_or("所选内容无法粘贴")
-                    })
+                    .map(convert)
                     .collect::<Output<Vec<_>>>()?;
+                payload.sort_by_key(|v| u8::from(v.format() < 0xc000));
                 native::deliver(&self.owner, target, stamp, payload)?;
+                self.book
+                    .delivered(stamp, target, data.content, via, ids.len(), plain);
                 self.leases.extend(data.scratch);
             }
             Method::Copy(stamp) => {
-                if data.scratch.is_some() {
-                    return Err("多张图片请直接拖出、批量粘贴或导出");
+                let temporary = data.scratch.is_some();
+                if temporary && !data.formats.iter().any(|(id, _)| *id >= 0xc000) {
+                    return Err("所选图片过大，请分批粘贴、拖出或导出");
                 }
-                if data.formats[0].0 == 15 {
-                    let (_, text) = data.formats.get(1).ok_or(CHANGED)?;
-                    native::copy(
-                        &self.owner,
-                        Kind::Files,
-                        &vec![(FILE_PATHS.into(), text.clone())],
-                        stamp,
-                    )?;
-                } else {
-                    let value = media::wide(&data.formats[0].1);
-                    native::tool_text(&self.owner, None, false, &value, stamp)?;
-                }
-                self.q.post.notify(Notice::Status("已按列表顺序合并复制"));
+                // A copied clipboard can outlive our process. Never publish
+                // file paths backed by our short-lived drag lease.
+                let mut payload = data
+                    .formats
+                    .iter()
+                    .filter(|(id, _)| !temporary || *id != 15)
+                    .map(convert)
+                    .collect::<Output<Vec<_>>>()?;
+                payload.sort_by_key(|v| u8::from(v.format() < 0xc000));
+                native::publish_selection(&self.owner, payload, stamp)?;
+                self.book.published(data.content, data.volume);
+                self.q.post.notify(Notice::Status("已合并复制所选内容"));
             }
-            Method::Insert(_) | Method::Export(_) => unreachable!(),
+            Method::Insert(..) | Method::Export(_) => unreachable!(),
         }
+        self.summary();
         self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
         self.q.post.notify(Notice::Changed);
         Ok(())
     }
     fn job(&mut self, job: Job) -> Output<()> {
         match job {
-            Job::Transfer(q, ids, method) => self.batch(q, ids, method)?,
-            Job::Dragged(ids, temp) => {
+            Job::Transfer(q, ids, method, reverse) => self.batch(q, ids, method, reverse)?,
+            Job::StatsSettled(false) => self.book.failed(),
+            Job::StatsSettled(true) => {
+                if self.book.reconcile() {
+                    self.summary();
+                }
+            }
+            Job::ResetSource => self.book.current = None,
+            Job::Report => {
+                self.flush(Instant::now() + Duration::from_secs(1));
+                self.book.checkpoint(&self.root, &self.q, true);
+                unsafe {
+                    PostMessageW(self.q.post.main, super::REPORT, 0, 0);
+                }
+            }
+            Job::SystemPaste {
+                sequence,
+                app,
+                inferred,
+                stamp,
+            } => {
+                // system_paste already filtered the target and captured the sequence.
+                self.book.by_key(sequence, &app, stamp, inferred);
+                self.summary();
+            }
+            Job::Inserted(selection, stamp) => {
+                if let Some(stamp) = stamp {
+                    self.book.paste(
+                        stamp,
+                        "SpaceTome",
+                        selection.content,
+                        selection.via,
+                        selection.ids.len(),
+                        selection.plain,
+                    );
+                    self.summary();
+                }
+                self.request(Command::Update(Edit::UsedMany(selection.ids)), vec![])?;
+                self.q.post.notify(Notice::Changed);
+            }
+            Job::Dragged(ids, temp, stamp) => {
+                if let Some(stamp) = stamp {
+                    self.book.dropped(stamp, ids.len());
+                }
                 self.leases.extend(temp);
                 self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
                 self.q.post.notify(Notice::Changed);
@@ -421,10 +585,12 @@ impl Writer {
                 };
                 self.q.post.notify(Notice::Selected(q, seq, ids));
             }
-            Job::Observed(shot, time, stamp) => {
+            Job::Observed(shot, time, stamp, seq) => {
                 self.q.bytes.fetch_sub(shot.bytes(), Ordering::AcqRel);
+                self.book.current = seq.map(|s| (s, Content::Unknown));
                 match shot {
                     Observation::Formats(mut captured) => {
+                        captured.statistics_sequence = seq;
                         captured.observed_ms = stamp;
                         let ready = self.pending.observe(ClipboardObservation {
                             captured,
@@ -436,7 +602,7 @@ impl Writer {
                     Observation::Files(source, paths) => {
                         self.flush(Instant::now() + Duration::from_secs(1));
                         if let Some(record) = super::files::record(&paths, &source, stamp) {
-                            self.save(record)?;
+                            self.save(record, seq)?;
                         }
                         let photos: Vec<_> = paths
                             .iter()
@@ -445,7 +611,7 @@ impl Writer {
                             .collect();
                         for path in photos.into_iter().rev() {
                             if let Some(record) = media::file(path, &source, stamp) {
-                                self.save(record)?;
+                                self.save(record, None)?;
                             }
                         }
                     }
@@ -469,23 +635,80 @@ impl Writer {
                     .collect();
                 if request == self.q.list.load(Ordering::Relaxed) {
                     self.q.post.notify(Notice::Listed(query, page, images));
+                    self.summary();
+                }
+            }
+            Job::Card(id, ticket) => {
+                if self.q.card.load(Ordering::Relaxed) != ticket {
+                    return Ok(());
+                }
+                let mut image = None;
+                let mut rich = None;
+                match self.request(Command::Card(id), vec![]) {
+                    Ok((Reply::ImageChoices(choices), _)) => {
+                        for &(_, index) in media::ranked_images(&choices) {
+                            if self.q.card.load(Ordering::Relaxed) != ticket {
+                                return Ok(());
+                            }
+                            if let Ok((Reply::Item(_), part)) =
+                                self.request(Command::CardImage(id, index), vec![])
+                            {
+                                if self.q.card.load(Ordering::Relaxed) != ticket {
+                                    return Ok(());
+                                }
+                                image = Pixels::card(&part);
+                                if image.is_some() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    Ok((Reply::Item(e), parts)) => {
+                        if self.q.card.load(Ordering::Relaxed) != ticket {
+                            return Ok(());
+                        }
+                        if e.kind == Kind::Image {
+                            image = Pixels::card(&parts)
+                        } else {
+                            rich = super::rich::Document::display(&parts, &e.link, 9600);
+                        }
+                    }
+                    _ => {}
+                }
+                if self.q.card.load(Ordering::Relaxed) == ticket {
+                    self.q.post.notify(Notice::Card(id, ticket, image, rich));
                 }
             }
             Job::Preview(id, request) => {
                 if request != self.q.detail.load(Ordering::Relaxed) {
                     return Ok(());
                 }
-                if let (Reply::Item(e), parts) =
+                if let (Reply::Item(mut e), parts) =
                     self.request(Command::Read(Pick::Id(id)), vec![])?
                 {
+                    if request != self.q.detail.load(Ordering::Relaxed) {
+                        return Ok(());
+                    }
+                    if e.kind == Kind::Files {
+                        e.paths = e.body.lines().count()
+                    } else if e.kind != Kind::Image {
+                        e.characters = e.body.chars().count()
+                    }
                     let image = if e.kind == Kind::Image {
                         Pixels::preview(&parts)
                     } else {
                         None
                     };
                     if request == self.q.detail.load(Ordering::Relaxed) {
-                        self.q.post.notify(Notice::Detail(e, image));
+                        let rich = if matches!(e.kind, Kind::Rich | Kind::Link) {
+                            super::rich::Document::display(&parts, &e.link, 450000)
+                        } else {
+                            None
+                        };
+                        self.q.post.notify(Notice::Detail(e, image, rich));
                     }
+                } else if request == self.q.detail.load(Ordering::Relaxed) {
+                    return Err("条目已移除，请重新选择");
                 }
             }
             Job::LoadTools(tab) => {
@@ -509,6 +732,14 @@ impl Writer {
                 }
                 native::tool_text(&self.owner, target, true, &value, seq)?;
                 if target.is_none() {
+                    self.book.published(
+                        Content::Text,
+                        Volume {
+                            characters: value.chars().count() as i64,
+                            ..Default::default()
+                        },
+                    );
+                    self.summary();
                     self.q.post.notify(Notice::Status("已复制到剪贴板"));
                 }
                 self.q.post.notify(Notice::Tools(
@@ -560,13 +791,18 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         q,
         pending: TransientClipboardFilter::new(None),
         leases: vec![],
+        book: Default::default(),
     };
     loop {
+        if writer.book.deadline.is_some_and(|t| t <= Instant::now()) {
+            writer.book.checkpoint(&writer.root, &writer.q, false);
+        }
         writer.leases.retain(|temp| temp.until > Instant::now());
         let deadline = writer
             .pending
             .next_deadline()
             .into_iter()
+            .chain(writer.book.deadline)
             .chain(writer.leases.iter().map(|temp| temp.until))
             .min();
         let job = match deadline {
@@ -594,4 +830,7 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         writer.flush(Instant::now());
     }
     writer.flush(Instant::now() + Duration::from_secs(1));
+    if writer.book.deadline.is_some() {
+        writer.book.checkpoint(&writer.root, &writer.q, true);
+    }
 }

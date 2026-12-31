@@ -35,7 +35,7 @@ SpaceTome 最初通过扩展空格键的用途，让移动光标、编辑文字�
 | [混音 SpaceSound](docs/jilu.md#声音活动) | 应用音量控制与声音活动记录 |
 | [机况 SpaceMonitor](docs/jilu.md#机况) | 硬件监测、网络流量统计与任务栏显示 |
 | [便笺 SpaceNotes](docs/space-notes.md) | 桌面便笺与文字编辑 |
-| [剪藏](docs/space-clip.md) | 剪贴板历史与内容收藏 |
+| [剪藏](docs/space-clip.md) | 图文卡片、悬停预览、批量粘贴、文匣分组与[剪贴板统计](docs/space-clip.md#剪贴板统计) |
 | [窗序 SpaceLayout](docs/space-layout.md) | 窗口布局管理与自动归位 |
 | [取色 SpaceColor](docs/space-keys.md#屏幕取色) | 屏幕取色、调色与颜色收藏 |
 
@@ -57,7 +57,7 @@ SpaceTome 最初通过扩展空格键的用途，让移动光标、编辑文字�
 
 键鼠统计按日和小时汇总，不保存逐键顺序或输入的句子。声音活动只记录应用的发声时段，不录音。流量统计不采集通信内容。
 
-便笺和剪藏单独保存。剪藏历史默认关闭，开启后可能保存原文、图片和文件路径。启用清风词云后，本地词频库会保留个人词语。[个人资料与备份](docs/personal-data.md)及导出的 `.jilu` 文件均未加密。
+便笺和剪藏单独保存。剪藏历史默认关闭，开启后可能保存原文、图片和文件路径。剪贴板统计只在启用记录时汇总次数、类型和应用，可单独关闭。启用清风词云后，本地词频库会保留个人词语。[个人资料与备份](docs/personal-data.md)及导出的 `.jilu` 文件均未加密。
 
 <a name="安装与更新"></a>
 [日用手册](docs/usage.md) · [迹录说明](docs/jilu.md) · [安装与更新](docs/personal-data.md#第一次使用和升级)

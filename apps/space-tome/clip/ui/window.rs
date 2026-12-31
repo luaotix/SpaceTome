@@ -11,8 +11,10 @@ use windows_sys::Win32::{System::LibraryLoader::GetModuleHandleW, UI::HiDpi::*};
 
 // tests/clip_station.py only. Never return a search term or clipboard data.
 const PICKER_STATUS: u32 = WM_APP + 621;
+const LIST_STATUS: u32 = WM_APP + 623;
 const SEARCH: usize = 501;
-const BODY: usize = 502;
+pub(super) const PREVIEW: usize = 569;
+pub(super) const MULTI: usize = 570;
 const FIELD: usize = 503;
 pub(super) const REDRAW: u32 = WM_APP + 61;
 const BLUR: u32 = WM_APP + 62;
@@ -27,7 +29,6 @@ pub(super) struct Controls {
     _class: WindowClass,
     _plus: Startup,
     pub(super) search: HWND,
-    pub(super) body: HWND,
     pub(super) field: HWND,
     pub(super) edit: Object,
     pub(super) large: Object,
@@ -65,9 +66,27 @@ impl State {
         info.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(monitor, &mut info);
         let work = info.rcWork;
-        let s = f64::from(GetDpiForWindow(target).max(96)) / 96.;
-        let width = ((1184. * s) as i32).min((work.right - work.left - 48).max(640));
-        let height = ((752. * s) as i32).min((work.bottom - work.top - 48).max(430));
+        let (mut dx, mut dy) = (0, 0);
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        let dpi = if dx == 0 { GetDpiForWindow(target) } else { dx };
+        let s = f64::from(dpi.max(96)) / 96.;
+        let prefs = crate::clip::settings();
+        let width = ((prefs.window_size[0] as f64 * s).round() as i32)
+            .min((work.right - work.left - 20).max(420));
+        let height = ((prefs.window_size[1] as f64 * s).round() as i32)
+            .min((work.bottom - work.top - 20).max(360));
+        let [left, top] = prefs
+            .position
+            .filter(|[x, y]| {
+                *x >= work.left
+                    && x.saturating_add(width) <= work.right
+                    && *y >= work.top
+                    && y.saturating_add(height) <= work.bottom
+            })
+            .unwrap_or([
+                (work.left + work.right - width) / 2,
+                (work.top + work.bottom - height) / 2,
+            ]);
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             w!("SpaceTome.Clip"),
@@ -78,8 +97,8 @@ impl State {
                 | WS_MAXIMIZEBOX
                 | WS_MINIMIZEBOX
                 | WS_CLIPCHILDREN,
-            (work.left + work.right - width) / 2,
-            (work.top + work.bottom - height) / 2,
+            left,
+            top,
             width,
             height,
             0,
@@ -109,15 +128,11 @@ impl State {
             )
         };
         let search = edit(SEARCH, ES_AUTOHSCROLL as u32);
-        let body = edit(
-            BODY,
-            (ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL) as u32 | WS_VSCROLL,
-        );
         let field = edit(
             FIELD,
             (ES_MULTILINE | ES_WANTRETURN | ES_AUTOVSCROLL) as u32,
         );
-        if search == 0 || body == 0 || field == 0 {
+        if search == 0 || field == 0 {
             return Err("无法创建剪藏输入框");
         }
         SendMessageW(search, EM_SETLIMITTEXT, 512, 0);
@@ -125,7 +140,7 @@ impl State {
             search,
             EM_SETCUEBANNER,
             1,
-            w!("搜索内容、来源、标签或分组") as isize,
+            w!("搜索内容、来源或分组") as isize,
         );
         SendMessageW(field, EM_SETLIMITTEXT, MAX_TEXT, 0);
         let mut state = Self {
@@ -134,12 +149,15 @@ impl State {
                 _class: class,
                 _plus: plus,
                 search,
-                body,
                 field,
                 edit: Default::default(),
                 large: Default::default(),
             },
             hint: Default::default(),
+            lens: Default::default(),
+            cards: Default::default(),
+            sidebar: prefs.sidebar,
+            splitting: false,
             style: Typography::read(),
             s: 0.,
             w: 0,
@@ -177,6 +195,26 @@ impl State {
         }
         self.invalidate();
     }
+    pub(super) fn save_geometry(&mut self, frame: bool) {
+        let mut prefs = crate::clip::settings();
+        if frame {
+            unsafe {
+                let h = self.hwnd();
+                let mut r: RECT = zeroed();
+                if IsZoomed(h) != 0 || IsIconic(h) != 0 || GetWindowRect(h, &mut r) == 0 {
+                    return;
+                }
+                let scale = GetDpiForWindow(h).max(96) as f64 / 96.;
+                prefs.window_size = [
+                    ((r.right - r.left) as f64 / scale).round() as i32,
+                    ((r.bottom - r.top) as f64 / scale).round() as i32,
+                ];
+                prefs.position = Some([r.left, r.top]);
+            }
+        }
+        prefs.sidebar = self.sidebar;
+        self.apply(prefs);
+    }
     pub(super) fn layout(&mut self) {
         unsafe {
             let h = self.hwnd();
@@ -185,7 +223,17 @@ impl State {
             if r.right < 100 || r.bottom < 100 {
                 return;
             }
-            let s = layout::scale(r.right, r.bottom, GetDpiForWindow(h));
+            let mut s = layout::scale(r.right, r.bottom, GetDpiForWindow(h));
+            if self.settings || self.picker.is_some() || self.editor.prompt.is_some() {
+                let (w, h) = if self.settings {
+                    (858., 574.)
+                } else if self.picker.is_some() {
+                    (760., 560.)
+                } else {
+                    (600., 482.)
+                };
+                s = s.min(r.right as f64 / w).min(r.bottom as f64 / h).max(0.45);
+            }
             self.layout_type(s);
             self.hits.clear();
             self.w = (r.right as f64 / s).round() as i32;
@@ -195,17 +243,15 @@ impl State {
                 self.menu.as_mut().unwrap().top = top;
             }
             let (a, b) = self.sides();
-            let body = self.body_box(b);
-            let show_body = if let Some(p) = self.picker.as_mut() {
+            if let Some(p) = self.picker.as_mut() {
                 let grid = Grid::new(p.tab, a, self.w, self.h);
                 p.align(grid);
-                false
-            } else {
-                self.history
-                    .detail
-                    .as_ref()
-                    .is_some_and(|(v, _)| v.kind != Kind::Image)
-            };
+            }
+            self.history.group_row = self
+                .history
+                .group_row
+                .min(self.nav_count().saturating_sub(self.group_rows()));
+            self.reflow();
             let controls = self.editor.prompt.is_none() && !self.settings;
             let move_control = |hwnd: HWND, area: B, show: bool| {
                 if !show {
@@ -236,11 +282,6 @@ impl State {
                     && (GetFocus() == self.controls.search
                         || GetWindowTextLengthW(self.controls.search) > 0),
             );
-            let reading = controls && show_body && !self.multiple();
-            move_control(self.controls.body, body, reading);
-            if reading && self.menu.is_none() {
-                self.preview_scroll();
-            }
             let field = self.editor_box(a, b);
             move_control(
                 self.controls.field,
@@ -317,6 +358,8 @@ impl State {
     pub(super) fn hide(&mut self, restore: bool) {
         let field = self.take_editor();
         crate::activation::cancel(self.hwnd());
+        self.close_preview();
+        self.cancel_collapse();
         self.end_pointer(false);
         self.dismiss_menu();
         self.prefs.cancel();
@@ -335,10 +378,13 @@ impl State {
             KillTimer(self.hwnd(), DEBOUNCE);
             let target = self.target.valid().then_some(self.target.hwnd);
             handoff::leave(self.hwnd(), true, restore, field.as_ref(), target);
-            SetWindowTextW(self.controls.body, w!(""));
             SetWindowTextW(self.controls.field, w!(""));
         }
         self.history.detail = None;
+        self.history.pending_edit = 0;
+        self.history.rich = None;
+        self.cards = Default::default();
+        super::super::card(0);
         self.history.thumbs.clear();
         self.history.page = Page::default();
         self.history.loaded = false;
@@ -357,6 +403,86 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
     }
     match msg {
         WM_DESTROY => crate::native::clear_module_id(h),
+        LIST_STATUS if space_storage::isolated_station() => {
+            // The tests resolve the id against their own synthetic fixture.
+            // No text, path, application or clipboard format leaves the view.
+            return with(|s| match w {
+                0 if s.list_view() && s.menu.is_none() && s.history.loaded => {
+                    s.history.selected as isize
+                }
+                1 => s.sides().0 as isize,
+                2 => s.style.reading as isize,
+                3 => s.batch.marked.len() as isize,
+                4 => s.lens.scroll as isize,
+                5 => s.lens.zoom as isize,
+                6 => s.menu.is_some() as isize,
+                7 => (s.s * 10000.).round() as isize,
+                8 => s.history.page.total as isize,
+                9 => s.lens.plain as isize,
+                10 => s.history.today.map_or(-1, |v| v[0] as isize),
+                11 => s.history.today.map_or(-1, |v| v[1] as isize),
+                12 => s.history.query.source.is_some() as isize,
+                13 => s.cards.ready.len() as isize,
+                14 => s.lens.flow.lines.len() as isize,
+                15 => s
+                    .cards
+                    .flows
+                    .values()
+                    .any(|f| f.lines.iter().flatten().any(|run| run.style.bold))
+                    as isize,
+                16 => s.cards.expanded as isize,
+                17 => s.item().map_or(-1, |e| e.kind as isize),
+                18 => s.history.query.offset as isize,
+                19 => s.history.row as isize,
+                20..=42 => {
+                    s.rebuild_hits();
+                    let pos = s
+                        .hits
+                        .iter()
+                        .filter(|(_, op)| {
+                            matches!(
+                                (w, op),
+                                (20, Op::Select(_))
+                                    | (21, Op::Label(_))
+                                    | (22, Op::MenuItem(_))
+                                    | (23, Op::Prefs)
+                                    | (24, Op::ResetFilter)
+                                    | (25, Op::NewLabel)
+                                    | (26, Op::NewPhrase)
+                                    | (27, Op::Favorites)
+                                    | (28, Op::Important)
+                                    | (29, Op::Untagged)
+                                    | (30, Op::History)
+                                    | (31, Op::Tools(_))
+                                    | (32, Op::Tab(_))
+                                    | (33, Op::Reverse)
+                                    | (34, Op::Report)
+                                    | (35, Op::Divider)
+                                    | (36, Op::Card(_, actions::CardOp::Source))
+                                    | (37, Op::Card(_, actions::CardOp::Expand))
+                                    | (38, Op::Card(_, actions::CardOp::Copy))
+                                    | (39, Op::ClearSource)
+                                    | (40, Op::Card(_, actions::CardOp::Star))
+                                    | (41, Op::Collapse)
+                                    | (42, Op::Card(_, actions::CardOp::More))
+                            )
+                        })
+                        .nth(l as usize);
+                    pos.map_or(0, |(b, _)| {
+                        let r = b.rect(s.s);
+                        let x = (r.left + r.right) / 2;
+                        let y = if w == 20 {
+                            (r.top + (s.s * 44.) as i32).min(r.bottom - 1)
+                        } else {
+                            (r.top + r.bottom) / 2
+                        };
+                        (x + (y << 16)) as isize
+                    })
+                }
+                _ => 0,
+            })
+            .unwrap_or(0);
+        }
         PICKER_STATUS if space_storage::isolated_station() => {
             return with(|s| {
                 let Some(p) = &s.picker else { return 0 };
@@ -393,8 +519,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     y: m.rcWork.bottom - m.rcWork.top,
                 };
                 mm.ptMinTrackSize = POINT {
-                    x: ((850. * scale) as i32).min(mm.ptMaxSize.x),
-                    y: ((545. * scale) as i32).min(mm.ptMaxSize.y),
+                    x: ((460. * scale) as i32).min(mm.ptMaxSize.x),
+                    y: ((420. * scale) as i32).min(mm.ptMaxSize.y),
                 };
             }
             return 0;
@@ -418,6 +544,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 // A subsequent activation must acquire its own destination.
                 // Never return to an edit after the user switched windows.
                 with(|s| {
+                    s.close_preview();
                     s.take_editor();
                 });
                 popup::defer_blur(h, BLUR);
@@ -492,13 +619,28 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             }
             return 0;
         }
+        WM_EXITSIZEMOVE => {
+            with(|s| s.save_geometry(true));
+            return 0;
+        }
+        WM_TIMER if w == MULTI => {
+            with(State::collapse_selection);
+            return 0;
+        }
+        WM_TIMER if w == PREVIEW => {
+            KillTimer(h, w);
+            with(State::open_hover);
+            return 0;
+        }
         WM_TIMER if w == HINT => {
             with(State::show_hint);
             return 0;
         }
         WM_MOUSELEAVE | WM_KILLFOCUS | WM_ENTERSIZEMOVE => {
             with(|s| {
+                s.close_preview();
                 s.hint.cancel(h, HINT);
+                s.cards.hover = 0;
                 s.hot = None;
                 s.invalidate();
             });
@@ -523,7 +665,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             return 0;
         }
         WM_CAPTURECHANGED => {
-            with(|s| s.end_pointer(false));
+            with(|s| {
+                s.splitting = false;
+                s.end_pointer(false);
+            });
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_LBUTTONDBLCLK => {
             let (x, y) = coords(l);
@@ -531,6 +676,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             return 0;
         }
         WM_SETCURSOR if (l & 65535) == HTCLIENT as isize => {
+            if with(|s| s.splitting || s.hot == Some(Op::Divider)).unwrap_or(false) {
+                SetCursor(LoadCursorW(0, IDC_SIZEWE));
+                return 1;
+            }
             if with(|s| s.hot.is_some() && s.hot != Some(Op::DismissMenu)).unwrap_or(false) {
                 SetCursor(LoadCursorW(0, IDC_HAND));
                 return 1;

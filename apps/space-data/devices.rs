@@ -26,8 +26,8 @@ pub use operations::command;
 pub(crate) use operations::init_host;
 pub use space_core::jilu::FORMAT;
 use space_core::jilu::{
-    digest, field, hash, valid_hex, valid_label, Device, DAY, END, HIST, KB, KINDS, MAX, SPACE,
-    START, TOTAL, WEEK, WIND, WORDS, WRITING,
+    digest, field, hash, valid_hex, valid_label, Device, CLIPBOARD, DAY, END, HIST, KB, KINDS, MAX,
+    SPACE, START, TOTAL, WEEK, WIND, WORDS, WRITING,
 };
 pub use window::open;
 type Key = (String, String);
@@ -39,6 +39,7 @@ fn title(kind: &str) -> &'static str {
     match kind {
         KB => "键鼠",
         SPACE => "空格",
+        CLIPBOARD => "剪贴板活动",
         WIND => "清风月报",
         WORDS => "词频",
         DAY => "写作日记录",

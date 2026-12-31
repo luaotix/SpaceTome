@@ -25,7 +25,7 @@ class ThreadEntry(c.Structure):
     _fields_=[("size",w.DWORD),("usage",w.DWORD),("tid",w.DWORD),("owner",w.DWORD),
               ("base",w.LONG),("delta",w.LONG),("flags",w.DWORD)]
 
-def input_workers(kernel,proc):
+def input_workers(kernel,proc,inspect_thread=None):
     # Toolhelp lists IDs system-wide. Open only our private child’s threads
     # for limited queries, then recheck the owner before reading any name.
     assert proc.poll() is None
@@ -53,7 +53,9 @@ def input_workers(kernel,proc):
                     name=w.LPWSTR()
                     hr=describe(handle,c.byref(name))
                     if hr<0: raise c.WinError(hr)
-                    try: names.append(name.value)
+                    try:
+                        names.append(name.value)
+                        if inspect_thread: inspect_thread(name.value, handle)
                     finally: free(name)
                 finally: close(handle)
             entry.size=c.sizeof(entry)

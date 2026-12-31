@@ -6,6 +6,7 @@ import time
 
 from server import ROOT, SERVER, editions, server, temp
 from packed import migrate
+from inventory import run
 
 MIB = 1024 * 1024
 BLOCK = 16 * MIB
@@ -100,8 +101,12 @@ def main():
         for query in ['SELECT id FROM items', 'SELECT item FROM formats', 'SELECT rowid FROM finder']:
             assert [r[0] for r in db.execute(query + ' ORDER BY 1')] == expected
         assert list(db.execute('SELECT * FROM slots ORDER BY position')) == [(1, 2), (2, 3), (3, 4)]
-        assert db.execute('SELECT * FROM favorite_meta').fetchall() == [(1, 0, 1, 9)]
-        assert db.execute('SELECT * FROM members').fetchall() == [(5, 1)]
+        assert db.execute('SELECT * FROM favorite_meta WHERE item=1').fetchone() == (1, 0, 1, 9)
+        assert db.execute('SELECT item,manual,important FROM favorite_meta ORDER BY item').fetchall() == [(1, 0, 1), (5, 0, 0)]
+        assert db.execute('SELECT id FROM items WHERE starred=1 ORDER BY id').fetchall() == [(1,), (5,)]
+        assert db.execute('SELECT * FROM members').fetchall() == []
+        assert db.execute('SELECT * FROM tags').fetchall() == []
+        assert db.execute('SELECT item,name FROM favorite_links JOIN favorite_labels ON label=id').fetchall() == [(5, 'group')]
         assert db.execute("SELECT rowid FROM finder WHERE body MATCH 'token006'").fetchall() == []
         assert db.execute("SELECT rowid FROM finder WHERE body MATCH 'token018'").fetchall() == [(18,)]
         assert db.execute('SELECT sum(length(bytes)) FROM formats WHERE item>5').fetchone() == (1008 * MIB,)
@@ -109,6 +114,18 @@ def main():
         assert db.execute('PRAGMA foreign_key_check').fetchall() == []
     print('PASS automatic cleanup 1200 -> 1008 MiB, 12 oldest deleted, 5 protected, search and health intact')
     print('PASS compaction bytes', before, '->', file.stat().st_size, 'elapsed seconds', round(elapsed, 1))
+    # Once the v2 archive has opened, the previously tagged row is part of
+    # the protected collection. Check the actual backup, not just its count.
+    run(profile, '--backup-personal')
+    run(profile, '--extract-version', 'wenxia', 'latest')
+    recovered, = (profile / 'Backups').glob('Recovered-wenxia-*/Data/SpaceData/SpaceData.Clipboard.db')
+    with read(recovered) as db:
+        assert db.execute('SELECT id FROM items ORDER BY id').fetchall() == [(1,), (5,)]
+        assert db.execute('SELECT item,name FROM favorite_links JOIN favorite_labels ON label=id').fetchall() == [(5, 'group')]
+        assert db.execute('SELECT sum(length(bytes)) FROM formats').fetchone() == (2 * BLOCK,)
+        assert not db.execute('SELECT 1 FROM slots').fetchall()
+        assert db.execute('PRAGMA foreign_key_check').fetchall() == []
+    print('PASS legacy group retained in collection-only backup with formats and no other history or slots')
 
 
 if __name__ == '__main__':

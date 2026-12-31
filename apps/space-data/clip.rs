@@ -17,6 +17,7 @@ pub async fn serve(
     profile: PathBuf,
     mut stop: tokio::sync::watch::Receiver<bool>,
     maintenance: retention::Maintenance,
+    store: crate::db::Store,
 ) {
     let Ok(me) = std::env::current_exe() else {
         return;
@@ -39,14 +40,25 @@ pub async fn serve(
         };
         let root = profile.clone();
         let writer = maintenance.clone();
-        let reply = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+        let reply = tokio::task::spawn_blocking(move || -> Result<Option<Vec<u8>>> {
             let (cmd, parts) = decode::<Command>(&raw)?;
             drop(raw);
+            if matches!(cmd, Command::Today) {
+                return Ok(None);
+            }
             let (answer, blobs) = writer.apply(&root, cmd, parts)?;
-            encode(&answer, &blobs)
+            encode(&answer, &blobs).map(Some)
         })
         .await;
-        let Ok(answer) = reply else { continue };
+        let answer = match reply {
+            Ok(Ok(Some(data))) => Ok(data),
+            Ok(Ok(None)) => store
+                .read(crate::clipboard_stats::today)
+                .await
+                .and_then(|r| encode(&r, &vec![])),
+            Ok(Err(e)) => Err(e),
+            Err(_) => continue,
+        };
         let buf = answer.unwrap_or_else(|_| encode(&Reply::Failed, &vec![]).unwrap_or_default());
         let _ = tokio::time::timeout(Duration::from_secs(8), async {
             ipc::clip_write(&mut pipe, &buf).await?;
@@ -62,7 +74,16 @@ mod collection;
 mod packed;
 pub(crate) mod retention;
 
+// The current page holds at most PAGE excerpts. History bodies are immutable
+// (ids are AUTOINCREMENT). Never cache editable phrases or persist excerpts.
+#[derive(Clone)]
+struct Excerpt {
+    text: String,
+    characters: usize,
+    paths: usize,
+}
 struct Archive {
+    excerpts: std::cell::RefCell<std::collections::BTreeMap<i64, Excerpt>>,
     db: Connection,
     profile: Option<PathBuf>,
     import_failed: bool,
@@ -116,6 +137,7 @@ impl Archive {
         }
         let _: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
         Ok(Self {
+            excerpts: Default::default(),
             db,
             profile: None,
             import_failed: false,
@@ -124,7 +146,7 @@ impl Archive {
     }
     fn apply(&mut self, cmd: Command, parts: Parts) -> Result<(Reply, Parts)> {
         match cmd {
-            Command::ReloadLimits => anyhow::bail!("清理设置由服务处理"),
+            Command::Today | Command::ReloadLimits => anyhow::bail!("清理设置由服务处理"),
             Command::Save {
                 entry,
                 digest,
@@ -134,6 +156,8 @@ impl Archive {
                 vec![],
             )),
             Command::Read(pick) => self.read(pick),
+            Command::Card(id) => self.card(id, None),
+            Command::CardImage(id, position) => self.card(id, Some(position)),
             Command::List(q) => {
                 if self.import_failed && q.shelf.collection() {
                     self.sync_collection();
@@ -150,6 +174,7 @@ impl Archive {
                         | Edit::DropLabel(_)
                         | Edit::Phrase { .. }
                         | Edit::Tag(..)
+                        | Edit::Collect(..)
                         | Edit::Star(..)
                         | Edit::Mark(..)
                 ) || matches!(&edit,Edit::Remove(_,s) if s.collection());
@@ -168,6 +193,7 @@ impl Archive {
                 );
                 match edit {
                     Edit::Star(id, on) => collection::star(&t, id, on)?,
+                    Edit::Collect(ids, target) => collection::collect(&t, &ids, &target)?,
                     Edit::Remove(ids, shelf) => collection::remove(&t, &ids, &shelf)?,
                     Edit::Used(id) => Self::used(&t, &[id])?,
                     Edit::UsedMany(ids) => Self::used(&t, &ids)?,
@@ -313,7 +339,7 @@ impl Archive {
         };
         let id = if let Some(id) = existing {
             if slot == 0 {
-                t.execute(
+                let changed=t.execute(
                     // A browser can flush delayed formats as its clipboard owner
                     // exits. An identical ownerless echo must not erase the
                     // original source or count as another user copy.
@@ -321,6 +347,9 @@ impl Archive {
                      WHERE id=?4 AND NOT (?3='未知来源' AND recent=?1-1 AND recent>0 AND source<>'未知来源')",
                     params![recent, e.stamp, e.source, id],
                 )?;
+                if changed == 0 {
+                    return Ok(0);
+                }
             }
             id
         } else {
@@ -399,6 +428,47 @@ impl Archive {
             .collect::<rusqlite::Result<_>>()?;
         Ok(e)
     }
+    fn card(&self, id: i64, position: Option<usize>) -> Result<(Reply, Parts)> {
+        let e = self.meta(id)?;
+        if e.kind != Kind::Image {
+            ensure!(position.is_none());
+            // Only a prefix of rich text crosses the pipe for a list card.
+            let parts = self.db.prepare_cached(
+                "SELECT name,substr(bytes,1,65536) FROM formats WHERE item=?
+                 AND lower(name) IN ('html format','rich text format','text/html','text/rtf','application/rtf') LIMIT 3"
+            )?.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<Parts>>()?;
+            return Ok((Reply::Item(e), parts));
+        }
+        // Most screenshots need just one request. When several formats exist,
+        // let the renderer select a decodable image before touching any blob.
+        let index = if let Some(value) = position {
+            value
+        } else {
+            let choices = self
+                .db
+                .prepare_cached("SELECT name,position FROM formats WHERE item=? ORDER BY position")?
+                .query_map([id], |r| {
+                    let name: String = r.get(0)?;
+                    Ok((packed::format_name(&name).to_owned(), r.get(1)?))
+                })?
+                .take(MAX_FORMATS + 1)
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            ensure!((1..=MAX_FORMATS).contains(&choices.len()));
+            if choices.len() > 1 {
+                return Ok((Reply::ImageChoices(choices), vec![]));
+            }
+            choices[0].1
+        };
+        ensure!(index < MAX_FORMATS);
+        let mut stmt = self
+            .db
+            .prepare_cached("SELECT name,bytes FROM formats WHERE item=?1 AND position=?2")?;
+        let mut rows = stmt.query(params![id, index])?;
+        let r = rows.next()?.context("图片格式已改变")?;
+        let part = packed::read(r.get(0)?, r.get_ref(1)?.as_blob()?, MAX_CONTENT)?;
+        Ok((Reply::Item(e), vec![part]))
+    }
     fn read(&self, pick: Pick) -> Result<(Reply, Parts)> {
         let Some(id) = self.pick(pick)? else {
             return Ok((Reply::Empty, vec![]));
@@ -443,6 +513,16 @@ impl Archive {
                 "id IN (SELECT item FROM members WHERE tag=?)".to_owned()
             }
         };
+        if let Some(source) = &q.source {
+            ensure!(source.len() <= 1024);
+            if source == "文匣" {
+                // Older manual entries are displayed as 文匣 by meta().
+                cond.push_str(" AND (source=? COLLATE NOCASE OR (source='我的收藏' AND id IN(SELECT item FROM favorite_meta WHERE manual=1)))");
+            } else {
+                cond.push_str(" AND source=? COLLATE NOCASE");
+            }
+            args.push(source.clone().into());
+        }
         if let Some(kind) = q.kind {
             cond.push_str(match kind {
                 Kind::Text => " AND kind IN (0,1) AND NOT EXISTS (SELECT 1 FROM formats WHERE item=items.id AND name='@file-paths-v1')",
@@ -479,7 +559,7 @@ impl Archive {
         let order = if q.shelf == Shelf::Slots {
             "(SELECT min(position) FROM slots WHERE item=items.id)"
         } else if q.shelf.collection() {
-            "(SELECT position FROM favorite_meta WHERE item=items.id) DESC,id DESC"
+            "(SELECT important FROM favorite_meta WHERE item=items.id) DESC,(SELECT position FROM favorite_meta WHERE item=items.id) DESC,id DESC"
         } else {
             "recent DESC,stamp DESC,id DESC"
         };
@@ -538,9 +618,43 @@ impl Archive {
         ))?;
         args.push(i64::try_from(q.offset)?.into());
         let mut rows = s.query(rusqlite::params_from_iter(&args))?;
+        let mut excerpts = self.excerpts.borrow_mut();
+        let mut previous = std::mem::take(&mut *excerpts);
         while let Some(r) = rows.next()? {
             let id = r.get(0)?;
             let mut item = self.meta(id)?;
+            if item.kind != Kind::Image {
+                let snippet = if let Some(cached) = previous.remove(&id).filter(|_| !item.manual) {
+                    cached
+                } else {
+                    self.db
+                        .prepare_cached("SELECT body FROM finder WHERE rowid=?")?
+                        .query_row([id], |r| {
+                            let body = r.get_ref(0)?.as_str().map_err(|e| {
+                                rusqlite::Error::FromSqlConversionFailure(
+                                    0,
+                                    rusqlite::types::Type::Text,
+                                    Box::new(e),
+                                )
+                            })?;
+                            Ok(Excerpt {
+                                text: body.chars().take(2400).collect(),
+                                characters: body.chars().count(),
+                                paths: if item.kind == Kind::Files {
+                                    body.lines().count()
+                                } else {
+                                    0
+                                },
+                            })
+                        })?
+                };
+                if !item.manual && snippet.characters > 2400 {
+                    excerpts.insert(id, snippet.clone());
+                }
+                item.body = snippet.text;
+                item.characters = snippet.characters;
+                item.paths = snippet.paths;
+            }
             item.rank = top.iter().position(|i| *i == id).map_or(0, |n| n as u8 + 1);
             let thumb = r.get_ref(1)?.as_blob()?;
             if !thumb.is_empty() && thumb.len() <= MAX_THUMB {
@@ -557,7 +671,7 @@ mod tests {
     fn fixture() -> Archive {
         Archive::new(Connection::open_in_memory().unwrap()).unwrap()
     }
-    fn save(a: &mut Archive, k: u8, slot: u8) -> i64 {
+    pub(super) fn save(a: &mut Archive, k: u8, slot: u8) -> i64 {
         a.save(
             Entry {
                 body: format!("星空剪贴板 %_ 测试 {k}"),
@@ -572,6 +686,48 @@ mod tests {
             ],
         )
         .unwrap()
+    }
+    #[test]
+    fn card_reads_at_most_one_image_and_leaves_the_original_formats_intact() -> Result<()> {
+        let mut archive = fixture();
+        let png = ("PNG".to_owned(), vec![9; 16_384]);
+        let raw = vec![
+            ("HTML Format".to_owned(), vec![42; 128 * 1024]),
+            ("CF_DIBV5".to_owned(), vec![6; 384 * 1024]),
+            png.clone(),
+        ];
+        let item = Entry {
+            kind: Kind::Image,
+            body: "unneeded caption".into(),
+            ..Default::default()
+        };
+        let id = archive.save(item.clone(), &[8; 32], 0, raw.clone())?;
+        let (Reply::ImageChoices(choices), parts) = archive.apply(Command::Card(id), vec![])?
+        else {
+            panic!()
+        };
+        assert!(parts.is_empty());
+        assert_eq!(
+            choices,
+            vec![
+                ("HTML Format".into(), 0),
+                ("CF_DIBV5".into(), 1),
+                ("PNG".into(), 2)
+            ]
+        );
+        let (Reply::Item(meta), data) = archive.apply(Command::CardImage(id, 2), vec![])? else {
+            panic!()
+        };
+        assert!(meta.body.is_empty());
+        assert_eq!(data, vec![png.clone()]);
+        assert!(archive.apply(Command::CardImage(id, 3), vec![]).is_err());
+        assert_eq!(archive.read(Pick::Id(id))?.1, raw);
+        let single = archive.save(item, &[9; 32], 0, vec![png.clone()])?;
+        let (Reply::Item(_), data) = archive.apply(Command::Card(single), vec![])? else {
+            panic!()
+        };
+        assert_eq!(data, vec![png]);
+        Ok(())
     }
     #[test]
     fn image_url_is_searchable_without_duplicating_the_link_tab() {
@@ -607,6 +763,42 @@ mod tests {
                 .iter()
                 .all(|e| kind.is_none() || kind == Some(e.kind)));
         }
+    }
+    #[test]
+    fn excerpts_are_bounded_and_never_replace_the_original() -> Result<()> {
+        let mut a = fixture();
+        let text = "剪藏🙂\n".repeat(8000);
+        let id = a.save(
+            Entry {
+                body: text.clone(),
+                ..Default::default()
+            },
+            &[39; 32],
+            0,
+            vec![("CF_UNICODETEXT".into(), vec![1, 0])],
+        )?;
+        let read = |a: &Archive| -> Result<Entry> {
+            let (Reply::Page(mut page), _) = a.list(Query::default())? else {
+                unreachable!()
+            };
+            Ok(page.items.remove(0))
+        };
+        for _ in 0..2 {
+            let item = read(&a)?;
+            assert_eq!(item.characters, 32000);
+            assert_eq!(item.body.chars().count(), 2400);
+            assert_eq!(a.excerpts.borrow().len(), 1);
+        }
+        let (Reply::Item(all), _) = a.read(Pick::Id(id))? else {
+            unreachable!()
+        };
+        assert_eq!(all.body, text);
+        a.list(Query {
+            term: "no match".into(),
+            ..Default::default()
+        })?;
+        assert!(a.excerpts.borrow().is_empty());
+        Ok(())
     }
     #[test]
     fn owner_shutdown_preserves_the_copy_source() {

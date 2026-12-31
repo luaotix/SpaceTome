@@ -17,6 +17,7 @@ const areas = {
   space: region('空格与快捷键', 'panel-space'),
   text: region('文字输入', 'panel-text'),
   writing: region('写作记录', 'panel-writing'),
+  clipboard: region('剪贴板活动', 'panel-clipboard'),
   sound: region('声音活动', 'panel-sound'),
   monitor: region('机况', 'panel-monitor'),
   words: region('词云', 'home-words', 'text-words'),
@@ -34,6 +35,7 @@ const pageModules = {
   space: () => import('./space/space-view.js'),
   text: () => import('./text/text-view.js'),
   writing: () => import('./writing/writing-view.js'),
+  clipboard: () => import('./clipboard/view.js'),
   sound: () => import('./sound/view.js'),
   monitor: () => import('./monitor/view.js')
 };
@@ -110,7 +112,7 @@ async function start(activityTag) {
       views[kind] = view;
       if (view.state) states[kind] = view.state;
       if (kind in names) renderSource(kind);
-      else if (kind === 'monitor' || kind === 'sound') view.activate(activeTab === kind);
+      else if (kind === 'monitor' || kind === 'sound' || kind === 'clipboard') view.activate(activeTab === kind);
       else if (kind === 'home') updateOverview();
       else if (kind === 'score') areas.score(() => view.update(snapshot, overviewDate || today(), activeTab === 'home'));
       else if (kind === 'telemetry') areas.telemetry(() => view.update(snapshot, Boolean(pending)));
@@ -220,6 +222,7 @@ async function start(activityTag) {
     activeTab = kind;
     if (leavingHome) resetStorage();
     if (kind === 'home' && storageNear) loadStorage();
+    views.clipboard?.activate(kind === 'clipboard');
     views.sound?.activate(kind === 'sound');
     views.monitor?.activate(kind === 'monitor');
     pendingKeyboardDay = null;
@@ -379,6 +382,7 @@ async function start(activityTag) {
       pending = null;
       el('collection-state').textContent = '手动刷新';
       views.telemetry?.update(snapshot, false);
+      if (activeTab === 'clipboard' && !initial) views.clipboard?.refresh();
       if (activeTab === 'sound') views.sound?.refresh();
       if (activeTab === 'monitor') views.monitor?.refresh();
       if (!initial && activeTab === 'home' && localCards) resetStorage();
@@ -431,7 +435,12 @@ async function start(activityTag) {
   function startNavigation() {
     return areas.navigation(async () => {
       const { createNavigation } = await import('./shared/navigation.js');
-      nav = createNavigation({ selectTab, getState: () => ({ activeTab, states, snapshot }) });
+      nav = createNavigation({
+        selectTab, getState: () => ({ activeTab, states, snapshot }),
+        onReopen(page) {
+          if (page === 'clipboard') views.clipboard?.refresh();
+        },
+      });
       nav.restoreLocation();
       return nav;
     }).then(ready => {
@@ -446,6 +455,10 @@ async function start(activityTag) {
   }
 
   const mounts = {
+    async clipboard() {
+      const { createClipboard } = await pageModules.clipboard();
+      return createClipboard({ online });
+    },
     async sound() {
       const { createSound } = await pageModules.sound();
       return createSound({ online });

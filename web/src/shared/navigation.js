@@ -7,7 +7,7 @@ import { getTheme } from '../themes/registry.js';
 import { EVENTS, emit, on } from './events.js';
 import { KEYS, readLocalJson, writeLocalJson } from './storage.js';
 
-export function createNavigation({ selectTab, getState }) {
+export function createNavigation({ selectTab, getState, onReopen }) {
   const links = [...document.querySelectorAll('[data-nav-section]')];
   const routes = new Map(links.map((link) => [
     link.dataset.navSection,
@@ -25,8 +25,8 @@ export function createNavigation({ selectTab, getState }) {
   });
   const entry = page => page + (hasExhibit() && routes.has(page + '-exhibit') ? '-exhibit' : '-overview');
   let lastTheme = document.documentElement.dataset.theme;
-  const titles = { home: '活动总览', keyboard: '键迹', space: '空格与快捷键', text: '文字输入', writing: '写作记录', sound: '声音活动', monitor: '机况' };
-  const pageIcons = { home: 'overview', space: 'space', keyboard: 'keyboard', text: 'text', writing: 'writing', sound: 'sound', monitor: 'monitor' };
+  const titles = { home: '活动总览', keyboard: '键迹', space: '空格与快捷键', text: '文字输入', writing: '写作记录', clipboard: '剪贴板活动', sound: '声音活动', monitor: '机况' };
+  const pageIcons = { home: 'overview', space: 'space', keyboard: 'keyboard', text: 'text', writing: 'writing', clipboard: 'clipboard', sound: 'sound', monitor: 'monitor' };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const hoverCapable = matchMedia('(hover:hover) and (pointer:fine)');
   const floating = el('floating-nav'), nav = el('dashboard-nav'), orb = el('nav-orb'), toggle = el('nav-toggle');
@@ -221,7 +221,7 @@ export function createNavigation({ selectTab, getState }) {
     // The first visit can still be loading the keyboard module or its data.
     // Follow a moving destination only until the next navigation or user input.
     if (id === 'activity-storage' || (route.page === 'keyboard' && !isExhibit(route) && id !== 'keyboard-overview')) trackSection(route);
-    if (['monitor','sound'].includes(route.page) && id !== route.page + '-overview') trackSection(route);
+    if (['monitor','sound','clipboard'].includes(route.page) && id !== route.page + '-overview') trackSection(route);
     scrollLock = performance.now() + (instant || reduced.matches ? 100 : 1100);
     clearTimeout(unlockTimer);
     requestAnimationFrame(() => {
@@ -459,7 +459,13 @@ export function createNavigation({ selectTab, getState }) {
           document.title = marked;
           try {
             const section = await post('ready?probe=' + probe + '&tab=' + tab);
-            if (section && routes.has(section)) navigate(section, 'push', false, true);
+            if (section && routes.has(section)) {
+              const page = routes.get(section).page;
+              // A host shortcut may have just committed data to the visible page.
+              // Switching pages already activates (and refreshes) the new view.
+              if (page === currentPage()) onReopen?.(page);
+              navigate(section, 'push', false, true);
+            }
           } finally {
             if (document.title === marked) document.title = original;
           }

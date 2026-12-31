@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 pub const FORMAT: i64 = 1;
 pub const KB: &str = "keystats";
 pub const WIND: &str = "windinput";
+pub const CLIPBOARD: &str = "clipboard";
 pub const SPACE: &str = "space";
 pub const WORDS: &str = "words";
 pub const DAY: &str = "days";
@@ -16,7 +17,7 @@ pub const WEEK: &str = "weeklyReports";
 pub const TOTAL: &str = "summaries";
 pub const HIST: &str = "historySnapshots";
 pub const WRITING: [&str; 4] = [DAY, WEEK, TOTAL, HIST];
-pub const KINDS: [&str; 8] = [KB, SPACE, WIND, WORDS, DAY, WEEK, TOTAL, HIST];
+pub const KINDS: [&str; 9] = [KB, SPACE, CLIPBOARD, WIND, WORDS, DAY, WEEK, TOTAL, HIST];
 pub const START: &str = "0001-01-01";
 pub const END: &str = "9999-12-31";
 pub const MAX: i64 = 9_007_199_254_740_991;
@@ -166,6 +167,9 @@ impl Item {
                     .is_some_and(|a| (a.len() == width || width == 0) && a.iter().all(count))
         };
         match k {
+            CLIPBOARD => {
+                serde_json::from_value::<crate::clipboard_stats::Day>(v.clone())?.validate()?;
+            }
             KB => {
                 ensure!(
                     count(&v["keyPresses"])

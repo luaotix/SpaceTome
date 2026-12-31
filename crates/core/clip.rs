@@ -18,6 +18,10 @@ pub struct Entry {
     pub kind: Kind,
     pub title: String,
     pub body: String,
+    #[serde(default)]
+    pub characters: usize,
+    #[serde(default)]
+    pub paths: usize,
     pub link: String,
     pub width: u32,
     pub height: u32,
@@ -81,6 +85,8 @@ pub struct Query {
     pub shelf: Shelf,
     pub kind: Option<Kind>,
     pub term: String,
+    #[serde(default)]
+    pub source: Option<String>,
     pub offset: usize,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -108,6 +114,7 @@ pub enum Pick {
 pub enum Edit {
     Used(i64),
     Star(i64, bool),
+    Collect(Vec<i64>, Shelf),
     Group(i64, i64, bool),
     Create(String),
     DropGroup(i64),
@@ -127,6 +134,7 @@ pub enum Edit {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
+    Today,
     Save {
         entry: Entry,
         digest: [u8; 32],
@@ -135,15 +143,19 @@ pub enum Command {
     List(Query),
     Selection(Query, Option<(i64, i64)>),
     Read(Pick),
+    Card(i64),
+    CardImage(i64, usize),
     Update(Edit),
     ReloadLimits,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Reply {
+    Today(String, [i64; 2]),
     Saved(i64),
     Page(Page),
     Selected(Vec<i64>),
     Item(Entry),
+    ImageChoices(Vec<(String, usize)>),
     Empty,
     Failed,
 }

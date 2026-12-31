@@ -6,6 +6,7 @@ use super::*;
 pub(super) enum Section {
     #[default]
     General,
+    Display,
     Scope,
     Keys,
     Slots,
@@ -14,6 +15,7 @@ impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Self::General => "常规",
+            Self::Display => "列表与预览",
             Self::Scope => "应用范围",
             Self::Keys => "窗口与粘贴",
             Self::Slots => "独立存储",
@@ -31,24 +33,36 @@ impl Section {
 pub(super) enum Size {
     Ui,
     Reading,
+    Lines,
+    Height,
+    Delay,
 }
 impl Size {
     pub fn value(self, s: &settings::Settings) -> i32 {
         match self {
             Self::Ui => s.ui_size,
             Self::Reading => s.reading_size,
+            Self::Lines => s.lines as i32,
+            Self::Height => s.picture_height,
+            Self::Delay => s.hover_ms as i32,
         }
     }
     pub fn default_value(self) -> i32 {
         match self {
             Self::Ui => settings::UI_SIZE,
             Self::Reading => settings::READING_SIZE,
+            Self::Lines => 8,
+            Self::Height => 200,
+            Self::Delay => 200,
         }
     }
     pub fn range(self) -> std::ops::RangeInclusive<i32> {
         match self {
             Self::Ui => settings::UI_RANGE,
             Self::Reading => settings::READING_RANGE,
+            Self::Lines => 1..=15,
+            Self::Height => 120..=360,
+            Self::Delay => 0..=2000,
         }
     }
 }
@@ -152,12 +166,13 @@ impl State {
                 // Ctrl+, can come from either native edit. Keep keyboard
                 // navigation on this page after both children are hidden.
                 let focus = GetFocus();
-                if focus == self.controls.search || focus == self.controls.body {
+                if focus == self.controls.search {
                     SetFocus(self.hwnd());
                 }
             }
             self.search_now();
         }
+        self.close_preview();
         self.settings = true;
         self.prefs.cancel();
         self.prefs.section = section;
@@ -181,6 +196,9 @@ impl State {
         match which {
             Size::Ui => prefs.ui_size = new,
             Size::Reading => prefs.reading_size = new,
+            Size::Lines => prefs.lines = new as usize,
+            Size::Height => prefs.picture_height = new,
+            Size::Delay => prefs.hover_ms = new as u32,
         }
         if self.apply(prefs) {
             self.layout();

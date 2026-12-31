@@ -74,7 +74,33 @@ impl HostSender {
     }
 }
 
+fn paste_edge(engine: &Engine, vk: u16, down: bool) -> bool {
+    down && matches!(vk, 86 | VK_INSERT)
+        && !engine.down(vk)
+        && matches!((vk, engine.modifiers()), (86, 2 | 6) | (VK_INSERT, 4))
+}
+
+#[test]
+fn clipboard_shortcuts_ignore_repeats_releases_and_extra_modifiers() {
+    let mut engine = Engine::new(Modes::default());
+    assert!(!paste_edge(&engine, 86, true));
+    engine.observe(VK_LCONTROL, true);
+    assert!(paste_edge(&engine, 86, true));
+    engine.observe(86, true);
+    assert!(!paste_edge(&engine, 86, true));
+    assert!(!paste_edge(&engine, 86, false));
+    engine.observe(86, false);
+    engine.observe(VK_SHIFT, true);
+    assert!(paste_edge(&engine, 86, true));
+    assert!(!paste_edge(&engine, VK_INSERT, true));
+    engine.observe(VK_LCONTROL, false);
+    assert!(paste_edge(&engine, VK_INSERT, true));
+    engine.observe(VK_LMENU, true);
+    assert!(!paste_edge(&engine, VK_INSERT, true));
+}
+
 enum PendingOutput {
+    PasteKey(HWND),
     Mask(u16),
     Send {
         action: Action,
@@ -131,7 +157,11 @@ impl HookState {
             self.engine
                 .recover_modifiers(vk, |k| unsafe { GetAsyncKeyState(k as i32) < 0 });
         }
+        let paste = paste_edge(&self.engine, vk, down);
         if !self.control {
+            if paste {
+                self.enqueue(PendingOutput::PasteKey(target));
+            }
             self.engine.observe(vk, down);
             return false;
         }
@@ -153,6 +183,9 @@ impl HookState {
             return stroke == crate::clip::Stroke::Consume;
         }
         let action = self.panel.edge(&mut self.engine, target, vk, down, repeat);
+        if paste && action == Action::Pass {
+            self.enqueue(PendingOutput::PasteKey(target));
+        }
         if down && !(repeat && action == Action::Consume) {
             self.input_epoch.fetch_add(1, Ordering::Relaxed);
         }
@@ -423,6 +456,9 @@ fn emit(action: Action, target: HWND) -> Result<bool, String> {
         Action::Stamp => output::text(&native::stamp(), false),
         _ => return Ok(false),
     }?;
+    if matches!(action, Action::Chord("Ctrl+V" | "Shift+Insert")) {
+        crate::clip::system_paste(target, false);
+    }
     Ok(true)
 }
 impl PendingOutput {
@@ -431,6 +467,10 @@ impl PendingOutput {
         send: impl FnOnce(Action, HWND) -> Result<bool, String>,
     ) -> Result<Option<(Moment, Gesture)>, String> {
         match self {
+            Self::PasteKey(target) => {
+                crate::clip::system_paste(target, true);
+                Ok(None)
+            }
             Self::Mask(vk) => output::mask_win(vk).map(|()| None),
             Self::Send {
                 action,

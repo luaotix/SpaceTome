@@ -31,7 +31,7 @@ impl Canvas {
             hot,
         }
     }
-    fn tone(&self, c: u32) -> u32 {
+    pub(super) fn tone(&self, c: u32) -> u32 {
         let p = self.palette;
         match c {
             WHITE => p.card,
@@ -224,6 +224,87 @@ impl Canvas {
             self.border(area, if hot { SELECT } else { WHITE }, RULE, 8);
         }
         self.center(area, t, 14, if main { ON_PRIMARY } else { TEAL }, true);
+    }
+    pub(super) fn clip(&self, b: B) -> i32 {
+        if self.dc == 0 {
+            return 0;
+        }
+        unsafe {
+            let r = b.rect(self.s);
+            let old = SaveDC(self.dc);
+            IntersectClipRect(self.dc, r.left, r.top, r.right, r.bottom);
+            old
+        }
+    }
+    pub(super) fn unclip(&self, old: i32) {
+        if old != 0 {
+            unsafe {
+                RestoreDC(self.dc, old);
+            }
+        }
+    }
+    pub(super) fn flow(&self, b: B, faces: &flow::Faces, text: &flow::Flow, skip: usize) {
+        if self.dc == 0 {
+            return;
+        }
+        let saved = self.clip(b);
+        let r = b.rect(self.s);
+        let dark =
+            |v: u32| ((v >> 16) & 255) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114 < 125000;
+        unsafe {
+            for (i, line) in text.lines.iter().skip(skip).enumerate() {
+                let y = r.top + (i as f64 * text.height as f64 * self.s).round() as i32;
+                if y >= r.bottom {
+                    break;
+                }
+                for run in line {
+                    let s = run.style;
+                    let x = r.left + run.x;
+                    let color = s
+                        .ink
+                        .unwrap_or_else(|| self.tone(if s.link { LINK } else { INK }));
+                    let mut ink = color;
+                    if let Some(fill) = s.fill {
+                        if s.ink.is_none() && dark(color) == dark(fill) {
+                            ink = if dark(fill) { 0xffffff } else { 0x18202c };
+                        }
+                        let brush = Object::solid(rgb(fill));
+                        FillRect(
+                            self.dc,
+                            &RECT {
+                                left: x,
+                                top: y,
+                                right: x + run.width,
+                                bottom: y + (text.height as f64 * self.s).ceil() as i32,
+                            },
+                            brush.raw(),
+                        );
+                    } else if s.ink.is_some() && dark(color) == dark(self.palette.card) {
+                        ink = self.tone(if s.link { LINK } else { INK });
+                    }
+                    let _font = Selection::select(self.dc, faces.font(s));
+                    SetBkMode(self.dc, TRANSPARENT as i32);
+                    SetTextColor(self.dc, rgb(ink));
+                    let top = y + (3. * self.s).round() as i32;
+                    TextOutW(self.dc, x, top, run.text.as_ptr(), run.text.len() as i32);
+                    if s.underline || s.link {
+                        let brush = Object::solid(rgb(ink));
+                        let under = y + ((text.height - 3) as f64 * self.s) as i32;
+                        FillRect(
+                            self.dc,
+                            &RECT {
+                                left: x,
+                                top: under,
+                                right: x + run.width,
+                                bottom: under + 1,
+                            },
+                            brush.raw(),
+                        );
+                    }
+                }
+            }
+        }
+        self.unclip(saved);
     }
     pub(super) fn photo(&self, b: B, image: &Pixels, cover: bool) {
         if self.dc == 0 {

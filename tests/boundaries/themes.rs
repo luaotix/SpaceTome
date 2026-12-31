@@ -94,6 +94,7 @@ const BINDINGS:&[(&str,&str,&str,&str,&str)]=&[
     ("apps/space-notes/snippets/context.rs", "menu.TrackPopupMenu menu.popup", "Notes", "", "skin::ui()"),
     ("apps/space-tome/frame.rs", "create.CreateWindowExW create_menu.popup track.TrackPopupMenu", "Guide+Host", "view.rs", "Module::Guide"),
     ("apps/space-tome/view/notice.rs", "new.CreateWindowExW", "Host", "", "Module::Host"),
+    ("apps/space-tome/clip/ui/preview.rs", "ensure.CreateWindowExW", "Clip", "paint.rs", "Module::Clip"),
     ("apps/space-tome/clip/ui/window.rs", "create.CreateWindowExW create.CreateWindowExW", "Clip", "paint.rs", "Module::Clip"),
     ("apps/space-tome/view/panel.rs", "create_editor.create_view create_view.CreateWindowExW popup.create_view", "Owner", "appearance.rs", "fnrepaint("),
     ("apps/space-tome/view/panel/editor/space_monitor.rs", "open_input.CreateWindowExW", "Host", "../editor.rs", "fntheme("),
@@ -121,6 +122,7 @@ fn shortcut_owner(path: &str) -> Option<&'static str> {
     Some(match path {
         "apps/space-tome/frame.rs" => "SpaceTome.Help",
         "apps/space-tome/clip/ui/window.rs" => "SpaceTome.Clip",
+        "apps/space-tome/clip/ui/preview.rs" => "preview",
         "apps/space-tome/view/panel/launcher/window.rs" => "SpaceTome.Launcher",
         "apps/space-tome/view/panel/network.rs" => "SpaceMonitor.Network",
         "apps/space-tome/view/panel/space_sound.rs" => "SpaceSound.Panel",
@@ -147,6 +149,12 @@ fn check_shortcuts(path: &str, calls: &[String], source: &str, policy: &str) -> 
     match shortcut_owner(path) {
         None => false,
         Some("child" | "passive") => true,
+        Some("preview") => {
+            source.contains("SpaceTome.Clip.Preview")
+                && source.contains("WS_EX_NOACTIVATE")
+                && source.contains("SWP_NOACTIVATE")
+                && source.contains("HTTRANSPARENT")
+        }
         Some(class) => source.contains(class) && policy.contains(&format!("\"{class}\"=>Self::")),
     }
 }
@@ -154,6 +162,17 @@ fn check_shortcuts(path: &str, calls: &[String], source: &str, policy: &str) -> 
 #[test]
 fn shortcut_ownership_rejects_missing_or_unrouted_roots() {
     let calls = collect_calls("fn open(){unsafe{CreateWindowExW();}}");
+    let preview = "apps/space-tome/clip/ui/preview.rs";
+    let passive = "SpaceTome.Clip.Preview WS_EX_NOACTIVATE SWP_NOACTIVATE HTTRANSPARENT";
+    assert!(check_shortcuts(preview, &calls, passive, ""));
+    for guard in passive.split_whitespace() {
+        assert!(!check_shortcuts(
+            preview,
+            &calls,
+            &passive.replace(guard, ""),
+            ""
+        ));
+    }
     let color = "apps/space-tome/view/picker/editor.rs";
     let policy = "\"SpaceTome.ColorStudio\"=>Self::Color";
     assert!(check_shortcuts(

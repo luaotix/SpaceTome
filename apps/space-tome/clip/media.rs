@@ -17,6 +17,7 @@ pub(super) struct Pixels {
     pub width: i32,
     pub height: i32,
     pub bgra: Vec<u8>,
+    pub original_bytes: i64,
 }
 impl Pixels {
     fn new(image: DynamicImage) -> Self {
@@ -33,19 +34,29 @@ impl Pixels {
             width: data.width() as i32,
             height: data.height() as i32,
             bgra: data.into_raw(),
+            original_bytes: 0,
         }
     }
     pub fn thumbnail(bytes: &[u8]) -> Option<Self> {
         decode("PNG", bytes, 256 * 256).map(Self::new)
     }
+    pub fn card(parts: &Parts) -> Option<Self> {
+        Self::scaled(parts, 960, 540)
+    }
     pub fn preview(parts: &Parts) -> Option<Self> {
-        let image = picture(parts)?;
-        let scaled = if image.width() > 1600 || image.height() > 1200 {
-            image.thumbnail(1600, 1200)
+        Self::scaled(parts, 1600, 1200)
+    }
+    fn scaled(parts: &Parts, w: u32, h: u32) -> Option<Self> {
+        let (image, original_bytes) = picture_data(parts)?;
+        let scaled = if image.width() > w || image.height() > h {
+            image.thumbnail(w, h)
         } else {
             image
         };
-        Some(Self::new(scaled))
+        Some(Self {
+            original_bytes,
+            ..Self::new(scaled)
+        })
     }
 }
 
@@ -73,6 +84,9 @@ fn decode(name: &str, bytes: &[u8], pixels: u64) -> Option<DynamicImage> {
     DynamicImage::from_decoder(decoder).ok()
 }
 fn picture(parts: &Parts) -> Option<DynamicImage> {
+    picture_data(parts).map(|pair| pair.0)
+}
+pub(super) fn ranked_images<T>(parts: &[(String, T)]) -> Vec<&(String, T)> {
     let mut formats: Vec<_> = parts
         .iter()
         .filter(|(name, _)| {
@@ -83,8 +97,11 @@ fn picture(parts: &Parts) -> Option<DynamicImage> {
         .collect();
     formats.sort_by_key(|(name, _)| image_format_priority(name));
     formats
+}
+fn picture_data(parts: &Parts) -> Option<(DynamicImage, i64)> {
+    ranked_images(parts)
         .into_iter()
-        .find_map(|(name, data)| decode(name, data, MAX_PIXELS))
+        .find_map(|(name, data)| decode(name, data, MAX_PIXELS).map(|img| (img, data.len() as i64)))
 }
 pub(super) fn export_png(parts: &Parts) -> Option<Vec<u8>> {
     png(&picture(parts)?)
@@ -288,6 +305,14 @@ fn make(
         )
     }) {
         entry.kind = Kind::Rich;
+        if entry.body.is_empty() {
+            if let Some(doc) =
+                super::rich::Document::read(&parts, MAX_TEXT).filter(|d| !d.truncated)
+            {
+                entry.body = doc.text.trim_end().to_owned();
+                entry.title = title(&entry.body);
+            }
+        }
         if entry.title.is_empty() {
             entry.title = "富文本片段".into();
         }
@@ -404,6 +429,28 @@ mod tests {
             panic!()
         };
         entry
+    }
+    #[test]
+    fn card_reuses_preview_priority_and_skips_unrelated_formats() {
+        let choices = [
+            "HTML Format",
+            "CF_DIB",
+            "CF_DIBV5",
+            "PNG",
+            "CF_UNICODETEXT",
+            "image/webp",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| (s.to_owned(), i))
+        .collect::<Vec<_>>();
+        assert_eq!(
+            ranked_images(&choices)
+                .iter()
+                .map(|(_, i)| *i)
+                .collect::<Vec<_>>(),
+            vec![3, 5, 2, 1]
+        );
     }
     #[test]
     fn browser_multi_format_image_url_and_rich() {

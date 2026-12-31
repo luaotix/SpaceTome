@@ -58,7 +58,7 @@ impl<'a> Query<'a> {
             }
             local = changed;
         }
-        let simple = matches!(kind, KB | SPACE);
+        let simple = matches!(kind, KB | SPACE | CLIPBOARD);
         // Local desktop totals already contain the installation snapshot.
         let split = w.host() && (separate || self.scope == w.local);
         let need_base =
@@ -688,6 +688,17 @@ pub(crate) fn readout_space(c: &Connection, start: &str) -> Result<Value> {
     }
     queries::space_since_day(c, 0, start)
 }
+pub fn clipboard(c: &Connection, scope: &str, lo: &str, hi: &str) -> Result<Value> {
+    let mut rows = Value::Array(clipboard_stats::local(c, lo, hi)?);
+    if let Some(w) = Workspace::get(c)? {
+        Query::new(c, &w, scope)?
+            .range(lo, hi)
+            .project(CLIPBOARD, &mut rows, false, false, 0)?;
+    } else {
+        ensure!(scope.is_empty(), "设备来源不存在");
+    }
+    Ok(json!({"days":rows,"today":db::today()}))
+}
 pub fn space(c: &Connection, scope: &str, since: i64) -> Result<Value> {
     let since = super::since(c, SPACE, since)?;
     let Some(w) = Workspace::get(c)? else {
@@ -952,6 +963,17 @@ fn metrics(k: &str, v: &Value) -> Value {
         KB => {
             json!({"keys":v["keyPresses"],"clicks":sum(&["leftClicks","rightClicks","middleClicks","sideBackClicks","sideForwardClicks"]),"peak":v["peakKPS"]})
         }
+        CLIPBOARD => {
+            let count = |key: &str| {
+                v[key]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_i64)
+                    .fold(0i64, i64::saturating_add)
+            };
+            json!({"copies":count("copyHours"),"pastes":count("pasteHours")})
+        }
         SPACE => {
             json!({"spaces":sum(&["left","right"]),"actions":sum(&["leftCombo","rightCombo"])})
         }
@@ -971,6 +993,7 @@ fn local_kind(c: &Connection, data: &Path, kind: &str) -> Result<BTreeMap<String
     let mut result = BTreeMap::new();
     let mut r = match kind {
         KB | WIND => queries::source(c, kind, false, 0)?["source"]["days"].take(),
+        CLIPBOARD => Value::Array(clipboard_stats::local(c, START, END)?),
         SPACE => records::spaces(c, 0)?["days"].take(),
         WORDS => {
             return Ok(records::word_rows(data, START, END)?
@@ -1098,7 +1121,9 @@ pub fn resolve(c: &Connection, data: &Path, request: &Value) -> Result<Value> {
         let parts = parts_for(c, &w, data, kind, day)?;
         let sig = combine::signature(&parts);
         ensure!(
-            request["signature"] == sig && parts.len() > 1 && !matches!(kind, KB | SPACE),
+            request["signature"] == sig
+                && parts.len() > 1
+                && !matches!(kind, KB | SPACE | CLIPBOARD),
             "记录已经改变，请重新查看"
         );
         let chosen = combine::select(c, &w, kind, day, &parts, Some(decision))?;

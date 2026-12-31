@@ -30,6 +30,9 @@ pub struct Batch {
     /// Capture at acquisition, not when an offline batch is delivered.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub zone: String,
+    // Independent clipboard checkpoints reuse the same durable receipt protocol.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clipboard: Option<Box<crate::clipboard_stats::Day>>,
     pub actions: Vec<Hit>,
     pub hour_keys: [i64; 24],
     pub hour_clicks: [i64; 24],

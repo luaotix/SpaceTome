@@ -345,6 +345,10 @@ pub const RULES: &[Rule] = &[
     // Supervised host: commands or process exit. Input and checkpoints
     // follow desktop/listener and daily recording demand respectively.
     (TOME, "new", Worker, &["supervise("]),
+    // One drain per checkpoint, with outstanding work retained in the existing outbox.
+    ("apps/space-tome/clip/activity.rs", "checkpoint", Worker, &[
+        "self.deadline.take()", "job.is_finished()", "self.stage(root)", "space_transport::drain_pending(", "tokio::time::timeout(", "rt.spawn(deliver())",
+    ]),
     (CLIP, "start", Worker, &["run(root,rx,running)"]),
     (CLIP, "listen", Worker, &["monitor.recv()", "monitor.shutdown_channel()", "drop(stop)"]),
     (CLIP, "run", Guard, &["rx.recv_timeout(", "rx.recv()", "Job::Quit"]),

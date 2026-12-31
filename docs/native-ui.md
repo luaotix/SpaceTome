@@ -76,7 +76,8 @@
 | --- | --- |
 | 入口、页面和数据归属 | [模块入口](../apps/space-tome/clip/ui.rs)、[界面状态](../apps/space-tome/clip/ui/state.rs) |
 | 窗口创建、常驻、失焦、隐藏、子控件 | [窗口](../apps/space-tome/clip/ui/window.rs) |
-| 行高、窗口尺寸、菜单锚点和编辑框 | [布局](../apps/space-tome/clip/ui/layout.rs) |
+| 卡片布局、文字测量、悬停预览 | [卡片](../apps/space-tome/clip/ui/cards.rs)、[排版](../apps/space-tome/clip/ui/flow.rs)、[预览](../apps/space-tome/clip/ui/preview.rs) |
+| 窗口尺寸、菜单锚点和编辑框 | [布局](../apps/space-tome/clip/ui/layout.rs) |
 | 鼠标、键盘、输入法与命令执行 | [输入](../apps/space-tome/clip/ui/events.rs)、[动作](../apps/space-tome/clip/ui/actions.rs) |
 | 字体、绘制与操作菜单 | [字体](../apps/space-tome/clip/ui/typography.rs)、[绘制](../apps/space-tome/clip/ui/paint.rs)、[菜单](../apps/space-tome/clip/ui/menu.rs) |
 | 搜索、翻页、刷新后重新定位和过期结果 | [历史](../apps/space-tome/clip/ui/history.rs) |
@@ -89,7 +90,7 @@
 
 **从主面板搜索标签。** [剪藏入口](../apps/space-tome/clip/mod.rs)把原有命令编号和标签编号带入 `open`。`State::enter` 先保护正在编辑的内容，再由 `Op::entry` 把外部命令映射到侧栏也使用的动作。直接进入某个标签时传递编号，标签名只供显示。新增入口时同时检查原有别名、应用内点击和全局组合键。
 
-**在列表上单击或打开菜单。** `State::render` 读取页面，返回与绘制顺序一致的命中区域。鼠标按下或键盘菜单键落在重绘之前，`rebuild_hits` 会用同一逻辑重新计算。行框、可见条数、滚动条和菜单位置由 `HistoryLayout` 计算。原生输入框保留系统的选择、撤销和输入法处理。
+**在列表上单击或打开菜单。** `State::render` 读取页面，返回与绘制顺序一致的命中区域。鼠标按下或键盘菜单键落在重绘之前，`rebuild_hits` 会用同一逻辑重新计算。`Deck` 按卡片高度计算可见条数和末行。`visible_cards` 给出绘制、命中和悬停窗口共用的位置，`HistoryLayout` 约束菜单边界。多选中单击收起选择的动作等到系统双击间隔结束才执行，双击或拖动会取消它。原生输入框保留系统的选择、撤销和输入法处理。
 
 **按快捷键或点击保存。** 遇到输入法正在组字时，输入层先让编辑控件处理按键，再处理菜单和正在进行的改键。短语编辑中按 Ctrl+S、Ctrl+Enter 或点保存，统一走 `Op::Ok`。`Op::allowed_in_prompt` 同时限制界面可点范围和执行范围。编辑层校验，后台确认写入后才收起编辑器。保存失败时可以直接修改重试。
 

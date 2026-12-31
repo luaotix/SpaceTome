@@ -62,6 +62,9 @@ pub(super) fn compress(parts: &mut Parts) {
         *data = encoded;
     }
 }
+pub(super) fn format_name(name: &str) -> &str {
+    name.strip_prefix(PREFIX).unwrap_or(name)
+}
 pub(super) fn read(name: String, data: &[u8], available: usize) -> Result<(String, Vec<u8>)> {
     ensure!(data.len() <= available);
     let Some(original) = name.strip_prefix(PREFIX) else {

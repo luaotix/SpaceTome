@@ -99,6 +99,9 @@ pub fn local(c: &Connection, data: &Path, lo: &str, hi: &str) -> Result<Rows> {
         };
         put(&mut out, &kind, v, lo, hi)?;
     }
+    for item in clipboard_stats::local(c, lo, hi)? {
+        put(&mut out, CLIPBOARD, item, lo, hi)?;
+    }
     let mut space = spaces(c, 0)?;
     for item in space["days"].take().as_array_mut().unwrap().drain(..) {
         put(&mut out, SPACE, item, lo, hi)?;
@@ -206,7 +209,7 @@ pub fn split(
     if digest(kind, current) == digest(kind, base) {
         return Ok(None);
     }
-    if !matches!(kind, KB | SPACE) {
+    if !matches!(kind, KB | SPACE | CLIPBOARD) {
         return Ok(Some(current.clone()));
     }
     let mut part = combine::difference(kind, current, base)?;
@@ -241,7 +244,7 @@ pub fn own(c: &Connection, w: &Workspace, rows: Rows) -> Result<Rows> {
                     continue;
                 };
                 body = r;
-            } else if !matches!(kind.as_str(), KB | SPACE)
+            } else if !matches!(kind.as_str(), KB | SPACE | CLIPBOARD)
                 && digest(&kind, &body) == digest(&kind, &base)
             {
                 continue;

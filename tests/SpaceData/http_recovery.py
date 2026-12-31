@@ -39,7 +39,7 @@ def run():
     assert "PASS HTTP recovery" in result.read_text("utf8")
 
 
-def tab_handoff(original):
+def tab_handoff(original, section='monitor-apps'):
     # Reuse the original page's client and Origin after a same-port restart.
     with ThreadPoolExecutor(max_workers=2) as pool:
         page = pool.submit(original.get, "/api/tab/wait", {})
@@ -48,8 +48,8 @@ def tab_handoff(original):
         tab = ticket["tab"]
         route = pool.submit(original.get, f"/api/tab/ready?probe={ticket['probe']}&tab={tab}", {})
         assert search.result(3) == tab
-        assert original.get(f"/api/tab/finish?tab={tab}&section=monitor-apps", {}) is True
-        assert route.result(3) == "monitor-apps"
+        assert original.get(f"/api/tab/finish?tab={tab}&section={section}", {}) is True
+        assert route.result(3) == section
 
 
 def exercise():
@@ -313,6 +313,7 @@ def exercise():
         second = resume()
         assert second.url == first.url
         tab_handoff(first)
+        tab_handoff(first, 'clipboard-overview')
         recovered(second, manual=True)
         print("PASS same port, fresh generation and original page protocol, playback seconds", duration)
         disable()

@@ -16,7 +16,7 @@ import uuid
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from clip_station import wait, png, snapshot, Source
+from clip_station import wait, png, snapshot, Source, card_text, metric, card_click
 from SpaceData.packed import migrate
 from desktop import Child, c, u, w, get_pid, find, post, send, visible, get_rect, get_child, text
 from daily_station import prepare, server as service
@@ -269,32 +269,33 @@ def exercise():
         rect=w.RECT()
         _check(get_rect(view,c.byref(rect)))
         dpi=_api(u,'GetDpiForWindow',w.UINT,w.HWND)(view)
-        scale=max(.55,min(dpi/96,rect.right/878,rect.bottom/574))
+        scale=metric(view,7)/10000
         width,height=round(rect.right/scale),round(rect.bottom/scale)
-        sidebar=176 if width<1010 else 198
-        split=sidebar+max(306,min(460,(width-sidebar)*40//100))
+        sidebar=metric(view,1)
         def click(x,y):
-            point=round(x*scale)+(round(y*scale)<<16)
+            current=metric(view,7)/10000
+            point=round(x*current)+(round(y*current)<<16)
             send(view,0x201,1,point)
             send(view,0x202,0,point)
         # Tool data is packaged with the host. A broken history database
         # must not disable manual Unicode copy or the light-theme picker.
         source=Source()
         for i,glyph,filename in [(0,'😀','clip-emoji.png'),(1,'，','clip-symbols.png')]:
-            click(76,234+i*42)
+            card_click(view,31,i)
             time.sleep(.18)
             snapshot(view,root,3+i,filename)
             seq=source.seq()
-            click(width-175,height-76)
+            current=metric(view,7)/10000
+            click(rect.right/current-175,rect.bottom/current-76)
             wait(lambda:source.seq()!=seq,'manual Unicode copy with unavailable history')
             assert source.read(13).startswith((glyph+'\0').encode('utf-16-le'))
         assert db.read_bytes()==broken
-        click(70,110)
+        card_click(view,30)
         time.sleep(.55)
         assert db.read_bytes()==broken
         print('PASS local emoji and symbols with unavailable history and light theme')
         db.rename(root/'corrupt.fixture')
-        click((split+width)/2,height/2+80)
+        click((sidebar+width)/2,height/2+60)
         wait(lambda:visible(view) and db.exists() and db.stat().st_size>0,'retry after database fault')
         assert json.loads(endpoint.read_text())['pid']==original['pid']
         print('PASS clipboard corruption isolated, monitor running, checkpoint confirmed and same service recovered')
@@ -319,54 +320,67 @@ def exercise():
             last=conn.execute("SELECT kind,source,link FROM items ORDER BY recent DESC LIMIT 1").fetchone()
             assert last==(2,"msedge",url),last
         external_files(root,db)
-        body=get_child(view,502)
-        wait(lambda: not visible(body), 'local image replaces address preview')
-        click(sidebar+10+3.5*max(42,min(54,(split-sidebar-94)//5)),107)
-        wait(lambda: visible(body) and text(body)==url, 'address bar in link category')
+        wait(lambda: metric(view,0) and metric(view,17)==3, 'local image replaces address preview')
+        card_click(view,32,2)
+        wait(lambda: card_text(view,profile)==url, 'address bar in link category')
         # This fixture follows the global Senyu theme, including after recovery.
         card = snapshot(view,root,1,'clip.png')
         assert card == 0xf7fbf5, ("global Senyu card", hex(card))
         print("PASS recovered clipboard follows the Senyu theme")
-        click(width-46,108)
+        card_click(view,20,right=True)
         snapshot(view,root,5,'clip-light.png')
         _check(post(view,0x100,27,0))
-        wait(lambda:visible(body) and text(body)==url,'close actions without losing selected link')
-        click(width-92,37)
+        wait(lambda:card_text(view,profile)==url,'close actions without losing selected link')
+        card_click(view,23)
         snapshot(view,root,6,'clip-apps.png')
         click(72,36)
-        wait(lambda:visible(body) and text(body)==url,'back to link after light settings')
+        wait(lambda:card_text(view,profile)==url,'back to link after light settings')
         print("PASS light settings, in-window link actions and preserved preview")
         # Exercise the wider permanent layout as well as the compact transient one.
         position=_api(u,"SetWindowPos",w.BOOL,w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT)
         _check(position(view,0,0,0,round(1184*dpi/96),round(752*dpi/96),0x16))
         _check(get_rect(view,c.byref(rect)))
-        scale=max(.55,min(dpi/96,rect.right/878,rect.bottom/574))
+        scale=metric(view,7)/10000
         width,height=round(rect.right/scale),round(rect.bottom/scale)
         assert width>=1010 and height>=650, (width,height,dpi)
         click(width-44,37)
         style=_api(u,'GetWindowLongW',c.c_long,w.HWND,c.c_int)
         wait(lambda:style(view,-20)&0x40000,'pinned window')
-        click(198+38,106)
-        wait(lambda:not visible(body),'first image in full history')
-        def second_address():
-            if not visible(body):
-                click(198+131,324)
-            return visible(body) and text(body)==url
-        wait(second_address,'browser address after the local image and file list')
+        card_click(view,30)
+        wait(lambda: metric(view,0) and metric(view,17)==3,'first image in full history')
+        card_click(view,20,2)
+        wait(lambda: card_text(view,profile)==url,'browser address after the local image and file list')
         snapshot(view,root,7,'clip-wide.png')
-        send(view,0x205,0,round((198+170)*scale)+(round(168*scale)<<16))
-        wait(lambda:not visible(body),'in-window actions for the first image')
+        card_click(view,20,right=True)
+        wait(lambda:metric(view,6),'in-window actions for the first image')
         snapshot(view,root,8,'clip-image-menu.png')
         _check(post(view,0x100,27,0))
         time.sleep(.2)
-        click(width-214,37)
-        click(77,287)
+        card_click(view,23)
+        click(77,323)
         snapshot(view,root,9,'clip-light-keys.png')
         click(75,36)
-        click(198+131,324)
-        wait(lambda:visible(body) and text(body)==url,'wide return from keys')
+        card_click(view,20,2)
+        wait(lambda:card_text(view,profile)==url,'wide return from keys')
         print("PASS pinned wide link, image menu and settings on the same window",width,height,dpi)
         print("PASS link filter after another process copied an image")
+        # A readable light-theme reference at the default size, with real
+        # formatted and plain entries, a photo, and no fixture paths in view.
+        _check(position(view,0,0,0,round(760*scale),round(720*scale),0x16))
+        card_click(view,30)
+        wait(lambda:metric(view,17)==3,'top after returning to history')
+        for label in ['https://example.org/library', '去码头的末班车改到下午五点。']:
+            source.publish({13:(label+'\0').encode('utf-16-le')})
+            wait(lambda:card_text(view,profile)==label,'next synthetic card')
+        source.publish({'PNG':image})
+        wait(lambda:metric(view,17)==3,'standalone picture')
+        passage='第二章　渡口\r\n雨停了。船还没有来，旧茶馆的门先开了。'
+        html=('<html><body><strong style="color:#00735b">第二章　渡口</strong><br>'
+              '雨停了。船还没有来，<span style="background-color:#f6daa4">旧茶馆</span>的门先开了。</body></html>\0')
+        source.publish({13:(passage+'\0').encode('utf-16-le'),'HTML Format':html.encode()})
+        wait(lambda:metric(view,15) and card_text(view,profile).startswith('第二章'),'formatted top card')
+        wait(lambda:metric(view,13)>=3,'visible image, link and rich cards ready')
+        snapshot(view,root,2,'clip-cards.png')
         print("PASS Chrome and Edge copied image and address bar into SpaceData")
     finally:
         server.shutdown()

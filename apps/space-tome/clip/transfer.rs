@@ -1,10 +1,14 @@
 //! Build one ordered transfer away from the window and input threads.
 //! Original paths are borrowed. Only our own exported scratch files are ever removed.
 use super::{
+    activity::Volume,
     media,
     native::{Output, Target},
+    rich,
 };
+use base64::{engine::general_purpose::STANDARD, Engine};
 use space_core::clip::{Entry, Kind, Parts, MAX_CONTENT, MAX_TEXT};
+use space_core::clipboard_stats::Content;
 use std::{
     fs::{self, OpenOptions},
     io::{ErrorKind, Read, Write},
@@ -14,14 +18,16 @@ use std::{
 };
 
 pub(super) enum Method {
-    Insert(usize),
-    Paste(Target, u32),
+    Insert(usize, bool),
+    Paste(Target, u32, bool),
     Copy(u32),
     Export(PathBuf),
     Drag(u64),
 }
 pub(super) type Formats = Vec<(u16, Vec<u8>)>;
 pub(super) struct Payload {
+    pub content: Content,
+    pub volume: Volume,
     pub formats: Formats,
     pub scratch: Option<Scratch>,
 }
@@ -240,6 +246,7 @@ pub(super) fn file_drop(paths: &[PathBuf]) -> Vec<u8> {
 pub(super) fn prepare(
     profile: &Path,
     ids: &[i64],
+    text_only: bool,
     mut read: impl FnMut(i64) -> Output<(Entry, Parts)>,
 ) -> Output<Payload> {
     if ids.is_empty() {
@@ -251,17 +258,67 @@ pub(super) fn prepare(
     let mut files = vec![Vec::new(); ids.len()];
     let mut originals = false;
     let mut size = 0;
+    let mut volume = Volume::default();
+    let mut content = None;
+    let mut html = String::new();
+    let mut formatted = false;
+    // Maintain a bounded fallback for formats that expand when encoded.
+    const HTML_LIMIT: usize = 32 * 1024 * 1024;
+    let mut use_html = !text_only;
     for (i, &id) in ids.iter().enumerate() {
         let (item, parts) = read(id)?;
+        let kind = Content::from(item.kind);
+        content = Some(match content {
+            Some(v) if v != kind => Content::Mixed,
+            _ => kind,
+        });
+        let v = Volume::item(&item);
+        volume.characters += v.characters;
+        volume.images += v.images;
+        volume.files += v.files;
+        if html.len() > HTML_LIMIT {
+            html.clear();
+            use_html = false;
+        }
+        if use_html && i > 0 {
+            html.push_str("<br>");
+        }
         if item.kind == Kind::Files {
             files[i] = super::files::paths(&parts)?;
             originals = true;
+            let names = files[i]
+                .iter()
+                .map(|p| p.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("\r\n");
+            if !plain.is_empty() {
+                plain.push_str("\r\n");
+            }
+            plain.push_str(&names);
+            if use_html {
+                rich::escape(&names, &mut html);
+            }
+            if plain.len() > MAX_TEXT {
+                return Err(LARGE);
+            }
             size += parts[0].1.len();
             if size > MAX_TEXT {
                 return Err(LARGE);
             }
         } else if item.kind == Kind::Image {
+            if text_only {
+                return Err("选区含图片，无法全部转换成纯文本");
+            }
             let data = png(&parts)?;
+            if use_html && html.len() + data.len().div_ceil(3) * 4 < HTML_LIMIT {
+                formatted = true;
+                html.push_str("<img alt=\"图片\" src=\"data:image/png;base64,");
+                STANDARD.encode_string(&data, &mut html);
+                html.push_str("\">");
+            } else {
+                use_html = false;
+                html.clear();
+            }
             size += data.len();
             if size > MAX_CONTENT {
                 return Err(LARGE);
@@ -271,11 +328,20 @@ pub(super) fn prepare(
             }
             files[i].push(scratch.as_mut().unwrap().file(i, "png", &data)?);
         } else {
-            let text = if item.body.is_empty() {
-                item.link
+            let address = if item.kind == Kind::Link {
+                item.link.as_str()
             } else {
-                item.body
+                ""
             };
+            let mut text = item.body;
+            if text.is_empty() {
+                text.push_str(address);
+            } else if ids.len() > 1 && !address.is_empty() && !text.contains(address) {
+                // A browser may supply only the title as Unicode text and the
+                // destination as a separate URL format. A batch loses that format.
+                text.push_str("\r\n");
+                text.push_str(address);
+            }
             if text.is_empty() {
                 return Err("部分富文本没有纯文字，请单独粘贴该条目");
             }
@@ -285,12 +351,24 @@ pub(super) fn prepare(
             if !plain.is_empty() {
                 plain.push_str("\r\n");
             }
+            if use_html {
+                if let Some(doc) = matches!(item.kind, Kind::Rich | Kind::Link)
+                    .then(|| rich::Document::display(&parts, address, MAX_TEXT))
+                    .flatten()
+                    .filter(|d| !d.truncated)
+                {
+                    doc.append_html(&mut html);
+                    formatted = true;
+                } else {
+                    rich::escape(&text, &mut html);
+                }
+            }
             plain.push_str(&text);
             words.push((i, text));
         }
     }
     let mut formats = Vec::with_capacity(2);
-    if originals && !words.is_empty() && scratch.is_none() {
+    if !text_only && originals && !words.is_empty() && scratch.is_none() {
         scratch = Some(Scratch::new(profile)?);
     }
     if let Some(temp) = scratch.as_mut() {
@@ -298,24 +376,29 @@ pub(super) fn prepare(
             files[i].push(temp.file(i, "txt", text.as_bytes())?);
         }
     }
-    if originals || scratch.is_some() {
+    if (!text_only && originals) || scratch.is_some() {
         let paths: Vec<_> = files.into_iter().flatten().collect();
         if paths.len() > super::files::MAX_PATHS {
             return Err(LARGE);
         }
         formats.push((15, file_drop(&paths)));
-        if originals && scratch.is_none() {
-            plain = paths
-                .iter()
-                .map(|p| p.to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("\r\n");
-        }
     }
     if !plain.is_empty() {
         formats.push((13, media::utf16(&plain)));
     }
-    Ok(Payload { formats, scratch })
+    if use_html && formatted && html.len() <= HTML_LIMIT {
+        if let Some(id) = super::native::format_id("HTML Format") {
+            formats.push((id, rich::clipboard_html(&html)));
+        }
+    }
+    // Prefer the complete inline representation in editors. Explorer still
+    // receives CF_HDROP, including the original files, in selection order.
+    Ok(Payload {
+        formats,
+        scratch,
+        content: content.ok_or(EMPTY)?,
+        volume,
+    })
 }
 
 #[cfg(test)]
@@ -345,9 +428,43 @@ mod tests {
     }
     #[test]
     fn text_is_one_ordered_drop() {
-        let data = prepare(&crate::test_output::root(), &[3, 1], read).unwrap();
+        let data = prepare(&crate::test_output::root(), &[3, 1], false, read).unwrap();
         assert_eq!(data.formats, vec![(13, media::utf16("字3😀\r\n字1😀"))]);
         assert!(data.scratch.is_none());
+    }
+    #[test]
+    fn mixed_link_representations_keep_each_address_once() {
+        let address = "https://example.org/view?p=1&lang=zh";
+        let article = |id| {
+            let label = if id == 1 { "远山" } else { address };
+            Ok((
+                Entry {
+                    id,
+                    kind: Kind::Link,
+                    body: label.to_owned(),
+                    link: address.into(),
+                    ..Default::default()
+                },
+                vec![(
+                    "HTML Format".into(),
+                    rich::clipboard_html(&format!("<b>{label}</b>")),
+                )],
+            ))
+        };
+        let data = prepare(&crate::test_output::root(), &[1, 2], false, article).unwrap();
+        assert_eq!(
+            data.formats[0],
+            (13, media::utf16(&format!("远山\r\n{address}\r\n{address}")))
+        );
+        let html = std::str::from_utf8(&data.formats[1].1).unwrap();
+        assert_eq!(
+            html.matches("https://example.org/view?p=1&amp;lang=zh")
+                .count(),
+            2
+        );
+        assert!(html.contains("远山"));
+        let plain = prepare(&crate::test_output::root(), &[1], true, article).unwrap();
+        assert_eq!(plain.formats, vec![(13, media::utf16("远山"))]);
     }
     #[test]
     fn first_concurrent_transfers_share_only_the_parent() {
@@ -358,7 +475,7 @@ mod tests {
             for _ in 0..8 {
                 threads.spawn(|| {
                     start.wait();
-                    let item = prepare(&root, &[2, 1], read).unwrap();
+                    let item = prepare(&root, &[2, 1], false, read).unwrap();
                     let dir = &item.scratch.as_ref().unwrap().dir;
                     assert!(dir.join(LEASE).is_file());
                 });
@@ -371,7 +488,7 @@ mod tests {
     }
     #[test]
     fn mixed_files_are_ordered_and_temporary() {
-        let data = prepare(&crate::test_output::root(), &[3, 2, 1], read).unwrap();
+        let data = prepare(&crate::test_output::root(), &[3, 2, 1], false, read).unwrap();
         let temp = data.scratch.as_ref().unwrap();
         let dir = temp.dir.clone();
         assert_eq!(data.formats[0].0, 15);
@@ -390,6 +507,15 @@ mod tests {
         assert_eq!(fs::read_to_string(paths[0]).unwrap(), "字3😀");
         assert_eq!(fs::read(paths[1]).unwrap(), read(2).unwrap().1[0].1);
         assert_eq!(fs::read_to_string(paths[2]).unwrap(), "字1😀");
+        let (_, html) = data.formats.iter().find(|(id, _)| *id > 0xbfff).unwrap();
+        let html = std::str::from_utf8(html).unwrap();
+        assert!(
+            html.find("字3😀") < html.find("data:image/png;base64,")
+                && html.find("data:image/png;base64,") < html.find("字1😀")
+        );
+        assert_eq!(data.content, Content::Mixed);
+        assert_eq!(data.volume.images, 1);
+        assert!(prepare(&crate::test_output::root(), &[3, 2, 1], true, read).is_err());
         drop(data);
         assert!(!dir.exists());
     }

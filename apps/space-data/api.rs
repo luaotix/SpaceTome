@@ -451,6 +451,15 @@ async fn dispatch(app: Arc<App>, origin: &web_listener::Origin, req: Request) ->
         "/health" => {
             json!({"pid":std::process::id(),"generation":origin.generation,"profile":space_protocol::id(profile),"sqlite":rusqlite::version(),"engine":"rust","version":env!("CARGO_PKG_VERSION"),"edition":space_core::EDITION,"deviceFormat":devices::FORMAT})
         }
+        "/api/activity/clipboard" => {
+            let (start, end) = (arg("start").to_owned(), arg("end").to_owned());
+            if !db::is_day(&start) || !db::is_day(&end) || start > end {
+                return Ok(Status::BAD_REQUEST.into_response());
+            }
+            store
+                .read(move |c| devices::view::clipboard(c, &scope, &start, &end))
+                .await?
+        }
         "/api/activity/inventory" => {
             let root = profile.clone();
             let id = arg("section").to_string();

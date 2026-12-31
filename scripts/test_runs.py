@@ -145,8 +145,8 @@ def _save(root, folder, meta, work, files):
             elif (re.fullmatch(r'pairs-launcher-[^/]+/(?:Modules/(?:Space\w+|Jilu/color)/)?(?:Space\w+\.exe|studio\.(?:css|js))', rel)
                   or re.fullmatch(r'pairs-clip-(?:browser-)?[0-9a-f]{32}/(?:SpaceTome\.exe|Modules/SpaceData/SpaceData\.exe)', rel)):
                 programs[rel] = digest(f)
-            elif (re.fullmatch(r'screens/(?:launch-nord|panel-network|layouts|panel|studio|main|clip|clip-keys|clip-fault|clip-emoji|clip-symbols|clip-tones|clip-phrases|clip-collection|clip-batch|clip-editor|clip-pinned|clip-popup|clip-confirm|clip-general|clip-scope|clip-large|clip-context|clip-reserved|clip-conflict|clip-prefix|clip-slots|clip-light|clip-capture|clip-registered|clip-more|clip-positions|clip-multiple|clip-apps|clip-wide|clip-image-menu|clip-light-keys|clip-files|wake-diagnostics|profile-backups|profile-budget)\.(?:bmp|png)', rel)
-                  or re.fullmatch(r'web-chrome/run-[^/]+/failed\.png', rel)):
+            elif (re.fullmatch(r'screens/(?:launch-nord|panel-network|layouts|panel|studio|main|clip|clip-keys|clip-fault|clip-emoji|clip-symbols|clip-tones|clip-phrases|clip-collection|clip-batch|clip-editor|clip-pinned|clip-popup|clip-confirm|clip-general|clip-scope|clip-large|clip-context|clip-reserved|clip-conflict|clip-prefix|clip-slots|clip-light|clip-capture|clip-registered|clip-more|clip-positions|clip-multiple|clip-apps|clip-wide|clip-image-menu|clip-light-keys|clip-files|clip-default|clip-cards|clip-image-preview|clip-long-preview|clip-icons|clip-rich|clip-custom|clip-display|clip-narrow|clip-zoom|wake-diagnostics|profile-backups|profile-budget)\.(?:bmp|png)', rel)
+                  or re.fullmatch(r'web-chrome/run-[^/]+/(?:failed|clipboard|clipboard-mobile)\.png', rel)):
                 images.append(f)
         # A bounded set of representative frames, even on high-DPI displays.
         for f in sorted(images, key=lambda p: (p.name != 'failed.png', p.name != 'launch-nord.bmp', p)):

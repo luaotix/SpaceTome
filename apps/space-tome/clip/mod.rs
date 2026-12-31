@@ -1,9 +1,12 @@
+mod activity;
+pub(crate) use activity::system_paste;
 mod catalog;
 mod files;
 mod media;
 mod native;
 mod qc;
 mod reveal;
+mod rich;
 #[cfg(test)]
 pub(crate) use reveal::exercise_registrations;
 pub(crate) use reveal::{control, foreground_changed, hotkey};
@@ -30,6 +33,7 @@ use windows_sys::Win32::{
 use worker::{Action, Job, Notice, Queue, Worker};
 
 pub const WAKE: u32 = WM_APP + 126;
+pub const REPORT: u32 = WM_APP + 327;
 pub const OPEN: u32 = WM_APP + 322;
 struct Route {
     queue: Queue,
@@ -97,6 +101,12 @@ fn configure(prefs: Settings, save: bool) -> Output<()> {
             queue: w.queue.clone(),
             settings: Arc::new(live),
         });
+        if previous.recording != prefs.recording
+            || previous.statistics != prefs.statistics
+            || previous.excluded != prefs.excluded
+        {
+            let _ = w.queue.jobs.try_send(Job::ResetSource);
+        }
         PREFS.with(|s| *s.borrow_mut() = prefs);
         Ok(())
     })?;
@@ -116,15 +126,24 @@ fn request(q: Query) -> bool {
     let seq = r.queue.list.fetch_add(1, Ordering::Relaxed) + 1;
     r.queue.jobs.try_send(Job::List(q, seq)).is_ok()
 }
-fn preview(id: i64) {
-    if let Ok(lock) = ROUTE.read() {
-        if let Some(r) = lock.as_ref() {
-            let seq = r.queue.detail.fetch_add(1, Ordering::Relaxed) + 1;
-            if id > 0 {
-                let _ = r.queue.jobs.try_send(Job::Preview(id, seq));
-            }
-        }
+fn card(id: i64) -> Option<u64> {
+    let lock = ROUTE.read().ok()?;
+    let r = lock.as_ref()?;
+    let ticket = r.queue.card.fetch_add(1, Ordering::Relaxed) + 1;
+    if id > 0 {
+        r.queue.jobs.try_send(Job::Card(id, ticket)).ok()?;
     }
+    Some(ticket)
+}
+fn preview(id: i64) -> bool {
+    let Ok(lock) = ROUTE.read() else {
+        return false;
+    };
+    let Some(r) = lock.as_ref() else {
+        return false;
+    };
+    let seq = r.queue.detail.fetch_add(1, Ordering::Relaxed) + 1;
+    id <= 0 || r.queue.jobs.try_send(Job::Preview(id, seq)).is_ok()
 }
 pub struct Session;
 pub fn init(main: HWND) -> Session {
@@ -375,9 +394,10 @@ pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<
             1 => Action::Paste(
                 Pick::Rank(if vk == 48 { 10 } else { vk as u8 - 48 }),
                 target,
+                activity::Via::History,
             ),
             2 => Action::Plain(target),
-            3..=5 => Action::Paste(Pick::Slot(index_key as u8 - 2), target),
+            3..=5 => Action::Paste(Pick::Slot(index_key as u8 - 2), target, activity::Via::Slot),
             _ => Action::Store(index_key as u8 - 5, target),
         };
         route

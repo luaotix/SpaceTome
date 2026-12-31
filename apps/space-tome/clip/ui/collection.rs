@@ -2,10 +2,16 @@
 use super::*;
 impl State {
     pub(super) fn nav_count(&self) -> usize {
-        if self.history.query.shelf.collection() && self.picker.is_none() {
-            self.history.page.labels.len() + 2
-        } else {
-            self.history.page.groups.len()
+        self.history.page.labels.len() + 11
+    }
+    pub(super) fn collect_to(&mut self, shelf: Shelf) {
+        if self.batch.pending.is_some() {
+            self.note("正在选择，请稍后再试");
+            return;
+        }
+        let ids = self.ids();
+        if !ids.is_empty() {
+            self.update(Edit::Collect(ids, shelf));
         }
     }
     pub(super) fn label_name(&self, id: u32) -> &str {
@@ -27,7 +33,13 @@ impl State {
                 .as_ref()
                 .filter(|(e, _)| e.id == self.history.selected)
             else {
-                self.note("请等待内容载入后再编辑");
+                if self.history.selected > 0 {
+                    if super::super::preview(self.history.selected) {
+                        self.history.pending_edit = self.history.selected;
+                    } else {
+                        self.note("剪藏繁忙，请稍后编辑");
+                    }
+                }
                 return;
             };
             if entry.kind == Kind::Image || entry.body.is_empty() {
@@ -115,13 +127,10 @@ impl State {
             }
             Some(Prompt::Label(0)) => {
                 self.shelf(Shelf::Label(id as u32));
-                self.note("已新建收藏标签");
+                self.note("已新建文匣分组");
             }
             Some(Prompt::RemoveLabel(key)) if self.history.query.shelf == Shelf::Label(key) => {
                 self.shelf(Shelf::Favorites)
-            }
-            Some(Prompt::RemoveGroup(key)) if self.history.query.shelf == Shelf::Group(key) => {
-                self.shelf(Shelf::History)
             }
             Some(Prompt::Delete) => {
                 self.clear_marks();
@@ -133,10 +142,18 @@ impl State {
         }
     }
     pub(super) fn remove_text(&self) -> (&'static str, &'static str) {
-        match self.history.query.shelf {
+        match self
+            .batch
+            .removal
+            .as_ref()
+            .map_or(&self.history.query.shelf, |r| &r.0)
+        {
             Shelf::Slots => ("清空独立位置", "只清空关联位置，历史记录和文匣内容保留"),
-            Shelf::Group(_) => ("移出当前分组", "仅移出此分组，保留历史记录和文匣内容"),
-            Shelf::History => ("删除历史记录", "同时移出历史分组，保留文匣和独立位置"),
+            Shelf::Important => ("取消重点收藏", "保留文匣内容、分组和历史记录"),
+            Shelf::Group(_) | Shelf::Label(_) => {
+                ("移出当前分组", "仅移出此分组，保留历史记录和文匣内容")
+            }
+            Shelf::History => ("删除历史记录", "文匣、分组和独立位置中的内容会保留"),
             _ => (
                 "移出文匣",
                 "仅存在于文匣中的短语将被删除，历史和独立位置保留",

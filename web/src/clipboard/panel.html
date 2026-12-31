@@ -1,0 +1,43 @@
+<section id="panel-clipboard" class="source-panel mon clp" role="tabpanel" aria-labelledby="tab-clipboard" hidden>
+  <header class="page-title-block">
+    <div class="page-identity">
+      <span class="page-emblem" aria-hidden="true"><svg class="icon"><use href="#icon-clipboard"/></svg></span>
+      <div><p class="page-kicker">07 / SpaceClip</p><h1>剪贴板活动</h1><p id="clp-range"></p></div>
+    </div>
+    <div id="clp-period" class="mon-actions" role="group" aria-label="统计范围">
+      <button data-span="today" aria-pressed="true">今日</button><button data-span="week">本周</button>
+      <button data-span="month">本月</button><button data-span="year">本年</button>
+      <button data-span="all">总计</button><button data-span="custom">自定义</button>
+    </div>
+  </header>
+  <form id="clp-form" class="mon-actions" hidden>
+    <input type="date" aria-label="起始日期" id="clp-start"><span>至</span><input type="date" aria-label="结束日期" id="clp-end">
+    <button type="submit">查看</button>
+  </form>
+  <p id="clp-status" role="status" hidden></p>
+  <div id="clipboard-overview" class="clp-pair">
+    <section class="clp-card" id="clp-copy"></section>
+    <section class="clp-card" id="clp-paste"></section>
+  </div>
+  <section class="clp-card" id="clipboard-trend">
+    <div class="mon-line"><h2>时间分布</h2><div class="clp-legend"><i></i>复制<i></i>粘贴</div><div class="mon-actions" id="clp-mode">
+      <button data-mode="hour" aria-pressed="true">按小时</button><button data-mode="day" aria-pressed="false">按日</button>
+    </div></div>
+    <div id="clp-chart" tabindex="0" aria-label="复制与粘贴次数，左右方向键查看各时段"></div>
+    <div class="mon-line"><p id="clp-point"></p><p id="clp-average"></p></div>
+    <p id="clp-peak"></p>
+  </section>
+  <div id="clipboard-apps" class="clp-pair">
+    <section class="clp-card"><h2>复制来源</h2><div id="clp-sources"></div></section>
+    <section class="clp-card"><h2>粘贴去向</h2><div id="clp-targets"></div></section>
+  </div>
+  <section class="clp-card" id="clipboard-methods">
+    <h2>剪藏取用</h2><div id="clp-uses"></div>
+    <p>批量粘贴只算一次，取用条数按所选内容计算。纯文本与批量可和入口重叠，拖出单独统计。</p>
+  </section>
+  <details class="clp-card"><summary>如何计算这些数字</summary>
+    <p>剪藏开启记录并启用统计后开始累计。复制按可识别的内容变化计算，重复复制会累计，多种格式和文件预览不会重复计算。文字含富文本，链接单列。</p>
+    <p>粘贴包括剪藏和键控发出的操作，以及根据普通粘贴快捷键推断的次数。无法确认应用最终接收结果，部分右键菜单操作可能漏计。私密内容和排除应用不计入。</p>
+    <p>日均按有记录的自然日计算。仅保存汇总数字和应用名称。清空剪藏历史不会重置这些统计。</p>
+  </details>
+</section>

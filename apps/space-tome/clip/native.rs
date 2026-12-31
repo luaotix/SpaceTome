@@ -29,7 +29,7 @@ const MARK: &str = "SpaceTome.Clipboard.PrivatePaste";
 // Dedicated message-only publisher. Closing a clipboard can synthesize
 // extra formats and advance the sequence again before the listener runs.
 static WRITER: AtomicIsize = AtomicIsize::new(0);
-fn published_here() -> bool {
+pub(super) fn published_here() -> bool {
     let hwnd = unsafe { GetClipboardOwner() };
     hwnd != 0 && hwnd == WRITER.load(Ordering::Acquire) && pid(hwnd) == std::process::id()
 }
@@ -52,7 +52,7 @@ fn name(h: HWND) -> Option<String> {
             .to_owned(),
     )
 }
-fn format_id(name: &str) -> Option<u16> {
+pub(super) fn format_id(name: &str) -> Option<u16> {
     let format = match name {
         "CF_TEXT" => 1,
         "CF_UNICODETEXT" => 13,
@@ -257,6 +257,7 @@ fn capture(
     let primary_format_identity = qc::select_primary_identity(&formats);
     Ok(primary_format_identity.as_ref().map(|_| ()).map(|_| {
         Observation::Formats(CapturedClipboard {
+            statistics_sequence: None,
             observed_ms: chrono::Utc::now().timestamp_millis(),
             formats,
             primary_format_identity,
@@ -312,6 +313,11 @@ impl Target {
             hwnd,
             pid: pid(hwnd),
         }
+    }
+    pub fn application(self) -> Option<String> {
+        (self.pid != 0 && self.pid == pid(self.hwnd))
+            .then(|| name(self.hwnd))
+            .flatten()
     }
     pub fn valid(self) -> bool {
         self.pid != 0
@@ -460,6 +466,10 @@ pub(super) fn copy(owner: &Owner, kind: Kind, parts: &Parts, expected: u32) -> O
     put(&open, data)?;
     Ok(())
 }
+pub(super) fn publish_selection(owner: &Owner, data: Vec<Data>, expected: u32) -> Output<()> {
+    let open = acquire(owner, expected)?;
+    put(&open, data)
+}
 pub(super) fn tool_text(
     owner: &Owner,
     target: Option<Target>,
@@ -504,6 +514,16 @@ pub(super) fn deliver(owner: &Owner, target: Target, expected: u32, data: Vec<Da
     } else {
         "Ctrl+V"
     };
+    // The UI only hands focus back after the job has entered the queue.
+    // A small payload can be ready before that happens. Never wait through
+    // a switch to a different application or bypass the final target checks.
+    for _ in 0..10 {
+        let fg = unsafe { GetForegroundWindow() };
+        if fg == 0 || !super::ui::owns(fg) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
     target.wait()?;
     temporary(
         owner,
@@ -818,7 +838,7 @@ mod tests {
                 .map(|(id, b)| Data::bytes(*id, b).unwrap())
                 .collect::<Vec<_>>()
         };
-        let merged = transfer::prepare(&crate::test_output::root(), &[9, 4], |id| {
+        let merged = transfer::prepare(&crate::test_output::root(), &[9, 4], false, |id| {
             Ok((
                 Entry {
                     id,
@@ -835,7 +855,7 @@ mod tests {
         temporary(&owner, sequence(), files(&merged), || Ok(()), paste).unwrap();
         assert_eq!(string(), "第9条🙂\r\n第4条🙂");
         original();
-        let images = transfer::prepare(&crate::test_output::root(), &[8, 5], |id| {
+        let images = transfer::prepare(&crate::test_output::root(), &[8, 5], false, |id| {
             Ok((
                 Entry {
                     id,

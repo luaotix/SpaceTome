@@ -48,7 +48,7 @@ try {
 <link rel="stylesheet" href="/assets/themes/forest/reading.css">
 <link rel="stylesheet" href="/assets/themes/steampunk/observatory.css">
 <link rel="stylesheet" href="/assets/themes/tide/museum.css">
-<!--desktop-only--><link rel="stylesheet" href="/assets/monitor/view.css"><link rel="stylesheet" href="/assets/sound/view.css"><!--/desktop-only-->
+<!--desktop-only--><link rel="stylesheet" href="/assets/monitor/view.css"><link rel="stylesheet" href="/assets/sound/view.css"><link rel="stylesheet" href="/assets/clipboard/view.css"><!--/desktop-only-->
 <script type="module" src="__ENTRY__"></script>
 </head>
 <body>
@@ -96,7 +96,8 @@ try {
   <g style="display:var(--base-glyph,inline)"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h1m3 0h1m3 0h1m3 0h.1M6 12h1m3 0h1m3 0h1m3 0h.1M7 16h10"/></g>
   <g style="display:var(--desk-glyph,none)" stroke-width="1.55"><rect x="1.5" y="5" width="21" height="14.5" rx="3"/><path d="M5 9h.6m3.7 0h.6m3.8 0h.6m3.7 0h.6M5 12.2h.6m3.7 0h.6m3.8 0h.6m3.7 0h.6"/><path d="M7 16h10" stroke="var(--glyph-inlay, currentColor)" stroke-width="1.9"/></g>
 </symbol>
-<!--desktop-only--><symbol id="icon-sound" viewBox="0 0 24 24"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol><!--/desktop-only-->
+<!--desktop-only--><symbol id="icon-clipboard" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M8 5H5v16h14V5h-3M9 11h6m-6 5h4"/><rect x="8" y="2" width="8" height="5" rx="2"/></g></symbol>
+<symbol id="icon-sound" viewBox="0 0 24 24"><path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol><!--/desktop-only-->
 <!--desktop-only--><symbol id="icon-monitor" viewBox="0 0 24 24">
   <rect x="2" y="4" width="20" height="14" rx="3"/><path d="M2 12h5l3-5 4 8 2-4h6M12 18v3m-4 0h8"/>
 </symbol><!--/desktop-only-->
@@ -186,6 +187,15 @@ try {
     <a href="#sound-compare" data-nav-section="sound-compare" data-nav-page="sound"><span class="nav-track"></span>输入对照</a>
     <a href="#sound-archive" data-nav-section="sound-archive" data-nav-page="sound"><span class="nav-track"></span>应用档案</a>
     <a href="#sound-recent" data-nav-section="sound-recent" data-nav-page="sound"><span class="nav-track"></span>最近发声</a>
+  </div>
+</div>
+<div class="nav-group" data-nav-group="clipboard">
+  <button id="tab-clipboard" class="nav-parent" type="button" role="tab" aria-selected="false" aria-controls="panel-clipboard" aria-expanded="false" data-stats-tab="clipboard" tabindex="-1"><svg class="icon"><use href="#icon-clipboard"/></svg><span>剪贴板活动</span><span class="nav-number">07</span><svg class="icon nav-chevron"><use href="#icon-chevron"/></svg></button>
+  <div class="nav-children" hidden>
+    <a href="#clipboard-overview" data-nav-section="clipboard-overview" data-nav-page="clipboard"><span class="nav-track"></span>复制与粘贴</a>
+    <a href="#clipboard-trend" data-nav-section="clipboard-trend" data-nav-page="clipboard"><span class="nav-track"></span>时间分布</a>
+    <a href="#clipboard-apps" data-nav-section="clipboard-apps" data-nav-page="clipboard"><span class="nav-track"></span>来源与去向</a>
+    <a href="#clipboard-methods" data-nav-section="clipboard-methods" data-nav-page="clipboard"><span class="nav-track"></span>剪藏取用</a>
   </div>
 </div>
 <!--/desktop-only-->
@@ -701,6 +711,7 @@ try {
   __WRITING_PANEL__
   __MONITOR_PANEL__
   __SOUND_PANEL__
+  __CLIPBOARD_PANEL__
   <p id="chart-error" class="notice warning" role="alert" hidden>图表资源未能加载，请按空格＋F6 重新打开统计页。</p>
   <footer class="workspace-footer"><span class="footer-brand"><svg class="icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-jilu"/></svg>__BRAND__ <span class="footer-separator">/</span> 输入活动</span><span class="footer-tail"><span class="footer-note">按下 · 触发 · 写下</span><span id="dawn-signature" class="dawn-signature" aria-hidden="true"><span class="dawn-seal"><i></i><i></i><i></i><i></i></span><span class="dawn-signature-copy">落笔有痕，留白有光</span></span></span>
 </footer>

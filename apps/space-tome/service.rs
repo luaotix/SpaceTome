@@ -191,6 +191,7 @@ pub enum Page {
     Network,
     Writing,
     Sound,
+    Clipboard,
     Storage,
 }
 pub(crate) mod overview;
@@ -877,6 +878,7 @@ fn show_with(
         Page::Network => "monitor-apps",
         Page::Writing => "writing-history",
         Page::Sound => "sound-overview",
+        Page::Clipboard => "clipboard-overview",
         Page::Storage => "activity-storage",
     };
     // Only the lookup may reconnect. Browser launch and navigation are final.

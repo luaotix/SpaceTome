@@ -4,6 +4,7 @@
 pub mod aggregate;
 pub mod bindings;
 pub mod clip;
+pub mod clipboard_stats;
 pub mod engine;
 pub mod function_keys;
 #[cfg(feature = "jilu")]

@@ -9,6 +9,7 @@ fn group(t: &str) -> &'static str {
         "source_days" => "legacy",
         "application_days" => "apps",
         "activity_days" => "days",
+        "clipboard_days" => "clipboard",
         "app_icons" => "icons",
         "shortcut_bindings" | "action_totals" => "space",
         _ if t.starts_with("device_") => "devices",
@@ -184,6 +185,7 @@ const ITEMS: &[(&str, &str, &str)] = &[
     ("receipts", "day", "input_batches"),
     ("days", "day", "activity_days"),
     ("apps", "day", "application_days"),
+    ("clipboard", "day", "clipboard_days"),
     ("legacy", "day", "source_days"),
     ("devices", "day", "device_rows"),
     ("sound", "day", "sound_spans WHERE app<>''"),
@@ -207,6 +209,9 @@ pub fn report(c: &Connection, profile: &Path, scope: &str) -> Result<Value> {
     let sizes = allocation(c, page_size, pages).ok();
     let mut items = vec![];
     for &(id, col, table) in ITEMS {
+        if id == "clipboard" && !clipboard_stats::exists(c)? {
+            continue;
+        }
         if id == "devices" && !devices::enabled(c)? {
             continue;
         }
@@ -264,6 +269,7 @@ pub fn records(c: &Connection, scope: &str, id: &str, export: bool) -> Result<Va
     }
     let (cols,sql)=match id {
         "sound"=>("日期,程序,开始,结束,时长秒","SELECT day,app,printf('%02d:%02d:%02d',start/3600,start%3600/60,start%60),printf('%02d:%02d:%02d',end/3600,end%3600/60,end%60),end-start FROM sound_spans WHERE app<>'' ORDER BY day DESC,start DESC,app"),
+        "clipboard" if clipboard_stats::exists(c)?=>("日期,复制次数,粘贴次数,复制字符数","SELECT day,(SELECT sum(value) FROM json_each(body,'$.copyHours')),(SELECT sum(value) FROM json_each(body,'$.pasteHours')),json_extract(body,'$.characters') FROM clipboard_days ORDER BY day DESC"),
         "days"=>("日期,按键数,打字数","SELECT day,max(json_extract(summary,'$.keyPresses')) FILTER(WHERE source='keystats'),max(json_extract(summary,'$.totalChars')) FILTER(WHERE source='windinput') FROM activity_days GROUP BY day ORDER BY day DESC"),
         "apps"=>("日期,应用,按键数,左键点击","SELECT day,app,json_extract(metrics,'$.KeyPresses'),json_extract(metrics,'$.LeftClicks') FROM application_days ORDER BY day DESC,app"),
         "space"=>("日期,左空格,右空格","SELECT day,left_presses,right_presses FROM space_days ORDER BY day DESC"),

@@ -1,30 +1,6 @@
 use super::*;
 use crate::clip::ui::menu::{Actions, KindOfMenu};
 
-impl Canvas {
-    fn edit_surface(&self, control: HWND, area: B) {
-        if self.dc == 0 {
-            return;
-        }
-        unsafe {
-            let r = area.rect(self.s);
-            let saved = SaveDC(self.dc);
-            if saved == 0 {
-                return;
-            }
-            SetViewportOrgEx(self.dc, r.left, r.top, std::ptr::null_mut());
-            IntersectClipRect(self.dc, 0, 0, r.right - r.left, r.bottom - r.top);
-            SendMessageW(
-                control,
-                WM_PRINT,
-                self.dc as usize,
-                (PRF_CLIENT | PRF_ERASEBKGND) as isize,
-            );
-            RestoreDC(self.dc, saved);
-        }
-    }
-}
-
 impl State {
     pub(super) fn action_list(&self, c: &mut Canvas, m: &Actions) {
         let b = m.bounds(self);
@@ -37,16 +13,7 @@ impl State {
         // A hidden single-line EDIT may return an empty WM_PRINT image.
         if !self.term().is_empty() {
             let field = self.search_box(self.sides().0);
-            c.text(B(field.0, 17, field.2, 41), self.term(), 14, INK, false);
-        }
-        if !self.multiple()
-            && self
-                .history
-                .detail
-                .as_ref()
-                .is_some_and(|(e, _)| e.kind != Kind::Image)
-        {
-            c.edit_surface(self.controls.body, self.body_box(self.sides().1));
+            c.text(B(field.0, 10, field.2, 40), self.term(), 14, INK, false);
         }
         c.hits.clear();
         c.hit(B(0, 0, self.w, self.h), Op::DismissMenu);
@@ -81,6 +48,13 @@ impl State {
             };
             let tint = if ink == INK { MUTED } else { ink };
             c.icon(B(x + 13, ry, 32, line), row.icon, 15, tint);
+            // Keep long key names readable with the largest UI font. Short
+            // hints leave space for labels such as “移出当前分组”.
+            let hint_width = if row.hint.chars().count() > 8 {
+                self.style.size(12) * 6 + 5
+            } else {
+                79
+            };
             let right = if row.hint.is_empty() {
                 if row.branch() || row.checked {
                     48
@@ -88,7 +62,7 @@ impl State {
                     20
                 }
             } else {
-                91
+                hint_width + 25
             };
             c.text(
                 B(x + 49, ry, w - 49 - right, line),
@@ -101,7 +75,7 @@ impl State {
                 c.icon(B(x + w - 42, ry, 30, line), "\u{e76c}", 12, MUTED);
             } else if !row.hint.is_empty() {
                 c.label(
-                    B(x + w - 98, ry, 79, line),
+                    B(x + w - 19 - hint_width, ry, hint_width, line),
                     &row.hint,
                     12,
                     if row.checked { TEAL } else { MUTED },

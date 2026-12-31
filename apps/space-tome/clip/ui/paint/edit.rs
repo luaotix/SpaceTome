@@ -10,11 +10,11 @@ impl State {
         let (name, desc, second, ok, icon) = match p {
             Prompt::Label(id) => (
                 if id == 0 {
-                    "新建收藏标签"
+                    "新建文匣分组"
                 } else {
-                    "重命名标签"
+                    "重命名分组"
                 },
-                "在主面板搜索标签名可以直接进入文匣。",
+                "在主面板搜索分组名可以直接进入文匣。",
                 "",
                 "保存",
                 "\u{e8ec}",
@@ -22,9 +22,9 @@ impl State {
             Prompt::RemoveLabel(id) => {
                 subtitle = format!("「{}」", self.label_name(id));
                 (
-                    "移除标签",
+                    "移除分组",
                     subtitle.as_str(),
-                    "标签下的内容仍保留在文匣中。",
+                    "分组下的内容仍保留在文匣中。",
                     "移除",
                     "\u{e74d}",
                 )
@@ -35,13 +35,6 @@ impl State {
                 "已配置的剪藏快捷键也会随之生效。",
                 "开始记录",
                 "\u{e77f}",
-            ),
-            Prompt::NewGroup => (
-                "新建分组",
-                "输入分组名称，便于整理历史内容。",
-                "",
-                "创建",
-                "\u{e8b7}",
             ),
             Prompt::Rename(_) => (
                 "修改标题",
@@ -56,28 +49,11 @@ impl State {
                 title = format!("{action}  ·  {count} 条");
                 let (button, warning) = match self.history.query.shelf {
                     Shelf::History => ("删除", "删除后无法撤销。"),
-                    Shelf::Group(_) => ("移出", ""),
+                    Shelf::Group(_) | Shelf::Label(_) => ("移出", ""),
                     Shelf::Slots => ("清空", ""),
                     _ => ("移除", "请确认选中范围。"),
                 };
                 (title.as_str(), detail, warning, button, "\u{e74d}")
-            }
-            Prompt::RemoveGroup(g) => {
-                let group = self
-                    .history
-                    .page
-                    .groups
-                    .iter()
-                    .find(|v| v.0 == g)
-                    .map_or("", |v| v.1.as_str());
-                subtitle = format!("「{group}」");
-                (
-                    "移除分组",
-                    subtitle.as_str(),
-                    "原有历史记录和文匣内容会保留。",
-                    "移除",
-                    "\u{e74d}",
-                )
             }
             Prompt::Slot(n, item) => {
                 title = format!("{}位置 {n}", if item == 0 { "清空" } else { "替换" });
@@ -97,7 +73,7 @@ impl State {
         };
         let danger = matches!(
             p,
-            Prompt::RemoveGroup(_) | Prompt::RemoveLabel(_) | Prompt::Delete | Prompt::Slot(..)
+            Prompt::RemoveLabel(_) | Prompt::Delete | Prompt::Slot(..)
         );
         c.icon(B(x, y, 29, 40), icon, 19, if danger { ALERT } else { TEAL });
         c.text(B(x + 37, y, w - 37, 40), name, 19, INK, true);

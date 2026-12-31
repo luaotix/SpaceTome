@@ -9,7 +9,7 @@ pub(super) enum KindOfMenu {
     Slots,
     Groups,
     Label(u32),
-    Group(i64),
+    Collection,
 }
 #[derive(Clone, Copy)]
 pub(super) enum Command {
@@ -17,7 +17,6 @@ pub(super) enum Command {
     Task(Prompt),
     Slot(u8),
     Tag(u32),
-    Group(i64),
     Parent,
 }
 pub(super) struct Row {
@@ -57,8 +56,7 @@ impl Row {
     pub fn destructive(&self) -> bool {
         matches!(
             self.command,
-            Command::Run(Op::Delete)
-                | Command::Task(Prompt::RemoveGroup(_) | Prompt::RemoveLabel(_))
+            Command::Run(Op::Delete) | Command::Task(Prompt::RemoveLabel(_))
         )
     }
     pub fn branch(&self) -> bool {
@@ -105,36 +103,39 @@ impl State {
         match kind {
             Label(id) => {
                 rows.push(Row::new(
-                    "重命名标签",
+                    "重命名分组",
                     "\u{e70f}",
                     Command::Task(Prompt::Label(id)),
                 ));
                 rows.push(
                     Row::new(
-                        "移除标签",
+                        "移除分组",
                         "\u{e74d}",
                         Command::Task(Prompt::RemoveLabel(id)),
                     )
                     .split(),
                 );
             }
-            Group(id) => {
-                rows.push(Row::op("查看分组", "\u{e8b7}", Op::Group(id)));
-                rows.push(
-                    Row::new(
-                        "移除分组",
-                        "\u{e74d}",
-                        Command::Task(Prompt::RemoveGroup(id)),
-                    )
-                    .split(),
-                );
+            Collection => {
+                rows.push(Row::op("新建短语", "\u{e70f}", Op::NewPhrase).key("Ctrl + N"));
+                rows.push(Row::op("新建分组", "\u{e710}", Op::NewLabel));
+                rows.push(Row::op("全部文匣", "\u{e734}", Op::Favorites).split());
+                rows.push(Row::op("重点收藏", "\u{e735}", Op::Important));
+                rows.push(Row::op("未分类", "\u{e8ec}", Op::Untagged));
+                for (id, label, _) in &self.history.page.labels {
+                    rows.push(Row::op(label, "\u{f12b}", Op::Label(*id)));
+                }
             }
             Selection => {
                 rows.push(Row::op("批量粘贴", "\u{e77f}", Op::Paste).key("Enter"));
                 let (images, known) = self.batch_images();
-                if !images {
-                    rows.push(Row::op("合并复制文字", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
-                }
+                rows.push(Row::op("纯文本粘贴", "\u{e8e4}", Op::PastePlain).key("Ctrl + Enter"));
+                rows.push(
+                    Row::op("反转所选顺序", "\u{e8cb}", Op::Reverse).marked(self.batch.reverse),
+                );
+                rows.push(Row::op("合并复制", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
+                rows.push(Row::op("收藏到文匣", "\u{e734}", Op::Collect).split());
+                rows.push(Row::op("加入文匣分组", "\u{f12b}", Op::Groups));
                 if images || !known {
                     rows.push(Row::op("导出所选图片", "\u{e896}", Op::Export));
                 }
@@ -171,34 +172,28 @@ impl State {
                         rows.push(r);
                     }
                 } else if kind == Groups {
-                    let mut add = if fav {
-                        Row::op("新建标签", "\u{e710}", Op::NewLabel)
-                    } else {
-                        Row::op("新建分组", "\u{e710}", Op::NewGroup)
-                    };
+                    let mut add = Row::op("新建分组", "\u{e710}", Op::NewLabel);
                     add.divider = parent.is_some();
                     rows.push(add);
-                    if fav {
-                        for (key, name, _) in &self.history.page.labels {
-                            rows.push(
-                                Row::new(name, "\u{e8ec}", Command::Tag(*key))
-                                    .marked(e.labels.contains(key)),
-                            );
-                        }
-                    } else {
-                        for (id, name, _) in &self.history.page.groups {
-                            rows.push(
-                                Row::new(name, "\u{e8b7}", Command::Group(*id))
-                                    .marked(e.groups.contains(id)),
-                            );
-                        }
+                    for (key, name, _) in &self.history.page.labels {
+                        rows.push(
+                            Row::new(name, "\u{f12b}", Command::Tag(*key))
+                                .marked(!self.multiple() && e.labels.contains(key)),
+                        );
                     }
                 } else {
                     rows.push(Row::op("粘贴", "\u{e77f}", Op::Paste).key("Enter"));
+                    if e.kind != Kind::Image {
+                        rows.push(
+                            Row::op("纯文本粘贴", "\u{e8e4}", Op::PastePlain).key("Ctrl + Enter"),
+                        );
+                    }
                     rows.push(Row::op("复制", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
                     if e.kind == Kind::Image {
                         rows.push(Row::op("导出图片", "\u{e896}", Op::Export));
                     }
+                    rows.push(Row::op("内容预览", "\u{e890}", Op::Preview).key("F3"));
+                    rows.push(Row::op("只看此来源", "\u{e721}", Op::FilterSource));
                     if fav {
                         rows.push(
                             Row::op(
@@ -212,7 +207,7 @@ impl State {
                             )
                             .split(),
                         );
-                        rows.push(Row::op("收藏标签", "\u{e8ec}", Op::Tags));
+                        rows.push(Row::op("文匣分组", "\u{e8ec}", Op::Tags));
                     } else {
                         rows.push(
                             Row::op(
@@ -226,10 +221,10 @@ impl State {
                             )
                             .split(),
                         );
-                        rows.push(Row::op("设置分组", "\u{e8b7}", Op::Groups));
+                        rows.push(Row::op("加入文匣分组", "\u{f12b}", Op::Groups));
                     }
                     rows.push(Row::op("独立存储", "\u{e8f1}", Op::SlotList));
-                    if fav && e.kind != Kind::Image {
+                    if !matches!(e.kind, Kind::Image | Kind::Files) {
                         rows.push(
                             Row::op(
                                 if e.manual {
@@ -266,6 +261,7 @@ impl State {
         if self.editor.prompt.is_some() || self.settings || self.busy || self.editor.writing {
             return;
         }
+        self.close_preview();
         let rows = self.actions(kind, parent);
         if rows.is_empty() {
             return;
@@ -295,6 +291,7 @@ impl State {
         let kind = match op {
             Op::Groups | Op::Tags => KindOfMenu::Groups,
             Op::SlotList => KindOfMenu::Slots,
+            _ if self.multiple() => KindOfMenu::Selection,
             _ => KindOfMenu::Item,
         };
         self.open_menu(kind, anchor, None);
@@ -309,7 +306,15 @@ impl State {
     fn parent_menu(&mut self) {
         let Some(m) = self.menu.as_ref() else { return };
         if let Some(i) = m.parent {
-            self.open_menu(KindOfMenu::Item, m.anchor, None);
+            self.open_menu(
+                if self.multiple() {
+                    KindOfMenu::Selection
+                } else {
+                    KindOfMenu::Item
+                },
+                m.anchor,
+                None,
+            );
             if let Some(m) = self.menu.as_mut() {
                 m.focus = Some(i);
             }
@@ -350,13 +355,14 @@ impl State {
                 }
             }
             Command::Tag(key) => {
-                if let Some(e) = self.item().filter(|e| e.id == target) {
-                    self.update(Edit::Tag(e.id, key, !e.labels.contains(&key)));
-                }
-            }
-            Command::Group(g) => {
-                if let Some(e) = self.item().filter(|e| e.id == target) {
-                    self.update(Edit::Group(e.id, g, !e.groups.contains(&g)));
+                if !self.multiple()
+                    && self
+                        .item()
+                        .is_some_and(|e| e.id == target && e.labels.contains(&key))
+                {
+                    self.update(Edit::Tag(target, key, false));
+                } else {
+                    self.collect_to(Shelf::Label(key));
                 }
             }
             Command::Parent => {}

@@ -245,6 +245,8 @@ pub struct SourceApplication {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CapturedClipboard {
+    // Local-only correlation for a permitted snapshot. Never persisted.
+    pub statistics_sequence: Option<u32>,
     pub observed_ms: i64,
     pub formats: Vec<RawFormat>,
     pub primary_format_identity: Option<(String, String)>,

@@ -233,6 +233,7 @@ mod tests {
 
     fn text(value: &str) -> CapturedClipboard {
         CapturedClipboard {
+            statistics_sequence: None,
             observed_ms: 0,
             formats: vec![RawFormat::captured(
                 "windows",
@@ -818,6 +819,7 @@ mod tests {
     fn progressive_writes_before_confirmation_emit_only_the_complete_capture() {
         let now = Instant::now();
         let file_only = CapturedClipboard {
+            statistics_sequence: None,
             observed_ms: 0,
             formats: vec![RawFormat::captured(
                 "windows",

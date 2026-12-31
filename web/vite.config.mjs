@@ -26,6 +26,7 @@ function shell(entry, out) {
     .replace('__KEYSTATS_PANEL__', () => read('src/keystats-panel.html'))
     .replace('__TEXT_PANEL__', () => read('src/text-panel.html'))
     .replace('__WRITING_PANEL__', () => read('src/writing-panel.html'))
+    .replace('__CLIPBOARD_PANEL__', () => read('src/clipboard/panel.html'))
     .replace('__SOUND_PANEL__', () => read('src/sound/panel.html'))
     .replace('__MONITOR_PANEL__', () => read('src/monitor/panel.html'))
     .replace('__SHORTCUT_ACTIONS__', () => catalog)

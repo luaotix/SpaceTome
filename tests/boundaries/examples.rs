@@ -367,6 +367,22 @@ fn releasing_a_subscription_and_waking_a_disabled_worker_are_required() {
 }
 
 #[test]
+fn clipboard_counters_share_a_bounded_delivery() {
+    let path = "apps/space-tome/clip/activity.rs";
+    let sample = "fn checkpoint() {
+        if self.deadline.take().is_none() || !job.is_finished() { return; }
+        self.stage(root)?;
+        let deliver = move || async move { space_transport::drain_pending(&root).await };
+        if wait { rt.block_on(tokio::time::timeout(limit, deliver())); }
+        else { self.sending = Some(rt.spawn(deliver())); }
+    }";
+    assert!(check(path, sample).is_empty());
+    for guard in ["self.deadline.take()", "job.is_finished()", "self.stage(root)", "tokio::time::timeout"] {
+        assert!(!check(path, &sample.replace(guard, "missing")).is_empty());
+    }
+}
+
+#[test]
 fn clipboard_cleanup_waits_for_events_without_an_idle_timer() {
     let path = "apps/space-data/clip/retention/queue.rs";
     let ok = "async fn worker() {

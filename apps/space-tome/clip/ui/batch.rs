@@ -7,20 +7,27 @@ use std::collections::BTreeSet;
 #[derive(Default)]
 pub(super) struct Selection {
     pub marked: BTreeSet<i64>,
+    pub reverse: bool,
     pub pending: Option<(u64, bool)>,
     // The list may be refreshed while a confirmation or folder dialog is open.
     pub removal: Option<(Shelf, Vec<i64>)>,
     export: Option<(Query, Vec<i64>)>,
-    anchor: i64,
+    pub(super) anchor: i64,
+    pub(super) extend_page: bool,
     seq: u64,
     press: Option<(i32, i32, i64, bool)>,
     dragging: Option<u64>,
+    lifted: bool,
+    deferred: Option<i64>,
 }
 
 impl State {
     pub(super) fn clear_marks(&mut self) {
+        self.cancel_collapse();
         self.batch.marked.clear();
+        self.batch.reverse = false;
         self.batch.anchor = 0;
+        self.batch.extend_page = false;
         self.batch.pending = None;
     }
     pub(super) fn batch_images(&self) -> (bool, bool) {
@@ -54,7 +61,6 @@ impl State {
         self.clear_marks();
         self.batch.anchor = id;
         self.choose(id);
-        self.layout();
     }
     pub(super) fn range(&mut self, ends: Option<(i64, i64)>, add: bool) {
         self.batch.seq += 1;
@@ -122,9 +128,9 @@ impl State {
             id
         };
         self.choose(focus);
-        self.layout();
     }
     pub(super) fn press_row(&mut self, x: i32, y: i32, id: i64, flags: usize) {
+        self.cancel_collapse();
         let ctrl = flags & 8 != 0;
         let shift = flags & 4 != 0;
         let collapse = !ctrl && !shift && self.multiple() && self.batch.marked.contains(&id);
@@ -136,9 +142,41 @@ impl State {
             SetCapture(self.hwnd());
         }
     }
+    pub(super) fn cancel_collapse(&mut self) {
+        if self.batch.deferred.take().is_some() {
+            unsafe {
+                KillTimer(self.hwnd(), window::MULTI);
+            }
+        }
+    }
+    pub(super) fn collapse_selection(&mut self) {
+        let id = self.batch.deferred;
+        self.cancel_collapse();
+        if let Some(id) = id
+            .filter(|id| self.batch.marked.contains(id) && self.list_view() && self.menu.is_none())
+        {
+            self.select_one(id);
+        }
+    }
+    pub(super) fn drop_at(&mut self, hit: Option<Op>) {
+        let onto = if self.batch.lifted && self.batch.dragging.is_none() {
+            match hit {
+                Some(Op::Label(k)) => Some(Shelf::Label(k)),
+                Some(Op::Favorites) => Some(Shelf::Favorites),
+                Some(Op::Important) => Some(Shelf::Important),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.end_pointer(true);
+        if let Some(target) = onto {
+            self.collect_to(target);
+        }
+    }
     pub(super) fn end_pointer(&mut self, click: bool) {
         let press = self.batch.press.take();
-        let dragged = self.batch.dragging.take().is_some();
+        let dragged = self.batch.dragging.take().is_some() | std::mem::take(&mut self.batch.lifted);
         unsafe {
             if GetCapture() == self.hwnd() {
                 ReleaseCapture();
@@ -146,7 +184,11 @@ impl State {
         }
         if click && !dragged {
             if let Some((_, _, id, true)) = press {
-                self.select_one(id);
+                // Windows dispatches the first button-up before WM_LBUTTONDBLCLK.
+                self.batch.deferred = Some(id);
+                unsafe {
+                    SetTimer(self.hwnd(), window::MULTI, GetDoubleClickTime(), None);
+                }
             }
         }
     }
@@ -162,6 +204,16 @@ impl State {
             && self.batch.dragging.is_none()
             && self.batch.pending.is_none()
         {
+            let over = self.hit(x, y);
+            if !self.batch.lifted || self.hot != over {
+                self.cards.hover = 0;
+                self.hot = over;
+                self.invalidate();
+            }
+            self.batch.lifted = true;
+            if x >= 0 && y >= 0 && x < self.w && y < self.h {
+                return true;
+            }
             self.batch.seq += 1;
             self.batch.dragging = Some(self.batch.seq);
             self.transfer(Method::Drag(self.batch.seq));
@@ -182,7 +234,13 @@ impl State {
             self.note("请先在目标应用中打开剪藏，或直接拖出所选内容");
             return;
         }
-        if self.submit(Job::Transfer(self.history.query.clone(), ids, method)) && paste {
+        if self.submit(Job::Transfer(
+            self.history.query.clone(),
+            ids,
+            method,
+            self.batch.reverse,
+        )) && paste
+        {
             self.return_to_target();
         }
     }
@@ -201,7 +259,7 @@ impl State {
         }
     }
     pub(super) fn gestures(&self) -> bool {
-        self.busy || self.batch.press.is_some()
+        self.busy || self.splitting || self.batch.press.is_some()
     }
 }
 
@@ -216,7 +274,12 @@ pub(super) fn choose_dir(h: HWND) {
     with(|s| {
         s.busy = false;
         if let (Some(path), Some((query, ids))) = (folder, s.batch.export.take()) {
-            s.submit(Job::Transfer(query, ids, Method::Export(path.into())));
+            s.submit(Job::Transfer(
+                query,
+                ids,
+                Method::Export(path.into()),
+                false,
+            ));
         }
         s.invalidate();
     });
@@ -241,7 +304,7 @@ pub(super) fn drag(seq: u64, ids: Vec<i64>, data: Payload) {
         s.busy = false;
         match result {
             Ok(true) => {
-                s.submit(Job::Dragged(ids, data.scratch));
+                s.submit(Job::dragged(ids, data.scratch));
                 if s.pinned {
                     s.note("已拖出所选内容");
                 } else {

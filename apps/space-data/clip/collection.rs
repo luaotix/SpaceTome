@@ -173,9 +173,59 @@ pub(super) fn label(db: &Connection, id: u32, name: &str) -> Result<i64> {
 impl Archive {
     pub(super) fn sync_collection(&mut self) {
         if let Some(root) = self.profile.clone() {
-            self.import_failed = self.import_library(&root).is_err();
+            self.import_failed = self
+                .import_library(&root)
+                .and_then(|_| self.merge_groups())
+                .is_err();
             self.refresh_index();
         }
+    }
+    // Keep all references to the original items, including ranks and slots.
+    // A restored history-only v1/v2 backup can bring in more old groups later.
+    fn merge_groups(&mut self) -> Result<()> {
+        if !self.db.prepare("SELECT 1 FROM tags LIMIT 1")?.exists([])? {
+            return Ok(());
+        }
+        let t = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let groups = t
+            .prepare("SELECT id,name FROM tags ORDER BY id")?
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let start = next(&t)?;
+        t.execute(
+            "INSERT INTO favorite_meta(item,position)
+             SELECT id,?1+row_number() OVER(ORDER BY recent,id) FROM items
+             WHERE id IN(SELECT item FROM members) AND id NOT IN(SELECT item FROM favorite_meta)",
+            [start],
+        )?;
+        t.execute(
+            "UPDATE items SET starred=1 WHERE id IN(SELECT item FROM members)",
+            [],
+        )?;
+        for (tag, name) in groups {
+            let existing = t
+                .query_row(
+                    "SELECT id FROM favorite_labels WHERE name=?1 COLLATE NOCASE
+                 ORDER BY name=?1 DESC,position LIMIT 1",
+                    [&name],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?;
+            let key = match existing {
+                Some(key) => key,
+                None => label(&t, 0, &name)?,
+            };
+            t.execute(
+                "INSERT OR IGNORE INTO favorite_links(item,label)
+                 SELECT item,?2 FROM members WHERE tag=?1",
+                params![tag, key],
+            )?;
+        }
+        t.execute("DELETE FROM tags", [])?;
+        t.commit()?;
+        Ok(())
     }
     fn import_library(&mut self, root: &Path) -> Result<()> {
         if self.imported()? {
@@ -258,6 +308,36 @@ impl Archive {
     }
 }
 
+pub(super) fn collect(db: &Connection, ids: &[i64], target: &Shelf) -> Result<()> {
+    ensure!(
+        !ids.is_empty()
+            && matches!(
+                target,
+                Shelf::Label(_) | Shelf::Favorites | Shelf::Important
+            )
+    );
+    let mut position = next(db)?;
+    let mut set = db.prepare_cached("UPDATE items SET starred=1 WHERE id=?")?;
+    let mut add =
+        db.prepare_cached("INSERT OR IGNORE INTO favorite_meta(item,position) VALUES(?1,?2)")?;
+    let mut link =
+        db.prepare_cached("INSERT OR IGNORE INTO favorite_links(item,label) VALUES(?1,?2)")?;
+    for &id in ids.iter().rev() {
+        ensure!(id > 0 && set.execute([id])? == 1);
+        position += add.execute(params![id, position])? as i64;
+        match target {
+            Shelf::Label(key) => {
+                link.execute(params![id, key])?;
+            }
+            Shelf::Important => {
+                db.execute("UPDATE favorite_meta SET important=1 WHERE item=?", [id])?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn remove(db: &Connection, ids: &[i64], shelf: &Shelf) -> Result<()> {
     ensure!(!ids.is_empty());
     let mut seen = HashSet::new();
@@ -266,7 +346,14 @@ pub(super) fn remove(db: &Connection, ids: &[i64], shelf: &Shelf) -> Result<()> 
             continue;
         }
         ensure!(id > 0);
-        if shelf.collection() {
+        if let Shelf::Label(key) = shelf {
+            db.execute(
+                "DELETE FROM favorite_links WHERE item=?1 AND label=?2",
+                params![id, key],
+            )?;
+        } else if *shelf == Shelf::Important {
+            db.execute("UPDATE favorite_meta SET important=0 WHERE item=?", [id])?;
+        } else if shelf.collection() {
             star(db, id, false)?;
         } else if *shelf == Shelf::Slots {
             db.execute("DELETE FROM slots WHERE item=?", [id])?;
@@ -326,6 +413,23 @@ mod tests {
         );
         assert!(p.items[0].manual && p.items[0].important && p.storage_bytes > 0);
         assert_eq!(p.items[0].labels, [91, 4294967294]);
+        a.db.execute(
+            "UPDATE items SET source='我的收藏' WHERE id=?",
+            [p.items[0].id],
+        )
+        .unwrap();
+        let (Reply::Page(phrases), _) = a
+            .list(Query {
+                shelf: Shelf::Favorites,
+                source: Some("文匣".into()),
+                ..Default::default()
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(phrases.total, 2);
+        assert!(phrases.items.iter().all(|item| item.source == "文匣"));
         assert_eq!(view(&a, Shelf::Label(91)).items[0].id, p.items[0].id);
         assert_eq!(view(&a, Shelf::Important).total, 1);
         assert_eq!(view(&a, Shelf::Untagged).total, 2);
@@ -363,6 +467,48 @@ mod tests {
         assert_eq!(view(&a, Shelf::Favorites).total, 1);
         assert_eq!(a.pick(Pick::Slot(2)).unwrap(), Some(1));
         assert_eq!(a.pick(Pick::Id(id)).unwrap(), None);
+    }
+    #[test]
+    fn legacy_groups_merge_once_and_rollback_keeps_both_memberships() {
+        let mut a = Archive::new(Connection::open_in_memory().unwrap()).unwrap();
+        a.import_once(Some(br#"{"tags":["Draft"],"tag_ids":[57],"rows":[]}"#))
+            .unwrap();
+        let id = super::super::tests::save(&mut a, 71, 0);
+        update(&mut a, Edit::Slot(1, id));
+        for name in ["draft", "空组", "第二组"] {
+            update(&mut a, Edit::Create(name.into()));
+        }
+        for g in [1, 3] {
+            update(&mut a, Edit::Group(id, g, true));
+        }
+        a.db.execute_batch("CREATE TRIGGER failed BEFORE INSERT ON favorite_links BEGIN SELECT RAISE(ABORT,'stop'); END").unwrap();
+        assert!(a.merge_groups().is_err());
+        assert_eq!(view(&a, Shelf::History).groups.len(), 3);
+        assert_eq!(view(&a, Shelf::Favorites).total, 0);
+        a.db.execute_batch("DROP TRIGGER failed").unwrap();
+        a.merge_groups().unwrap();
+        a.merge_groups().unwrap();
+        let p = view(&a, Shelf::History);
+        assert_eq!(p.items[0].rank, 1);
+        assert_eq!(p.slots[0], id);
+        assert!(p.groups.is_empty());
+        assert_eq!(p.labels.len(), 3);
+        assert_eq!(p.labels[0], (57, "Draft".into(), 1));
+        assert_eq!(p.labels[1].2, 0);
+        assert_eq!(p.items[0].labels.len(), 2);
+        update(&mut a, Edit::Remove(vec![id], Shelf::Label(57)));
+        assert_eq!(view(&a, Shelf::Favorites).total, 1);
+        assert_eq!(view(&a, Shelf::Label(57)).total, 0);
+        assert!(a
+            .apply(
+                Command::Update(Edit::Collect(vec![99, id], Shelf::Label(57))),
+                vec![]
+            )
+            .is_err());
+        assert_eq!(view(&a, Shelf::Label(57)).total, 0);
+        update(&mut a, Edit::Collect(vec![id], Shelf::Important));
+        assert_eq!(view(&a, Shelf::Important).total, 1);
+        assert_eq!(view(&a, Shelf::History).items[0].rank, 1);
     }
     #[test]
     fn cross_page_selection_and_rollback_on_invalid_item() {

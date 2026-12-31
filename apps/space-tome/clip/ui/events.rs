@@ -24,26 +24,34 @@ impl State {
         }
         let prefs = super::super::settings();
         let content = match op {
-            Op::Select(id) => {
-                let Some(item) = self.history.page.items.iter().find(|e| e.id == id) else {
-                    return;
-                };
-                let mut hint = Content::new(&item.title);
-                if item.rank > 0 && prefs.hotkeys && prefs.recording && prefs.keys[1].mods != 0 {
-                    hint = hint.keys(
-                        prefs.keys[1]
-                            .label(true)
-                            .replace("1–0", &(item.rank % 10).to_string()),
-                    );
-                }
-                hint.detail("双击粘贴，Ctrl 多选，Shift 连选，按住可拖出")
+            Op::Select(_) => return,
+            Op::Divider => Content::new("拖动调整侧栏宽度").detail("双击恢复默认宽度"),
+            Op::Report => {
+                Content::new("在迹录中查看剪贴板统计").detail("包含可识别的快捷键粘贴估算")
             }
-            Op::Group(id) => {
-                let Some((_, name, _)) = self.history.page.groups.iter().find(|v| v.0 == id) else {
-                    return;
-                };
-                Content::new(name).detail("右键可移除分组")
+            Op::Collapse => Content::new("收起或展开侧栏"),
+            Op::CollectionMenu => Content::new("文匣与分组"),
+            Op::Reverse => Content::new("切换顺序").detail(if self.batch.reverse {
+                "当前从下到上"
+            } else {
+                "当前从上到下"
+            }),
+            Op::Card(id, action) => {
+                use super::actions::CardOp::*;
+                Content::new(match action {
+                    Star => "收藏或移出文匣",
+                    Copy => "复制",
+                    Paste => "粘贴",
+                    Delete => self.remove_text().0,
+                    Source => "只看此来源",
+                    Preview => "完整预览",
+                    More => "更多操作",
+                    Edit => "编辑文字或标题",
+                    Expand if self.cards.expanded == id => "收起内容",
+                    Expand => "展开更多行",
+                })
             }
+            Op::Tab(n) => Content::new(["历史记录", "文字", "图片", "链接", "文件"][n as usize]),
             Op::Cell(i) => {
                 let Some(p) = self.picker.as_ref() else {
                     return;
@@ -70,11 +78,11 @@ impl State {
                 "常驻窗口，切换应用时保留"
             })
             .keys(crate::shortcuts::pin_binding().label()),
-            Op::Label(id) => Content::new(self.label_name(id)).detail("右键重命名或移除标签"),
+            Op::Label(id) => Content::new(self.label_name(id)).detail("右键重命名或移除分组"),
             Op::EditPhrase => Content::new("编辑短语").keys("Ctrl + E"),
             Op::NewPhrase => Content::new("新建文匣短语").keys("Ctrl + N"),
-            Op::NewLabel => Content::new("新建收藏标签").keys("Ctrl + Shift + N"),
-            Op::Tags => Content::new("添加或移除收藏标签"),
+            Op::NewLabel => Content::new("新建文匣分组").keys("Ctrl + Shift + N"),
+            Op::Tags => Content::new("添加或移除文匣分组"),
             Op::Mark => Content::new("切换重点收藏"),
             Op::Export => Content::new("将选中的图片导出到文件夹"),
             Op::Unselect => Content::new("取消多选").keys("Esc"),
@@ -92,7 +100,6 @@ impl State {
             } else {
                 "收藏到文匣"
             }),
-            Op::NewGroup => Content::new("新建分组"),
             Op::Groups => Content::new("加入或移出分组"),
             Op::More => Content::new("独立存储与更多操作"),
             Op::Delete => Content::new(self.remove_text().0)
@@ -138,9 +145,13 @@ impl State {
                     || op != Op::Favorites
                         && (!prefs.hotkeys || op == Op::History && !prefs.recording)
                 {
-                    return;
+                    if self.sides().0 != layout::ICONS {
+                        return;
+                    }
+                    Content::new(name)
+                } else {
+                    Content::new(name).keys(key)
                 }
-                Content::new(name).keys(key)
             }
             Op::Clear => Content::new("清空搜索"),
             _ => return,
@@ -193,7 +204,7 @@ impl State {
             HTCLIENT
         }
     }
-    fn hit(&self, x: i32, y: i32) -> Option<Op> {
+    pub(super) fn hit(&self, x: i32, y: i32) -> Option<Op> {
         self.hits
             .iter()
             .rev()
@@ -205,15 +216,34 @@ impl State {
         if self.busy || self.editor.writing {
             return;
         }
+        if self.splitting {
+            if msg == WM_LBUTTONUP || (msg == WM_MOUSEMOVE && flags & 1 == 0) {
+                self.splitting = false;
+                unsafe {
+                    if GetCapture() == self.hwnd() {
+                        ReleaseCapture();
+                    }
+                }
+                self.layout();
+                self.save_geometry(false);
+            } else if msg == WM_MOUSEMOVE {
+                let value = layout::sidebar(self.w, x);
+                if value != self.sidebar {
+                    self.sidebar = value;
+                    self.layout();
+                }
+            }
+            return;
+        }
         if msg == WM_LBUTTONUP {
-            self.end_pointer(true);
+            self.drop_at(self.hit(x, y));
             return;
         }
         if msg == WM_MOUSEMOVE && self.moving(x, y, flags) {
             return;
         }
         // Messages may arrive between an invalidation and WM_PAINT.
-        if msg != WM_MOUSEMOVE {
+        if msg != WM_MOUSEMOVE || self.hits.is_empty() {
             self.rebuild_hits();
         }
         let hit = self.hit(x, y);
@@ -222,10 +252,20 @@ impl State {
                 if let Some(m) = self.menu.as_mut() {
                     m.focus = None;
                 }
+                self.close_preview();
                 self.hot = hit;
+                self.cards.hover = match hit {
+                    Some(Op::Select(id) | Op::Card(id, _)) => id,
+                    _ => 0,
+                };
                 let hwnd = self.hwnd();
                 if hit.is_some() {
-                    self.hint.arm(hwnd, HINT);
+                    if matches!(hit, Some(Op::Select(_))) {
+                        self.hint.cancel(hwnd, HINT);
+                        self.arm_preview();
+                    } else {
+                        self.hint.arm(hwnd, HINT);
+                    }
                     unsafe {
                         let mut track = TRACKMOUSEEVENT {
                             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -233,7 +273,11 @@ impl State {
                             hwndTrack: hwnd,
                             dwHoverTime: 0,
                         };
-                        TrackMouseEvent(&mut track);
+                        // An invisible station has no desktop cursor. Its test queue
+                        // supplies matching WM_MOUSEMOVE / WM_MOUSELEAVE messages.
+                        if !space_storage::isolated_station() {
+                            TrackMouseEvent(&mut track);
+                        }
                     }
                 } else {
                     self.hint.cancel(hwnd, HINT);
@@ -243,6 +287,8 @@ impl State {
             return;
         }
         self.hint.cancel(self.hwnd(), HINT);
+        self.close_preview();
+        self.cancel_collapse();
         if self.menu.is_some()
             && (msg == WM_RBUTTONUP
                 || !matches!(
@@ -255,7 +301,25 @@ impl State {
         }
         let Some(op) = hit else { return };
         match msg {
-            WM_LBUTTONDBLCLK if matches!(op, Op::Select(_)) => self.run(Op::Paste),
+            WM_LBUTTONDBLCLK if op == Op::Divider => {
+                self.sidebar = layout::DEFAULT_NAV;
+                self.layout();
+                self.save_geometry(false);
+            }
+            WM_LBUTTONDBLCLK if matches!(op, Op::Select(_)) => {
+                if let Op::Select(id) = op {
+                    if !self.batch.marked.contains(&id) {
+                        self.select_key(id, false, false);
+                    }
+                    self.run(Op::Paste);
+                }
+            }
+            WM_LBUTTONDOWN if op == Op::Divider => {
+                self.splitting = true;
+                unsafe {
+                    SetCapture(self.hwnd());
+                }
+            }
             WM_LBUTTONDOWN => {
                 unsafe {
                     SetFocus(self.hwnd());
@@ -274,8 +338,8 @@ impl State {
                     self.pick_cell(i, true);
                 }
                 Op::Label(id) => self.open_menu(menu::KindOfMenu::Label(id), (x, y), None),
-                Op::Group(g) => self.open_menu(menu::KindOfMenu::Group(g), (x, y), None),
-                Op::Select(id) => {
+                Op::Favorites => self.open_menu(menu::KindOfMenu::Collection, (x, y), None),
+                Op::Select(id) | Op::Card(id, _) => {
                     let kind = if self.multiple() && self.batch.marked.contains(&id) {
                         menu::KindOfMenu::Selection
                     } else {
@@ -289,20 +353,20 @@ impl State {
             _ => {}
         }
     }
-    pub(super) fn wheel(&mut self, x: i32, y: i32, delta: i16) {
+    pub(super) fn wheel(&mut self, x: i32, _y: i32, delta: i16) {
         self.hint.cancel(self.hwnd(), HINT);
         if self.editor.prompt.is_some() || self.settings {
             return;
         }
+        if self.preview_wheel(delta) {
+            return;
+        }
+        self.close_preview();
+        self.hot = None;
+        self.cards.hover = 0;
         let step = if delta < 0 { 1 } else { -1 };
         if self.menu.is_some() {
             self.menu_step(step * 3);
-            return;
-        }
-        if self.picker.is_none()
-            && x >= (self.sides().1 as f64 * self.s) as i32
-            && y >= (76. * self.s) as i32
-        {
             return;
         }
         if x < (self.sides().0 as f64 * self.s) as i32 {
@@ -322,12 +386,13 @@ impl State {
             let row = self
                 .history
                 .row
-                .saturating_add_signed(step * 3)
-                .min(self.history.page.items.len().saturating_sub(self.rows()));
+                .saturating_add_signed(step * (self.rows().max(1) / 3).clamp(1, 3) as isize)
+                .min(self.last_row());
             if self.history.row == row {
                 self.turn(step > 0);
             } else {
                 self.history.row = row;
+                self.request_card();
             }
         }
         self.invalidate();
@@ -349,6 +414,17 @@ impl State {
         }
         let ctrl = unsafe { GetKeyState(VK_CONTROL as i32) < 0 };
         let shift = unsafe { GetKeyState(VK_SHIFT as i32) < 0 };
+        if !matches!(
+            vk,
+            VK_CONTROL | VK_MENU | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU
+        ) {
+            self.cancel_collapse();
+            if self.lens.id != 0 && matches!(vk, VK_ESCAPE | VK_F3 | VK_SPACE) {
+                self.close_preview();
+                return true;
+            }
+            self.close_preview();
+        }
         if vk == VK_ESCAPE {
             if self.editor.prompt.is_some() {
                 self.run(Op::Cancel);
@@ -358,6 +434,8 @@ impl State {
                 self.run(Op::Back);
             } else if !self.batch.marked.is_empty() {
                 self.run(Op::Unselect);
+            } else if self.history.query.source.is_some() {
+                self.run(Op::ClearSource);
             } else if unsafe { GetWindowTextLengthW(self.controls.search) } > 0 {
                 self.run(Op::Clear);
             } else {
@@ -418,9 +496,7 @@ impl State {
                 }
                 self.run(if shift { Op::NewLabel } else { Op::NewPhrase });
             }
-            69 if ctrl && self.history.query.shelf.collection() && !self.multiple() => {
-                self.run(Op::EditPhrase)
-            }
+            69 if ctrl && !self.multiple() => self.run(Op::EditPhrase),
             VK_F2 if !self.multiple() => self.run(if self.item().is_some_and(|e| e.manual) {
                 Op::EditPhrase
             } else {
@@ -428,12 +504,54 @@ impl State {
             }),
             70 if ctrl => self.run(Op::Focus),
             67 if ctrl && hwnd == self.hwnd() => self.run(Op::Copy),
-            VK_RETURN => self.run(Op::Paste),
-            VK_DELETE if hwnd == self.hwnd() => self.run(Op::Delete),
-            VK_UP | VK_DOWN if hwnd != self.controls.body => {
-                self.navigate(if vk == VK_UP { -1 } else { 1 }, shift)
+            VK_RETURN => self.run(if ctrl { Op::PastePlain } else { Op::Paste }),
+            VK_F3 => self.run(Op::Preview),
+            VK_SPACE if hwnd == self.hwnd() && crate::clip::settings().preview != 2 => {
+                self.run(Op::Preview)
             }
-            VK_NEXT | VK_PRIOR if hwnd != self.controls.body => self.navigate(
+            VK_HOME | VK_END if hwnd == self.hwnd() => {
+                let n = if vk == VK_HOME {
+                    0
+                } else {
+                    self.history.page.items.len().saturating_sub(1)
+                };
+                if let Some(id) = self.history.page.items.get(n).map(|e| e.id) {
+                    self.select_key(id, false, shift);
+                    self.reveal_card(n);
+                    self.request_card();
+                }
+            }
+            _ if hwnd == self.hwnd()
+                && !ctrl
+                && unsafe { GetKeyState(VK_MENU as i32) } >= 0
+                && matches!(vk,48..=90|96..=111|186..=192|219..=222|VK_PROCESSKEY) =>
+            {
+                unsafe {
+                    ShowWindow(self.controls.search, SW_SHOW);
+                    SetFocus(self.controls.search);
+                }
+                let mut state = [0; 256];
+                let mut chars = [0u16; 8];
+                unsafe {
+                    if GetKeyboardState(state.as_mut_ptr()) != 0 {
+                        let code = MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC);
+                        let n = ToUnicode(
+                            vk as u32,
+                            code,
+                            state.as_ptr(),
+                            chars.as_mut_ptr(),
+                            chars.len() as i32,
+                            4,
+                        );
+                        for &ch in chars.iter().take(n.max(0) as usize) {
+                            SendMessageW(self.controls.search, WM_CHAR, ch as usize, 1);
+                        }
+                    }
+                }
+            }
+            VK_DELETE if hwnd == self.hwnd() => self.run(Op::Delete),
+            VK_UP | VK_DOWN => self.navigate(if vk == VK_UP { -1 } else { 1 }, shift),
+            VK_NEXT | VK_PRIOR => self.navigate(
                 if vk == VK_NEXT {
                     self.rows() as isize
                 } else {

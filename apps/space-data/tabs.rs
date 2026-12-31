@@ -111,6 +111,7 @@ impl Tabs {
                     | "writing-history"
                     | "sound-overview"
                     | "activity-storage"
+                    | "clipboard-overview"
             ) && self.0.send_if_modified(|s| {
                 if !matches!(s, State::Ready(id) if id == tab) {
                     return false;

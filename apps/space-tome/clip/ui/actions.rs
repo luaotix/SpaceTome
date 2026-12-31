@@ -2,6 +2,19 @@
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CardOp {
+    Copy,
+    Paste,
+    Star,
+    More,
+    Edit,
+    Delete,
+    Expand,
+    Source,
+    Preview,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Op {
     Hide,
     Pin,
@@ -14,6 +27,8 @@ pub(super) enum Op {
     ResetFilter,
     Prefs,
     Hotkeys,
+    Statistics,
+    PreviewMode(u8),
     ClosePrefs,
     Only,
     Apps,
@@ -35,8 +50,14 @@ pub(super) enum Op {
     History,
     Favorites,
     Slots,
-    Group(i64),
-    NewGroup,
+    Divider,
+    Collapse,
+    CollectionMenu,
+    Card(i64, CardOp),
+    ClearSource,
+    Preview,
+    FilterSource,
+    Collect,
     Tab(u8),
     Tools(Tab),
     Category(usize),
@@ -67,6 +88,9 @@ pub(super) enum Op {
     Rename,
     Copy,
     Paste,
+    PastePlain,
+    Reverse,
+    Report,
     Ok,
     Cancel,
     Focus,
@@ -242,6 +266,7 @@ impl State {
             }
             Op::ResetFilter => {
                 self.history.query.kind = None;
+                self.history.query.source = None;
                 self.history.query.term.clear();
                 unsafe {
                     KillTimer(self.hwnd(), DEBOUNCE);
@@ -294,6 +319,19 @@ impl State {
                     self.prompt(Prompt::Start);
                 }
             }
+            Op::Statistics => {
+                let mut prefs = crate::clip::settings();
+                prefs.statistics = !prefs.statistics;
+                if self.apply(prefs) {
+                    self.history.today = None;
+                    self.refresh();
+                }
+            }
+            Op::PreviewMode(mode) => {
+                let mut prefs = crate::clip::settings();
+                prefs.preview = mode;
+                self.apply(prefs);
+            }
             Op::Hotkeys => {
                 let mut prefs = crate::clip::settings();
                 self.prefs.stop();
@@ -310,7 +348,87 @@ impl State {
             Op::Bind(i) => self.start_binding(i),
             Op::History => self.shelf(Shelf::History),
             Op::Favorites => self.shelf(Shelf::Favorites),
-            Op::Group(g) => self.shelf(Shelf::Group(g)),
+            Op::Collapse => {
+                self.sidebar = if self.sidebar < 106 {
+                    layout::DEFAULT_NAV
+                } else {
+                    layout::ICONS
+                };
+                self.layout();
+                self.save_geometry(false);
+            }
+            Op::CollectionMenu => self.open_menu(
+                menu::KindOfMenu::Collection,
+                (self.sides().0, self.h - 48),
+                None,
+            ),
+            Op::Card(id, card) => {
+                if !self.history.page.items.iter().any(|e| e.id == id) {
+                    return;
+                }
+                if card == CardOp::Source {
+                    self.history.query.source = self
+                        .history
+                        .page
+                        .items
+                        .iter()
+                        .find(|e| e.id == id)
+                        .map(|e| e.source.clone());
+                    self.reset();
+                    return;
+                }
+                if card == CardOp::Expand {
+                    let index = self
+                        .history
+                        .page
+                        .items
+                        .iter()
+                        .position(|e| e.id == id)
+                        .unwrap_or(0);
+                    self.cards.expanded = if id == self.cards.expanded { 0 } else { id };
+                    self.reflow();
+                    self.reveal_card(index);
+                    self.layout();
+                    return;
+                }
+                if card == CardOp::More {
+                    let anchor = self
+                        .hits
+                        .iter()
+                        .find(|v| v.1 == op)
+                        .map_or(self.selection_anchor(), |(b, _)| (b.0 + b.2, b.1 + b.3));
+                    self.select_key(id, false, false);
+                    self.open_menu(menu::KindOfMenu::Item, anchor, None);
+                    return;
+                }
+                self.select_key(id, false, false);
+                self.run(match card {
+                    CardOp::Preview => Op::Preview,
+                    CardOp::Star => Op::Star,
+                    CardOp::Copy => Op::Copy,
+                    CardOp::Paste => Op::Paste,
+                    CardOp::Edit
+                        if self
+                            .item()
+                            .is_some_and(|e| !matches!(e.kind, Kind::Image | Kind::Files)) =>
+                    {
+                        Op::EditPhrase
+                    }
+                    CardOp::Edit => Op::Rename,
+                    CardOp::Delete => Op::Delete,
+                    _ => return,
+                });
+            }
+            Op::Preview => self.preview_item(self.history.selected, true),
+            Op::Collect => self.collect_to(Shelf::Favorites),
+            Op::ClearSource => {
+                self.history.query.source = None;
+                self.reset();
+            }
+            Op::FilterSource => {
+                self.history.query.source = self.item().map(|e| e.source.clone());
+                self.reset();
+            }
             Op::Slots => self.shelf(Shelf::Slots),
             Op::Tools(tab) => self.open_picker(tab),
             Op::Category(i) => self.choose_category(i),
@@ -333,6 +451,9 @@ impl State {
                 }
             }
             Op::Tab(i) => {
+                self.leave_picker();
+                self.history.query.shelf = Shelf::History;
+                self.history.group_row = 0;
                 self.history.query.kind = match i {
                     1 => Some(Kind::Text),
                     2 => Some(Kind::Image),
@@ -347,7 +468,6 @@ impl State {
             }
             Op::Up => self.turn(false),
             Op::Down => self.turn(true),
-            Op::NewGroup => self.prompt(Prompt::NewGroup),
             Op::Tags | Op::Groups | Op::More | Op::SlotList => self.menu_from_button(op),
             Op::Delete if self.batch.pending.is_some() => self.note("正在选择，请稍后再试"),
             Op::Delete if !self.ids().is_empty() => self.prompt(Prompt::Delete),
@@ -359,19 +479,26 @@ impl State {
                 if let Some(e) = self.item() {
                     if e.star && self.history.query.shelf.collection() {
                         self.prompt(Prompt::Delete);
+                        self.batch.removal = Some((Shelf::Favorites, self.ids()));
                     } else {
                         self.update(Edit::Star(e.id, !e.star));
                     }
                 }
             }
-            Op::Copy | Op::Paste if self.batch.pending.is_some() => {
+            Op::Report => {
+                self.submit(Job::Report);
+            }
+            Op::Reverse if self.multiple() => self.batch.reverse = !self.batch.reverse,
+            Op::Copy | Op::Paste | Op::PastePlain if self.batch.pending.is_some() => {
                 self.note("正在选择，请稍后再试")
             }
             Op::Copy if self.multiple() => self.transfer(Method::Copy(native::sequence())),
-            Op::Paste if self.has_editor() => self.request_insert(),
-            Op::Paste if self.multiple() => {
-                self.transfer(Method::Paste(self.target, native::sequence()))
+            Op::Paste | Op::PastePlain if self.has_editor() => {
+                self.request_insert(op == Op::PastePlain)
             }
+            Op::Paste | Op::PastePlain if self.multiple() || op == Op::PastePlain => self.transfer(
+                Method::Paste(self.target, native::sequence(), op == Op::PastePlain),
+            ),
             Op::Copy if self.history.selected > 0 => {
                 self.submit(Job::Action(
                     Action::Copy(self.history.selected),
@@ -384,11 +511,16 @@ impl State {
                     return;
                 }
                 let id = self.history.selected;
-                self.return_to_target();
-                self.submit(Job::Action(
-                    Action::Paste(Pick::Id(id), self.target),
+                if self.submit(Job::Action(
+                    Action::Paste(
+                        Pick::Id(id),
+                        self.target,
+                        crate::clip::activity::Via::shelf(&self.history.query.shelf),
+                    ),
                     native::sequence(),
-                ));
+                )) {
+                    self.return_to_target();
+                }
             }
             Op::Cancel => self.cancel(),
             Op::Ok => self.confirm(),

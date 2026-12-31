@@ -261,7 +261,6 @@ impl State {
         unsafe {
             KillTimer(self.hwnd(), DEBOUNCE);
             SetWindowTextW(self.controls.search, w!(""));
-            SetWindowTextW(self.controls.body, w!(""));
         }
         if !self.submit(Job::LoadTools(tab)) {
             if let Some(p) = &mut self.picker {
@@ -282,7 +281,6 @@ impl State {
                 self.controls.search,
                 wide(&self.history.query.term).as_ptr(),
             );
-            SetWindowTextW(self.controls.body, w!(""));
         }
     }
     pub(super) fn sync_picker(&mut self) {
@@ -376,7 +374,6 @@ impl State {
                     let range = SendMessageW(hwnd, EM_GETSEL, 0, 0) as u32;
                     range as u16 != (range >> 16) as u16
                 }
-                || hwnd == self.controls.body
             {
                 return false;
             }
@@ -387,7 +384,7 @@ impl State {
             self.tool_action(false);
             return true;
         }
-        if hwnd == self.controls.body {
+        if hwnd == self.controls.field {
             return false;
         }
         if vk == VK_SPACE && hwnd == self.hwnd() {

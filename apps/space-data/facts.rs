@@ -296,12 +296,37 @@ pub fn apply_batch(c: &Connection, bytes: &[u8]) -> Result<BatchOutcome> {
         !crate::receipts::retired(c, &batch.session, batch.sequence)?,
         "历史批次已归档，拒绝重复提交"
     );
-    let keyboard = load_keyboard_day(c, &batch.day)?;
+    if let Some(clip) = &batch.clipboard {
+        ensure!(
+            clip.date == batch.day
+                && batch.actions.is_empty()
+                && batch.keys.is_empty()
+                && batch.physical.is_empty()
+                && batch.hour_keys == [0; 24]
+                && batch.hour_clicks == [0; 24]
+                && batch.clicks == [0; 5]
+                && batch.scroll == 0.0
+                && batch.display_name.is_empty()
+                && batch.apps.is_empty()
+                && batch.distance == 0.0
+                && batch.injected == 0
+                && batch.repeats == 0
+                && batch.peak_kps == 0
+                && batch.peak_cps == 0,
+            "剪贴板批次不能混用键鼠计数"
+        );
+        clip.validate()?;
+    }
     c.execute(
         "INSERT INTO input_batches VALUES(?1,?2,?3,?4)",
         params![batch.session, batch.sequence, batch.day, hash],
     )?;
     devices::capture(c, &batch)?;
+    if let Some(clip) = &batch.clipboard {
+        clipboard_stats::apply(c, clip)?;
+        return Ok(BatchOutcome::Applied);
+    }
+    let keyboard = load_keyboard_day(c, &batch.day)?;
     update_shortcuts(c, &batch)?;
     update_keyboard(c, &batch, keyboard)?;
     Ok(BatchOutcome::Applied)

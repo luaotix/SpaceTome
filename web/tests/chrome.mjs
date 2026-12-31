@@ -141,6 +141,74 @@ async function overview(page) {
   }
 }
 
+async function clipboard() {
+  // Deliver a host handoff while the clipboard tab is already visible. The
+  // selected period and expanded application should survive the fresh read.
+  const page = await open('light',true,undefined,()=>{
+    const send=window.fetch.bind(window);
+    window.fetch=async(input,options)=>{
+      const path=new URL(input,location.href);
+      if (path.pathname==='/api/tab/wait' && !window.repeatClip) {
+        return new Promise(resolve=>{ window.repeatClip=()=>resolve(Response.json({probe:'again',tab:'clip-repeat'})); });
+      }
+      if (path.pathname==='/api/tab/ready' && path.searchParams.get('probe')==='again') {
+        return Response.json('clipboard-overview');
+      }
+      return send(input,options);
+    };
+  });
+  await page.locator('#nav-orb').click();
+  await page.locator('#tab-clipboard').click();
+  await page.locator('#panel-clipboard h1').click();
+  await page.waitForFunction(()=>document.querySelector('#clp-copy .clp-total')?.textContent==='22');
+  assert.equal(await page.locator('#clp-paste .clp-total').textContent(),'14');
+  assert.equal(await page.locator('#clp-chart .clp-col').count(),24);
+  assert.equal(await page.locator('#clp-sources details').count(),3);
+  assert.equal(await page.locator('#clp-targets details').count(),4);
+  await page.locator('#clp-targets summary').first().click();
+  assert.match(await page.locator('#clp-targets details[open] p').textContent(),/混合 1/);
+  await page.waitForSelector('#dashboard-nav',{state:'hidden'});
+  await page.mouse.move(4,50);
+  await page.screenshot({path:resolve(dir,'clipboard.png'),fullPage:true});
+  for (const span of ['week','month','year','all','custom']) {
+    await Promise.all([page.waitForResponse(r=>r.url().includes('/api/activity/clipboard?')&&r.ok()),
+      page.locator('#clp-period [data-span="'+span+'"]').click()]);
+    await page.waitForSelector('#clp-chart .clp-col:only-child');
+    assert.equal(await page.locator('#clp-copy .clp-total').textContent(),'22');
+  }
+  await page.waitForFunction(()=>typeof window.repeatClip==='function' && document.querySelector('#clp-status').hidden);
+  await Promise.all([
+    page.waitForResponse(r=>r.url().includes('/api/activity/clipboard?') && r.ok()),
+    page.evaluate(()=>window.repeatClip()),
+  ]);
+  await page.waitForFunction(()=>document.querySelector('#clp-status').hidden);
+  assert.equal(await page.locator('#clp-period [aria-pressed="true"]').getAttribute('data-span'),'custom');
+  assert.match(await page.locator('#clp-targets details[open] p').textContent(),/混合 1/);
+  await page.locator('#clp-mode [data-mode="hour"]').click();
+  await page.mouse.move(4,50);
+  await page.waitForSelector('#clp-chart[data-mode="hour"]');
+  for (const [width,side] of [[1280,'right'],[800,'left'],[390,'right'],[320,'left'],[420,'right']]) {
+    await page.setViewportSize({width,height:910});
+    await page.locator('#nav-dock-'+side).evaluate(button=>button.click());
+    await page.waitForFunction(side=>{
+      const dock=document.querySelector('#nav-orb').getBoundingClientRect();
+      const cards=Array.from(document.querySelectorAll('#panel-clipboard .clp-card'));
+      return cards.every(card=>{
+        const bounds=card.getBoundingClientRect();
+        return side==='left'?bounds.left>=dock.right:bounds.right<=dock.left;
+      });
+    },side);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'clipboard page overflow at '+width);
+  }
+  await page.waitForSelector('#dashboard-nav',{state:'hidden'});
+  await page.locator('#clp-mode').evaluate(el=>Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
+  assert.equal(await page.locator('#clp-mode [aria-pressed="true"]').getAttribute('data-mode'),'hour');
+  await page.screenshot({path:resolve(dir,'clipboard-mobile.png'),fullPage:true});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+  await page.context().close();
+  console.log('PASS clipboard totals, app type details, periods, repeated host request, hours, both docks and five widths');
+}
+
 async function forestDirectory() {
   const page = await open('forest');
   await page.waitForSelector('html[data-theme="forest"] #nav-orb');
@@ -272,6 +340,7 @@ try {
   console.log('PASS static page, overview, themes, refresh, scoped details, print, history and actions');
   if (snapshot) await delayedSource();
   else if (/[\\/]run-[a-f0-9]{32}$/.test(values.profile)) await recovery();
+  if (!snapshot) await clipboard();
   await forestDirectory();
   for (const theme of ['steampunk','tide']) await gallery(theme,false);
   await browser.close();

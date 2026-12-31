@@ -213,6 +213,63 @@ def test_new_desktop(t):
     assert rows(closed)==before
 
 
+def test_clipboard(t):
+    import clipboard_activity as clips
+    host = original(blank(t))
+    with server(host) as c:
+        clips.check(c, DAY, 0)
+        clips.submit(c, DAY)
+        clips.check(c, DAY, 1)
+        readings(c, 1)
+    info = op(host,'init-host')
+    anchor = next(d['id'] for d in info['devices'] if d['origin']=='history')
+    other = seed(host,t)
+    peer = op(other,'report')['local']
+    with server(other) as c:
+        clips.check(c,DAY,1,anchor)
+        clips.check(c,DAY,0,peer)
+        clips.submit(c,DAY,2)
+        clips.submit(c,LATER,1)
+        clips.check(c,DAY,3)
+        clips.check(c,DAY,2,peer)
+        readings(c,1)
+    with server(host) as c:
+        clips.submit(c,DAY,3)
+        clips.check(c,DAY,4)
+        clips.check(c,DAY,3,info['local'])
+    first,stats = emit(other,t)
+    assert stats['counts']=={'剪贴板活动':2} and stats['keys']==0
+    packed = json.loads(gzip.decompress(first.read_bytes()[39:]))
+    assert all(row['kind']=='clipboard' for stream in packed['streams'] for row in stream['rows'])
+    batch = merge(host,first)
+    assert merge(host,first)['duplicate']
+    with server(host) as c:
+        clips.check(c,DAY,6)
+        clips.check(c,DAY,1,anchor)
+        clips.check(c,DAY,2,peer)
+        clips.check(c,LATER,1)
+        readings(c,1)
+        check=c.get('/api/activity/devices')['days'][DAY]['clipboard']
+        assert check['total']['copies']==132 and check['total']['pastes']==84
+        assert len(check['parts'])==3
+    with server(other) as c:
+        clips.submit(c,DAY,1)
+    updated,_ = emit(other,t,DAY,DAY)
+    delta = merge(host,updated)
+    with server(host) as c:
+        clips.check(c,DAY,7)
+    op(host,'undo',delta['batch'])
+    assert merge(host,updated)['undone']
+    with server(host) as c:
+        clips.check(c,DAY,6)
+    op(host,'undo',batch['batch'])
+    assert merge(host,first)['undone']
+    with server(host) as c:
+        clips.check(c,DAY,4)
+        clips.check(c,LATER,0)
+    op(host,'verify')
+
+
 def test_roundtrip(t):
     host=original(blank(t))
     original_info=op(host,'init-host')
@@ -573,7 +630,7 @@ def main():
     sys.path.insert(0,str(ROOT/'scripts'))
     with tempfile.TemporaryDirectory(dir=output(),prefix='dual-') as folder:
         t=Path(folder)
-        for test in [test_new_desktop,test_conflicts,test_reports,test_restore,test_roundtrip,test_damaged]:
+        for test in [test_new_desktop,test_conflicts,test_reports,test_restore,test_clipboard,test_roundtrip,test_damaged]:
             if os.environ.get('ONLY_DEVICES') not in (None,test.__name__):
                 continue
             test(t)

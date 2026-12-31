@@ -91,6 +91,15 @@ fn held(down: impl Fn(u16) -> bool) -> u8 {
 #[serde(default)]
 pub struct Settings {
     pub recording: bool,
+    pub statistics: bool,
+    pub sidebar: i32,
+    pub window_size: [i32; 2],
+    pub position: Option<[i32; 2]>,
+    pub lines: usize,
+    pub picture_height: i32,
+    /// 0 = pointer, 1 = Space, 2 = manual F3 only.
+    pub preview: u8,
+    pub hover_ms: u32,
     pub hotkeys: bool,
     pub keys: [Key; 9],
     // Keep the original nine entries in place for existing JSON files.
@@ -105,6 +114,14 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             recording: false,
+            statistics: true,
+            sidebar: 176,
+            window_size: [760, 720],
+            position: None,
+            lines: 8,
+            picture_height: 200,
+            preview: 0,
+            hover_ms: 200,
             hotkeys: true,
             keys: [
                 Key { mods: 2, vk: 86 },
@@ -255,6 +272,13 @@ impl Settings {
         s.reading_size = s
             .reading_size
             .clamp(*READING_RANGE.start(), *READING_RANGE.end());
+        s.lines = s.lines.clamp(1, 15);
+        s.picture_height = s.picture_height.clamp(120, 360);
+        s.hover_ms = s.hover_ms.min(2000);
+        s.preview = s.preview.min(2);
+        s.sidebar = s.sidebar.clamp(52, 320);
+        s.window_size[0] = s.window_size[0].clamp(460, 7680);
+        s.window_size[1] = s.window_size[1].clamp(420, 4320);
         s.validate()?;
         Ok(s)
     }

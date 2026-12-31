@@ -95,19 +95,19 @@ impl State {
         if self.menu.as_ref().is_some_and(|m| m.item != id) {
             self.dismiss_menu();
         }
-        if self.history.selected == id && self.history.detail.is_some() {
-            return;
+        if self.history.selected != id {
+            self.history.detail = None;
+            self.history.pending_edit = 0;
+            self.history.rich = None;
         }
         self.history.selected = id;
-        self.history.detail = None;
-        super::super::preview(id);
-        unsafe {
-            SetWindowTextW(self.controls.body, w!(""));
-        }
         self.layout();
     }
 
     pub(super) fn reset(&mut self) {
+        self.close_preview();
+        self.cards.reset(&[]);
+        self.hot = None;
         self.clear_marks();
         self.history.start_page(0, false);
         self.layout();
@@ -127,9 +127,27 @@ impl State {
         }
     }
     pub(super) fn shelf(&mut self, s: Shelf) {
-        if self.history.query.shelf.collection() != s.collection() {
-            self.history.group_row = 0;
-        }
+        let nav = match &s {
+            Shelf::Label(k) => {
+                self.history
+                    .page
+                    .labels
+                    .iter()
+                    .position(|v| v.0 == *k)
+                    .unwrap_or(0)
+                    + 11
+            }
+            Shelf::Favorites => 8,
+            Shelf::Important => 9,
+            Shelf::Untagged => 10,
+            Shelf::Slots => 5,
+            _ => 0,
+        };
+        self.history.group_row = self
+            .history
+            .group_row
+            .min(nav)
+            .max((nav + 1).saturating_sub(self.group_rows()));
         if self.picker.is_some() {
             self.leave_picker();
             self.settings = false;
@@ -151,6 +169,9 @@ impl State {
     }
     pub(super) fn turn(&mut self, forward: bool) {
         if self.history.turn(forward) {
+            self.batch.extend_page = false;
+            self.close_preview();
+            self.cards.reset(&[]);
             self.layout();
             self.refresh();
         }
@@ -161,18 +182,34 @@ impl State {
             .saturating_add_signed(step)
             .min(self.history.page.items.len().saturating_sub(1));
         if n == i {
+            let anchor = if self.batch.anchor > 0 {
+                self.batch.anchor
+            } else {
+                self.history.selected
+            };
+            let page = self.history.query.offset;
             self.turn(step > 0);
+            if page != self.history.query.offset {
+                if shift && anchor > 0 {
+                    self.batch.anchor = anchor;
+                    self.batch.extend_page = true;
+                } else {
+                    self.clear_marks();
+                }
+            }
             return;
         }
         if let Some(id) = self.history.page.items.get(n).map(|e| e.id) {
-            self.history.reveal(n, self.rows());
             self.select_key(id, false, shift);
+            self.reveal_card(n);
+            self.request_card();
         }
     }
 
     pub(super) fn receive(&mut self, event: Notice) {
         match event {
-            Notice::Insert(token, ids, text) => self.complete_insert(token, ids, text),
+            Notice::Today(counts) => self.history.today = Some(counts),
+            Notice::Insert(token, selection, text) => self.complete_insert(token, selection, text),
             Notice::Selected(q, seq, ids) if self.history.query == q => {
                 self.accept_selection(seq, ids)
             }
@@ -194,6 +231,8 @@ impl State {
             // History updates can refresh sidebar counts but must never
             // overwrite the search term or selected glyph.
             Notice::Listed(q, page, _) if self.picker.is_some() && q == self.history.query => {
+                self.cards.reset(&page.items);
+                self.history.thumbs.clear();
                 self.history.page = page;
                 self.history.load_failed = false;
                 self.history.group_row = self
@@ -204,11 +243,19 @@ impl State {
             Notice::ListFailed(q) if self.picker.is_some() && q == self.history.query => {
                 self.history.load_failed = true
             }
+            Notice::Card(id, ticket, image, doc) if self.cards.waiting == Some((id, ticket)) => {
+                self.cards.waiting = None;
+                self.cards.ready.insert(id, (image, doc));
+                self.cards.flows.remove(&id);
+                self.reflow();
+            }
             Notice::Detail(..) if self.picker.is_some() => {}
             Notice::ListFailed(q) if q == self.history.query => {
                 self.history.loaded = false;
                 self.clear_marks();
                 self.history.load_failed = true;
+                self.close_preview();
+                self.cards.reset(&[]);
                 self.history.page = Page::default();
                 self.history.thumbs.clear();
                 self.history.row = 0;
@@ -228,16 +275,19 @@ impl State {
                     && self.editor.prompt.is_none()
                     && self.batch.marked.is_empty();
                 let focus = self.history.focus_before_refresh(can_follow);
+                self.cards.reset(&page.items);
+                self.hot = None;
                 self.history.page = page;
                 self.history.thumbs = thumbs;
+                self.reflow();
                 if let Shelf::Label(key) = q.shelf {
                     if let Some(i) = self.history.page.labels.iter().position(|v| v.0 == key) {
-                        if self.history.group_row == 0 && i + 2 >= self.group_rows() {
-                            self.history.group_row = i + 3 - self.group_rows();
+                        if self.history.group_row == 0 && i + 11 >= self.group_rows() {
+                            self.history.group_row = i + 12 - self.group_rows();
                         }
                     } else if !self.history.page.import_failed {
                         self.shelf(Shelf::Favorites);
-                        self.note("标签已移除，已返回文匣");
+                        self.note("分组已移除，已返回文匣");
                         return;
                     }
                 }
@@ -245,29 +295,44 @@ impl State {
                     .history
                     .group_row
                     .min(self.nav_count().saturating_sub(self.group_rows()));
+                let saved = self.history.focus_saved != 0;
                 let id = self.history.focus_after_refresh(focus, self.rows());
-                self.choose(id);
-            }
-            Notice::Detail(e, p) if e.id == self.history.selected => {
-                if e.kind != Kind::Image {
-                    let mut val = if e.body.is_empty() {
-                        "此条目只有格式数据，可直接复制或粘贴。".into()
-                    } else {
-                        e.body.chars().take(150000).collect::<String>()
-                    };
-                    if val.len() < e.body.len() {
-                        val.push_str("\r\n\r\n… 预览已截短，粘贴保留全文");
-                    }
-                    let text = val.replace("\r\n", "\n").replace('\n', "\r\n");
-                    unsafe {
-                        SetWindowTextW(self.controls.body, wide(&text).as_ptr());
+                if focus == Focus::Last {
+                    self.history.row = self.last_row();
+                }
+                if saved {
+                    if let Some(index) = self.history.page.items.iter().position(|e| e.id == id) {
+                        self.reveal_card(index);
                     }
                 }
+                if std::mem::take(&mut self.batch.extend_page) && id > 0 {
+                    self.select_key(id, false, true);
+                } else {
+                    self.choose(id);
+                }
+            }
+            Notice::Detail(e, p, doc)
+                if self.lens.id == e.id || self.history.pending_edit == e.id =>
+            {
+                let id = e.id;
                 self.history.detail = Some((e, p));
-                self.layout();
+                self.history.rich = doc;
+                if self.history.pending_edit == id {
+                    self.history.pending_edit = 0;
+                    if self.history.selected == id && self.list_view() {
+                        self.draft(true);
+                    }
+                } else {
+                    self.show_preview();
+                }
             }
             Notice::Changed => self.refresh(),
             Notice::Error(msg) => {
+                self.cards.waiting = None;
+                self.history.pending_edit = 0;
+                if self.history.detail.is_none() {
+                    self.close_preview()
+                }
                 self.batch.pending = None;
                 self.note(msg);
             }

@@ -180,7 +180,7 @@ impl State {
         }
         self.handoff.field.as_ref()
     }
-    pub(super) fn request_insert(&mut self) {
+    pub(super) fn request_insert(&mut self, plain: bool) {
         let ids = self.ids();
         if ids.is_empty() || active() != self.hwnd() || self.editor_target().is_none() {
             return;
@@ -190,18 +190,24 @@ impl State {
         if self.submit(Job::Transfer(
             self.history.query.clone(),
             ids,
-            Method::Insert(token),
+            Method::Insert(token, plain),
+            self.batch.reverse,
         )) {
             self.handoff.pending = Some(token);
         }
     }
-    pub(super) fn complete_insert(&mut self, token: usize, ids: Vec<i64>, text: String) {
+    pub(super) fn complete_insert(
+        &mut self,
+        token: usize,
+        selection: super::super::worker::Inserted,
+        text: String,
+    ) {
         if self.handoff.pending != Some(token) {
             return;
         }
         self.cancel_insert();
         if !self.protected() && self.picker.is_none() && !self.settings && self.insert(&text) {
-            self.update(Edit::UsedMany(ids));
+            self.submit(Job::inserted(selection));
         }
     }
     pub(super) fn insert(&mut self, text: &str) -> bool {

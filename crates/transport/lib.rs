@@ -322,8 +322,11 @@ pub async fn read_flush_request(pipe: &mut NamedPipeServer) -> Result<()> {
 }
 
 pub async fn drain_pending(profile: &Path) -> Result<space_storage::delivery::DrainStatus> {
-    space_storage::delivery::drain_pending(profile, async |body| {
-        Ok(submit(profile, body).await? == Ack::Confirmed)
+    // The keyboard and clipboard checkpoint workers share one outbox.
+    static DRAIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _owner = DRAIN.lock().await;
+    space_storage::delivery::drain_pending(profile, |body| async move {
+        Ok(submit(profile, &body).await? == Ack::Confirmed)
     })
     .await
 }

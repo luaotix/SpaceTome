@@ -1,4 +1,4 @@
-//! Native three-column clipboard, using the same colors as other SpaceTome tools.
+//! Two-column clipboard, using the same colors as other SpaceTome tools.
 mod canvas;
 mod collection;
 mod edit;
@@ -6,6 +6,7 @@ mod history;
 mod menu;
 mod picker;
 mod preferences;
+mod preview;
 use super::layout::FOOTER;
 use super::*;
 use canvas::Canvas;
@@ -45,9 +46,9 @@ fn bytes(n: i64) -> String {
 }
 fn category(k: Kind) -> (&'static str, u32, u32) {
     match k {
-        Kind::Files => ("\u{e8b7}", AMBER, SELECT),
+        Kind::Files => ("\u{f12b}", AMBER, SELECT),
         Kind::Text => ("\u{e8e4}", TEAL, SELECT),
-        Kind::Rich => ("\u{e8a5}", AMBER, SELECT),
+        Kind::Rich => ("\u{e8d3}", AMBER, SELECT),
         Kind::Link => ("\u{e71b}", LINK, SELECT),
         Kind::Image => ("\u{eb9f}", TEAL, SELECT),
     }
@@ -92,14 +93,13 @@ impl State {
                 self.recent_confirmation(&mut c, a, tab);
             }
         } else {
-            c.rect(B(b, 76, 1, h - 76 - FOOTER), RULE, 0);
-            self.list(&mut c, a, b);
             if let Some(p) = self.editor.prompt {
                 self.task(&mut c, b, p);
-            } else if self.multiple() {
-                self.batch_view(&mut c, b);
             } else {
-                self.content(&mut c, b, prefs.recording);
+                self.list(&mut c, a, prefs.recording);
+                if self.multiple() {
+                    self.batch_view(&mut c, a);
+                }
             }
         }
         c.rect(B(a, h - FOOTER, w - a, FOOTER), LIGHT, 0);
@@ -133,9 +133,9 @@ impl State {
         } else if self.history.load_failed {
             "剪藏暂时不可用，请检查本地数据服务"
         } else if self.history.page.import_failed {
-            "短语导入失败，原文件保留。修复后重新打开文匣"
+            "文匣导入失败，原资料已保留，可重新打开文匣重试"
         } else if self.history.page.index_failed {
-            "收藏已保存，主面板标签索引待更新"
+            "文匣已保存，主面板分组索引待更新"
         } else if self.multiple() {
             "拖出或 Enter 批量粘贴     Esc  取消多选"
         } else if self.history.query.shelf.collection() {
@@ -145,35 +145,29 @@ impl State {
         } else {
             "Ctrl 多选     Shift 连选     Enter 粘贴"
         };
-        let storage = if self.w < 975 && self.style.ui < 19 {
-            272
+        let show = self.list_view()
+            && self.status.is_empty()
+            && self.menu.is_none()
+            && !self.history.load_failed
+            && !self.history.page.import_failed
+            && !self.history.page.index_failed;
+        if show {
+            self.summary_bar(&mut c, a, &prefs);
         } else {
-            315
-        };
-        c.text(
-            B(a + 19, h - FOOTER, w - a - storage - 32, FOOTER),
-            status,
-            13,
-            if self.status.is_empty() { MUTED } else { TEAL },
-            false,
-        );
-        let size = if self.history.load_failed {
-            "容量不可用".into()
-        } else {
-            format!(
-                "历史 {} 条  ·  剪藏库 {}",
-                self.history.page.history,
-                bytes(self.history.page.storage_bytes as i64)
-            )
-        };
-        c.label(
-            B(w - storage - 20, h - FOOTER, storage, FOOTER),
-            &size,
-            13,
-            MUTED,
-            false,
-            DT_RIGHT,
-        );
+            c.text(
+                B(a + 15, h - FOOTER, w - a - 30, FOOTER),
+                status,
+                13,
+                if self.status.is_empty() { MUTED } else { TEAL },
+                false,
+            );
+        }
+        if self.editor.prompt.is_none() && !self.settings {
+            if c.hit(B(a - 4, 6, 9, h - 12), Op::Divider) || self.splitting {
+                c.rect(B(a - 2, 6, 3, h - 12), TEAL, 1);
+            }
+            c.rect(B(a - 2, h / 2 - 15, 3, 30), RIM, 2);
+        }
         if self.editor.prompt.is_some() {
             c.hits.retain(|(_, op)| op.allowed_in_prompt());
         }
@@ -191,7 +185,7 @@ impl State {
         let w = self.w;
         if self.settings {
             c.text(
-                B(a + 28, 0, w - a - 270, 76),
+                B(a + 28, 0, w - a - 201, 60),
                 self.prefs.section.title(),
                 21,
                 INK,
@@ -207,10 +201,10 @@ impl State {
                 _ if self.history.query.shelf == Shelf::Slots => "独立存储",
                 _ => "历史记录",
             };
-            c.text(B(a + 26, 0, w - a - 270, 76), title, 20, INK, true);
+            c.text(B(a + 26, 0, w - a - 201, 60), title, 20, INK, true);
         } else {
             let field = self.search_box(a);
-            let outer = B(field.0 - 40, 17, field.2 + 81, 41);
+            let outer = B(a + 12, 11, self.pin_x() - a - 59, 38);
             c.border(
                 outer,
                 LIGHT,
@@ -222,21 +216,30 @@ impl State {
                 10,
             );
             c.hit(outer, Op::Focus);
-            c.icon(B(outer.0 + 6, 17, 29, 41), "\u{e721}", 15, MUTED);
+            c.icon(B(outer.0 + 4, 10, 29, 40), "\u{e721}", 15, MUTED);
             if self.term().is_empty() && unsafe { GetFocus() } != self.controls.search {
                 let text = match self.picker.as_ref().map(|p| p.tab) {
                     Some(Tab::Emoji) => "搜索表情或关键词",
                     Some(Tab::Symbols) => "搜索符号、名称或编码",
-                    None if self.history.query.shelf.collection() => "搜索收藏内容、标签或来源",
+                    None if self.history.query.shelf.collection() => "搜索文匣、分组或来源",
                     None => "搜索内容、来源或分组",
                 };
-                c.text(B(field.0, 17, field.2 - 35, 41), text, 14, MUTED, false);
-                let key = B(outer.0 + outer.2 - 78, 24, 67, 27);
-                c.border(key, WHITE, RULE, 5);
-                c.center(key, "Ctrl + F", 12, MUTED, false);
+                let compact = outer.2 < 332;
+                c.text(
+                    B(field.0, 10, field.2 - if compact { 0 } else { 36 }, 40),
+                    if outer.2 < 235 { "搜索" } else { text },
+                    14,
+                    MUTED,
+                    false,
+                );
+                if !compact {
+                    let key = B(outer.0 + outer.2 - 78, 17, 68, 26);
+                    c.border(key, WHITE, RULE, 5);
+                    c.center(key, "Ctrl + F", 12, MUTED, false);
+                }
             } else if !self.term().is_empty() {
                 c.glyph(
-                    B(outer.0 + outer.2 - 36, 22, 30, 30),
+                    B(outer.0 + outer.2 - 34, 15, 30, 30),
                     Op::Clear,
                     "\u{e711}",
                     MUTED,
@@ -244,7 +247,7 @@ impl State {
             }
         }
         let x = self.pin_x();
-        let gear = B(x - 44, 20, 35, 35);
+        let gear = B(x - 40, 13, 34, 34);
         if self.editor.prompt.is_some() {
             c.icon(gear, "\u{e713}", 15, RIM);
         } else if self.settings {
@@ -252,11 +255,11 @@ impl State {
         } else {
             c.glyph(gear, Op::Prefs, "\u{e713}", MUTED);
         }
-        c.window_pin(B(x, 20, 35, 35), self.pinned);
+        c.window_pin(B(x, 13, 34, 34), self.pinned);
         if self.pinned {
-            c.glyph(B(w - 129, 21, 34, 34), Op::Minimize, "\u{e921}", MUTED);
+            c.glyph(B(w - 114, 13, 32, 34), Op::Minimize, "\u{e921}", MUTED);
             c.glyph(
-                B(w - 90, 21, 34, 34),
+                B(w - 79, 13, 32, 34),
                 Op::Maximize,
                 if unsafe { IsZoomed(self.hwnd()) } != 0 {
                     "\u{e923}"
@@ -265,8 +268,8 @@ impl State {
                 },
                 MUTED,
             );
-            c.glyph(B(w - 51, 21, 34, 34), Op::Hide, "\u{e8bb}", MUTED);
+            c.glyph(B(w - 44, 13, 32, 34), Op::Hide, "\u{e8bb}", MUTED);
         }
-        c.rect(B(a, 75, w - a, 1), RULE, 0);
+        c.rect(B(a, 59, w - a, 1), RULE, 0);
     }
 }

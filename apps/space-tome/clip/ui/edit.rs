@@ -65,7 +65,7 @@ impl State {
             }
             Prompt::Label(key) => {
                 if input.is_empty() || input.chars().count() > 48 || input.contains(['\r', '\n']) {
-                    self.note("请输入 1 到 48 个字符的标签名");
+                    self.note("请输入 1 到 48 个字符的分组名");
                     return;
                 }
                 if self
@@ -75,7 +75,7 @@ impl State {
                     .iter()
                     .any(|v| v.0 != key && v.1.eq_ignore_ascii_case(&input))
                 {
-                    self.note("已有同名标签");
+                    self.note("已有同名分组");
                     return;
                 }
                 self.save_dialog(Edit::Label(key, input));
@@ -91,35 +91,6 @@ impl State {
                     return;
                 }
                 self.note("已开始记录新复制的内容");
-            }
-            Prompt::NewGroup => {
-                if input.is_empty() || input.chars().count() > 36 {
-                    self.note("分组名称需要 1 到 36 个字符");
-                    return;
-                }
-                if self
-                    .history
-                    .page
-                    .groups
-                    .iter()
-                    .any(|g| g.1.eq_ignore_ascii_case(&input))
-                {
-                    self.note("已有同名分组");
-                    return;
-                }
-                self.history.group_row = self
-                    .history
-                    .page
-                    .groups
-                    .len()
-                    .saturating_add(1)
-                    .saturating_sub(self.group_rows());
-                self.save_dialog(Edit::Create(input));
-                return;
-            }
-            Prompt::RemoveGroup(g) => {
-                self.save_dialog(Edit::DropGroup(g));
-                return;
             }
             Prompt::Rename(id) => {
                 if input.is_empty() || input.chars().count() > 120 {

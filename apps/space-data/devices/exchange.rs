@@ -174,7 +174,7 @@ pub fn export(c: &Connection, data: &Path, lo: &str, hi: &str, save: bool) -> Re
                     params![device.id, kind, date],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )?;
-            } else if matches!(kind.as_str(), KB | SPACE) {
+            } else if matches!(kind.as_str(), KB | SPACE | CLIPBOARD) {
                 item.zone = c
                     .query_row("SELECT zone FROM device_capture WHERE day=?", [date], |r| {
                         r.get(0)
@@ -360,6 +360,14 @@ pub fn apply(c: &Connection, data: &Path, p: &Package) -> Result<Value> {
     let mut q=c.prepare("SELECT day FROM activity_days UNION SELECT day FROM space_days UNION SELECT day FROM writing_days UNION SELECT day FROM device_current")?;
     for day in q.query_map([], |r| r.get::<_, String>(0))? {
         existing.insert(day?);
+    }
+    if clipboard_stats::exists(c)? {
+        for row in c
+            .prepare("SELECT day FROM clipboard_days")?
+            .query_map([], |r| r.get::<_, String>(0))?
+        {
+            existing.insert(row?);
+        }
     }
     let today = db::today();
     let mut touched = BTreeSet::new();

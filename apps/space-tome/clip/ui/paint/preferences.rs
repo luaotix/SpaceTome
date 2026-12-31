@@ -35,14 +35,15 @@ impl State {
         c.icon(B(18, 17, 34, 42), "\u{e72b}", 16, TEAL);
         c.text(B(56, 17, a - 67, 42), "返回剪藏", 15, INK, true);
         c.rect(B(20, 75, a - 40, 1), RULE, 0);
-        for (y, title) in [(87, "剪藏设置"), (232, "快捷键")] {
+        for (y, title) in [(87, "剪藏设置"), (272, "快捷键")] {
             c.text(B(25, y, a - 38, 34), title, 12, MUTED, true);
         }
         for (page, y, glyph) in [
             (Section::General, 123, "\u{e713}"),
             (Section::Scope, 169, "\u{e71d}"),
-            (Section::Keys, 268, "\u{e765}"),
-            (Section::Slots, 314, "\u{e8f1}"),
+            (Section::Display, 215, "\u{e890}"),
+            (Section::Keys, 308, "\u{e765}"),
+            (Section::Slots, 354, "\u{e8f1}"),
         ] {
             let r = B(11, y, a - 22, 42);
             let hot = c.hit(r, Op::Section(page));
@@ -67,6 +68,7 @@ impl State {
         match self.prefs.section {
             Section::General => self.general(c, a, prefs),
             Section::Scope => self.scope(c, a, prefs),
+            Section::Display => self.display(c, a, prefs),
             Section::Keys | Section::Slots => self.key_page(c, a, prefs),
         }
     }
@@ -93,7 +95,11 @@ impl State {
             );
             c.text(
                 B(x + 19, 141, w - 38, 38),
-                "仅保存在本机。已设置的剪藏快捷键会同时生效。",
+                if prefs.statistics {
+                    "内容仅存本机，迹录按日汇总次数、类型与应用，可在列表设置关闭。"
+                } else {
+                    "仅保存在本机。已设置的剪藏快捷键会同时生效。"
+                },
                 13,
                 MUTED,
                 false,
@@ -134,7 +140,7 @@ impl State {
         c.rect(B(x + 19, 307, w - 38, 1), RULE, 0);
         for (kind, title, desc, y) in [
             (Size::Ui, "界面字号", "列表、菜单与按钮", 247),
-            (Size::Reading, "正文字号", "内容预览与短语编辑", 307),
+            (Size::Reading, "正文字号", "卡片、预览与短语", 307),
         ] {
             let mid = y + 30;
             c.text(B(x + 20, y, 108, 60), title, 14, INK, true);
@@ -178,6 +184,87 @@ impl State {
         );
     }
 
+    fn display(&self, c: &mut Canvas, a: i32, p: &settings::Settings) {
+        let x = a + 24;
+        let w = self.w - x - 24;
+        let r = x + w;
+        c.border(B(x, 81, w, 183), WHITE, RULE, 11);
+        for (index, (kind, label, unit, delta)) in [
+            (Size::Lines, "每条文字最多显示", "行", 1),
+            (Size::Height, "图片最大高度", "像素", 20),
+            (Size::Delay, "悬停预览延时", "毫秒", 50),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 81 + index as i32 * 61;
+            if index > 0 {
+                c.rect(B(x + 18, y, w - 36, 1), RULE, 0);
+            }
+            c.text(B(x + 18, y, w - 280, 61), label, 14, INK, true);
+            let value = kind.value(p);
+            let left = r - 244;
+            c.border(B(left, y + 13, 180, 35), LIGHT, RULE, 8);
+            c.center(
+                B(left + 33, y + 13, 114, 35),
+                &format!("{value} {unit}"),
+                13,
+                INK,
+                false,
+            );
+            for (step, dx, glyph) in [(-delta, 0, "\u{e738}"), (delta, 144, "\u{e710}")] {
+                let b = B(left + dx + 1, y + 15, 34, 31);
+                let next = (value + step).clamp(*kind.range().start(), *kind.range().end());
+                if next != value {
+                    c.glyph(b, Op::ResizeType(kind, next - value), glyph, TEAL);
+                } else {
+                    c.icon(b, glyph, 14, RIM);
+                }
+            }
+            if value != kind.default_value() {
+                c.glyph(
+                    B(r - 53, y + 13, 36, 35),
+                    Op::RestoreType(kind),
+                    "\u{e72c}",
+                    MUTED,
+                );
+            }
+        }
+        c.text(B(x + 2, 278, w - 4, 35), "内容预览", 15, TEAL, true);
+        for (i, name) in ["鼠标悬停", "空格键", "仅 F3"].into_iter().enumerate() {
+            let width = (w - 16) / 3;
+            c.button(
+                B(x + i as i32 * (width + 8), 320, width, 36),
+                Op::PreviewMode(i as u8),
+                name,
+                p.preview == i as u8,
+            );
+        }
+        c.text(
+            B(x + 2, 359, w - 4, 34),
+            "Ctrl + 滚轮阅读或缩放，Ctrl + Alt + 滚轮切换格式，Esc 收起",
+            12,
+            MUTED,
+            false,
+        );
+        let b = B(x, 406, w, 101);
+        let hot = c.hit(b, Op::Statistics);
+        c.border(b, if hot { HOVER } else { LIGHT }, RULE, 11);
+        c.text(
+            B(x + 18, 414, w - 110, 32),
+            "在迹录中统计剪贴板使用情况",
+            14,
+            INK,
+            true,
+        );
+        c.paragraph(
+            B(x + 18, 449, w - 110, 51),
+            "记录次数、类型和应用，快捷键粘贴为估算。暂停记录时同步停止统计。",
+            13,
+            MUTED,
+        );
+        c.switch(B(r - 78, 423, 60, 55), Op::Statistics, p.statistics);
+    }
     fn scope(&self, c: &mut Canvas, a: i32, prefs: &settings::Settings) {
         for excluded in [false, true] {
             let area = self.scope_card(a, excluded);
