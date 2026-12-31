@@ -19,7 +19,7 @@ const FIELD: usize = 503;
 pub(super) const REDRAW: u32 = WM_APP + 61;
 const BLUR: u32 = WM_APP + 62;
 pub(super) const CHOOSE_DIR: u32 = WM_APP + 63;
-pub(super) const DEBOUNCE: usize = 566;
+const SEARCH_TICK: usize = 566;
 const STATUS: usize = 567;
 pub(super) const HINT: usize = 568;
 
@@ -29,9 +29,54 @@ pub(super) struct Controls {
     _class: WindowClass,
     _plus: Startup,
     pub(super) search: HWND,
+    search_pending: bool,
     pub(super) field: HWND,
     pub(super) edit: Object,
     pub(super) large: Object,
+}
+
+impl Controls {
+    pub(super) fn set_query(&mut self, term: &str) {
+        self.cancel_search();
+        unsafe {
+            SetWindowTextW(self.search, wide(term).as_ptr());
+            // WM_SETTEXT leaves the caret at zero. A restored query must be
+            // editable from the end, including after leaving a character tab.
+            if !term.is_empty() {
+                self.end_query();
+            }
+        }
+    }
+
+    pub(super) fn end_query(&self) {
+        unsafe {
+            let end = GetWindowTextLengthW(self.search);
+            SendMessageW(self.search, EM_SETSEL, end as usize, end as isize);
+            SendMessageW(self.search, EM_SCROLLCARET, 0, 0);
+        }
+    }
+
+    pub(super) fn cancel_search(&mut self) {
+        if std::mem::take(&mut self.search_pending) {
+            unsafe {
+                KillTimer(self.window.raw(), SEARCH_TICK);
+            }
+        }
+    }
+}
+
+impl State {
+    // Hold one deadline for the current burst. Resetting it for every key
+    // starves the results while Backspace (including F14/F15) auto-repeats.
+    pub(super) fn queue_search(&mut self) {
+        if !self.controls.search_pending {
+            self.controls.search_pending =
+                unsafe { SetTimer(self.hwnd(), SEARCH_TICK, 40, None) != 0 };
+            if !self.controls.search_pending {
+                self.search_now();
+            }
+        }
+    }
 }
 
 pub(super) fn read(edit: HWND) -> String {
@@ -149,6 +194,7 @@ impl State {
                 _class: class,
                 _plus: plus,
                 search,
+                search_pending: false,
                 field,
                 edit: Default::default(),
                 large: Default::default(),
@@ -379,12 +425,11 @@ impl State {
         unsafe {
             // Hidden views must not issue a late search. The status timer is
             // kept so a transient notice still expires while the view is hidden.
-            KillTimer(self.hwnd(), DEBOUNCE);
+            self.controls.cancel_search();
             let target = self.target.valid().then_some(self.target.hwnd);
             handoff::leave(self.hwnd(), true, restore, field.as_ref(), target);
             SetWindowTextW(self.controls.field, w!(""));
-            SetWindowTextW(self.controls.search, w!(""));
-            KillTimer(self.hwnd(), DEBOUNCE);
+            self.controls.set_query("");
         }
         // Only the bookmark can carry a previous search into a new session.
         self.history = state::History {
@@ -636,9 +681,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             return 0;
         }
         WM_COMMAND if (w & 65535) == SEARCH && w >> 16 == EN_CHANGE as usize => {
-            if with(|s| s.controls.search == l).unwrap_or_default() {
-                SetTimer(h, DEBOUNCE, 120, None);
-            }
+            with(|s| {
+                if s.controls.search == l {
+                    s.queue_search();
+                }
+            });
             return 0;
         }
         WM_EXITSIZEMOVE => {
@@ -667,15 +714,19 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 s.invalidate();
             });
         }
-        WM_TIMER if matches!(w, STATUS | DEBOUNCE) => {
+        WM_TIMER if w == SEARCH_TICK => {
+            with(|s| {
+                if s.controls.search_pending {
+                    s.search_now();
+                }
+            });
+            return 0;
+        }
+        WM_TIMER if w == STATUS => {
             KillTimer(h, w);
             with(|s| {
-                if w == STATUS {
-                    s.status.clear();
-                    s.invalidate();
-                } else {
-                    s.search_now()
-                }
+                s.status.clear();
+                s.invalidate();
             });
             return 0;
         }

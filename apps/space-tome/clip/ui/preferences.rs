@@ -244,7 +244,6 @@ impl State {
         if !self.settings {
             // Resolve an in-flight edit before hiding the native search control.
             unsafe {
-                KillTimer(self.hwnd(), DEBOUNCE);
                 // Ctrl+, can come from either native edit. Keep keyboard
                 // navigation on this page after both children are hidden.
                 let focus = GetFocus();

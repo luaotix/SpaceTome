@@ -720,6 +720,43 @@ impl InputThread {
     }
 }
 #[test]
+fn clipboard_shortcuts_split_backspace_includes_the_first_and_every_repeat() {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_F14, VK_F15};
+
+    for split in [false, true] {
+        let (sender, _rx) = mpsc::channel();
+        let mut input = HookState::new(
+            HostSender { main: 0, sender },
+            Modes {
+                split,
+                ..Default::default()
+            },
+            Arc::default(),
+            Arc::default(),
+            None,
+            true,
+        );
+        for vk in [VK_F15, VK_F14] {
+            for down in [true, true, true, false] {
+                let key = Physical {
+                    vk,
+                    scan: 0,
+                    extended: false,
+                };
+                assert_eq!(input.key(0, key, down), split);
+                if split {
+                    assert!(matches!(
+                        input.pending.pop_front(),
+                        Some(PendingOutput::Send { action: Action::Backspace { up }, .. }) if up != down
+                    ));
+                }
+                assert!(input.pending.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn recording_without_control_never_captures_input() {
     let (sender, events) = mpsc::channel();
     let mut state = HookState::new(

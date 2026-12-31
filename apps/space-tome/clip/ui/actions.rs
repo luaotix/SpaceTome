@@ -277,10 +277,7 @@ impl State {
                 self.history.query.kind = None;
                 self.history.query.source = None;
                 self.history.query.term.clear();
-                unsafe {
-                    KillTimer(self.hwnd(), DEBOUNCE);
-                    SetWindowTextW(self.controls.search, w!(""));
-                }
+                self.controls.set_query("");
                 self.reset();
             }
             Op::Retry => self.refresh(),
@@ -548,9 +545,7 @@ impl State {
                 SendMessageW(self.controls.search, EM_SETSEL, 0, -1);
             },
             Op::Clear => {
-                unsafe {
-                    SetWindowTextW(self.controls.search, w!(""));
-                }
+                self.controls.set_query("");
                 self.search_now();
             }
             _ => {}

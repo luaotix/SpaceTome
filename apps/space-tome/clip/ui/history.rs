@@ -105,16 +105,23 @@ impl State {
         self.layout();
     }
 
-    pub(super) fn reset(&mut self) {
+    fn begin_query(&mut self) {
         self.close_preview();
-        self.cards.reset(&[]);
+        self.hits.clear();
+        self.cards.begin_query();
+        self.cards.expanded = 0;
         self.hot = None;
         self.clear_marks();
         self.history.start_page(0, false);
+    }
+    pub(super) fn reset(&mut self) {
+        self.begin_query();
+        self.cards.ready.clear();
         self.layout();
         self.refresh();
     }
     pub(super) fn search_now(&mut self) {
+        self.controls.cancel_search();
         let term = read(self.controls.search);
         if let Some(p) = &mut self.picker {
             if p.term != term {
@@ -124,7 +131,11 @@ impl State {
             }
         } else if self.history.query.term != term {
             self.history.query.term = term;
-            self.reset();
+            // EDIT already painted the character. Retire the old selection and
+            // hits now, but avoid laying out an empty page on every repeat.
+            // Listed/ListFailed lays out the actual result, including empty.
+            self.begin_query();
+            self.refresh();
         }
     }
     pub(super) fn shelf(&mut self, s: Shelf) {
@@ -162,9 +173,7 @@ impl State {
             shelf: s,
             ..Default::default()
         };
-        unsafe {
-            SetWindowTextW(self.controls.search, w!(""));
-        }
+        self.controls.set_query("");
         self.settings = false;
         self.reset();
     }

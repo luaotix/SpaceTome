@@ -110,12 +110,7 @@ impl State {
         self.history.position = Some(b.list);
         self.history.select_last = false;
         self.history.focus_saved = 0;
-        unsafe {
-            SetWindowTextW(
-                self.controls.search,
-                wide(&self.history.query.term).as_ptr(),
-            );
-        }
+        self.controls.set_query(&self.history.query.term);
         if let Some(mark) = b.picker {
             self.open_picker(mark.tab);
             if let Some(p) = self.picker.as_mut() {
@@ -128,9 +123,7 @@ impl State {
                 } else {
                     mark.selected.min(p.results.len().saturating_sub(1))
                 };
-                unsafe {
-                    SetWindowTextW(self.controls.search, wide(&p.term).as_ptr());
-                }
+                self.controls.set_query(&p.term);
             }
         }
         if destination == Op::History {
@@ -142,9 +135,6 @@ impl State {
             // A direct settings command selects its own section. Esc still
             // returns to the same underlying list or character search.
             self.run(destination);
-        }
-        unsafe {
-            KillTimer(self.hwnd(), DEBOUNCE);
         }
         self.layout();
         self.refresh();

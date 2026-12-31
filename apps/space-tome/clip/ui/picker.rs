@@ -313,10 +313,7 @@ impl State {
             }
         }
         self.picker = Some(picker);
-        unsafe {
-            KillTimer(self.hwnd(), DEBOUNCE);
-            SetWindowTextW(self.controls.search, w!(""));
-        }
+        self.controls.set_query("");
         if !self.submit(Job::LoadTools(tab)) {
             if let Some(p) = &mut self.picker {
                 p.accept(Err("正在处理其他内容，请重新打开"));
@@ -330,13 +327,7 @@ impl State {
         }
         self.status.clear();
         self.hot = None;
-        unsafe {
-            KillTimer(self.hwnd(), DEBOUNCE);
-            SetWindowTextW(
-                self.controls.search,
-                wide(&self.history.query.term).as_ptr(),
-            );
-        }
+        self.controls.set_query(&self.history.query.term);
     }
     pub(super) fn sync_picker(&mut self) {
         self.layout();
@@ -392,10 +383,7 @@ impl State {
         }
         p.group = index;
         p.search(String::new());
-        unsafe {
-            KillTimer(self.hwnd(), DEBOUNCE);
-            SetWindowTextW(self.controls.search, w!(""));
-        }
+        self.controls.set_query("");
         self.hot = None;
         self.sync_picker();
     }

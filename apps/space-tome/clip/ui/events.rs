@@ -517,6 +517,27 @@ impl State {
         if self.settings {
             return false;
         }
+        // A restored list (or a clicked result) owns the keyboard even
+        // though its search field still shows the query. Forward the first
+        // plain Backspace to EDIT and let it handle repeats and selection.
+        if vk == VK_BACK
+            && hwnd == self.hwnd()
+            && !ctrl
+            && unsafe {
+                GetKeyState(VK_MENU as i32) >= 0 && GetWindowTextLengthW(self.controls.search) > 0
+            }
+        {
+            let edit = self.controls.search;
+            unsafe {
+                SetFocus(edit);
+                if GetFocus() == edit {
+                    self.controls.end_query();
+                    SendMessageW(edit, WM_CHAR, VK_BACK as usize, 1);
+                    self.queue_search();
+                }
+            }
+            return true;
+        }
         if self.picker.is_some() {
             return self.picker_key(vk, hwnd, ctrl);
         }
@@ -594,6 +615,10 @@ impl State {
                         );
                         for &ch in chars.iter().take(n.max(0) as usize) {
                             SendMessageW(self.controls.search, WM_CHAR, ch as usize, 1);
+                        }
+                        // This synchronous EN_CHANGE could not reborrow VIEW.
+                        if n > 0 {
+                            self.queue_search();
                         }
                     }
                 }

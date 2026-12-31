@@ -561,6 +561,45 @@ def exercise():
         wait(lambda: selected()==url,'filtered link')
         search("chapters")
         assert selected()==url
+        # The input-thread test checks F14/F15 -> Backspace. Exercise that
+        # output in the native edit via the host queue on the private station.
+        q=get_child(view,501)
+        _check(post(view,0x10,0,0))
+        wait(lambda:not visible(view),'hide filtered history')
+        _check(post(host,0x8001,423,0))
+        wait(lambda:visible(view) and text(q)=='chapters' and metric(view,8)==1,'resumed filter')
+        time.sleep(.15)
+        def focus_here():
+            attach = _api(u,"AttachThreadInput",w.BOOL,w.DWORD,w.DWORD,w.BOOL)
+            thread = get_pid(view, None)
+            tid = c.WinDLL("kernel32").GetCurrentThreadId()
+            _check(attach(tid, thread, True))
+            try:
+                return _api(u,'GetFocus',w.HWND)()
+            finally:
+                _check(attach(tid, thread, False))
+        f=focus_here()
+        assert send(q,0xb0,0,0) == (8 << 16) | 8
+        assert f in (view,q)
+        key(8,target=f)
+        wait(lambda:text(q)=='chapter' and focus_here()==q,'first Backspace edits a resumed search')
+        send(q,0xb1,1,6)
+        key(8,target=q)
+        assert text(q)=='cr','native selection must be deleted once'
+        key(70,ctrl=True,target=q)
+        search("chaptersx")
+        assert not metric(view,8)
+        send(q,0xb1,9,9)
+        samples=[]
+        for i in range(6):
+            _check(post(q,0x100,8,1|(int(i>0)<<30)))
+            time.sleep(.043)
+            samples.append((len(text(q)),metric(view,8)))
+        _check(post(q,0x101,8,0xc0000001))
+        assert any(n==1 for _,n in samples),('results starved during repeat',samples)
+        wait(lambda:text(q)=='cha' and selected()==url,'finish the burst')
+        print('PASS first Backspace, native selection and search results during repeat',samples)
+        search('chapters')
         window_style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
         assert metric(view,8)==1 and not metric(view,14)
         click(a+102,37)
@@ -621,6 +660,10 @@ def exercise():
         wait(lambda:not bool(metric(view,0)),'empty link filter')
         hit(24)
         wait(lambda:bool(metric(view,0)) and selected()==url and not text(get_child(view,501)), 'reset empty filters')
+        key(ord('Z'))
+        wait(lambda:text(focused_search).lower()=='z' and not metric(view,8),'one-key search from list')
+        key(8,target=focused_search)
+        wait(lambda:not text(focused_search) and selected()==url,'clear single query character')
         print('PASS menu preserves native text and selection, one-click dismissal, reset empty filters')
         hit(30)
         time.sleep(.3)

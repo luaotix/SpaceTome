@@ -51,7 +51,7 @@ use std::{
     sync::atomic::{AtomicIsize, Ordering},
 };
 use typography::Typography;
-use window::{read, CHOOSE_DIR, DEBOUNCE, HINT, REDRAW};
+use window::{read, CHOOSE_DIR, HINT, REDRAW};
 use windows_sys::{
     w,
     Win32::{

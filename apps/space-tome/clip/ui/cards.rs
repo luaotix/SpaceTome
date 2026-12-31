@@ -54,15 +54,20 @@ impl Deck {
             .max(1);
         self.heights.len().saturating_sub(n)
     }
-    pub fn reset(&mut self, items: &[Entry]) {
+    /// Invalidate old hit geometry immediately. Keep the bounded picture
+    /// and format cache until the next page tells us which ids survived.
+    pub fn begin_query(&mut self) {
         self.heights.clear();
         self.flows.clear();
         self.hover = 0;
-        self.ready
-            .retain(|id, _| items.iter().any(|e| e.id == *id && !e.manual));
         if self.waiting.take().is_some() {
             super::super::card(0);
         }
+    }
+    pub fn reset(&mut self, items: &[Entry]) {
+        self.begin_query();
+        self.ready
+            .retain(|id, _| items.iter().any(|e| e.id == *id && !e.manual));
         if !items.iter().any(|e| e.id == self.expanded) {
             self.expanded = 0;
         }
@@ -222,6 +227,34 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn filtering_drops_geometry_but_reuses_unchanged_formats_only() {
+        let mut deck = Deck {
+            heights: vec![90, 115, 60],
+            hover: 1,
+            ..Default::default()
+        };
+        for id in 1..=3 {
+            deck.ready.insert(id, (None, None));
+        }
+        deck.begin_query();
+        assert!(deck.heights.is_empty());
+        assert_eq!(deck.hover, 0);
+        deck.reset(&[
+            Entry {
+                id: 1,
+                ..Default::default()
+            },
+            Entry {
+                id: 2,
+                manual: true,
+                ..Default::default()
+            },
+        ]);
+        assert_eq!(deck.ready.keys().copied().collect::<Vec<_>>(), [1]);
+        deck.reset(&[]);
+        assert!(deck.ready.is_empty());
+    }
     #[test]
     fn variable_rows_end_with_the_last_card_and_do_not_skip_tall_images() {
         let d = Deck {
