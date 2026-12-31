@@ -250,10 +250,13 @@ impl Book {
         }
     }
     pub fn published(&mut self, content: Content, volume: Volume) {
-        if !self_enabled() || !native::published_here() {
+        if !self_enabled() {
             return;
         }
-        self.current = Some((native::sequence(), content));
+        let Some(seq) = Self::published_sequence() else {
+            return;
+        };
+        self.current = Some((seq, content));
         self.copy(
             Local::now().timestamp_millis(),
             "SpaceTome",
@@ -261,13 +264,19 @@ impl Book {
             volume,
         );
     }
+    fn published_sequence() -> Option<u32> {
+        // Read the sequence first. A competing owner may take over between
+        // calls. Do not attribute its later sequence to SpaceTome.
+        let seq = native::sequence();
+        (seq != 0 && native::published_here()).then_some(seq)
+    }
+
     pub fn restored(&mut self, expected: u32) {
         // A private paste or "store selection" restores the same contents,
         // but Windows gives the clipboard a new sequence number. Never
         // attach a known kind to a newer copy made by another application.
         if let Some((id, _)) = self.current.as_mut().filter(|(id, _)| *id == expected) {
-            let restored = native::sequence();
-            if restored != 0 && native::published_here() {
+            if let Some(restored) = Self::published_sequence() {
                 *id = restored;
             }
         }
@@ -356,12 +365,12 @@ impl Book {
             return;
         }
         let root = root.to_owned();
-        let tx = queue.jobs.clone();
+        let queue = queue.clone();
         let deliver = move || async move {
             // Malformed retained files stay on disk for diagnosis, but must
             // not start an endless timer when no new operations are arriving.
             let sent = space_transport::drain_pending(&root).await;
-            let _ = tx.try_send(Job::StatsSettled(sent.is_ok()));
+            queue.settled(sent.is_ok());
         };
         if wait {
             if rt

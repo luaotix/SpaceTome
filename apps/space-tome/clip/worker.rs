@@ -17,7 +17,7 @@ use space_transport as ipc;
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
         Arc,
     },
@@ -46,7 +46,7 @@ pub(super) enum Job {
         stamp: i64,
     },
     Report,
-    StatsSettled(bool),
+    StatsReady,
     ResetSource,
     List(Query, u64),
     Preview(i64, u64),
@@ -129,9 +129,33 @@ pub(super) struct Queue {
     pub card: Arc<AtomicU64>,
     bytes: Arc<AtomicUsize>,
     stopping: Arc<AtomicBool>,
+    receipt: Arc<AtomicU8>,
 }
 
 impl Queue {
+    const CONFIRMED: u8 = 1;
+    const RETRY: u8 = 2;
+
+    pub(super) fn settled(&self, confirmed: bool) {
+        // Store before waking. A full channel guarantees another job will
+        // run, and a failure must still schedule a retry if results overlap.
+        let status = if confirmed {
+            Self::CONFIRMED
+        } else {
+            Self::RETRY
+        };
+        self.receipt.fetch_max(status, Ordering::Release);
+        let _ = self.jobs.try_send(Job::StatsReady);
+    }
+
+    fn take_receipt(&self) -> Option<bool> {
+        // One consumer. Avoid an atomic write in the common case.
+        if self.receipt.load(Ordering::Acquire) == 0 {
+            return None;
+        }
+        Some(self.receipt.swap(0, Ordering::Acquire) == Self::CONFIRMED)
+    }
+
     fn stop(&self) {
         // The writer holds a sender for checkpoint receipts. A full channel
         // cannot accept Quit and will never disconnect on its own.
@@ -288,8 +312,26 @@ fn channels(main: HWND) -> (Queue, Receiver<Job>, Receiver<Notice>) {
         detail: Default::default(),
         card: Default::default(),
         stopping: Default::default(),
+        receipt: Default::default(),
     };
     (queue, rx, notices)
+}
+
+#[test]
+fn statistics_receipts_survive_a_full_queue_and_idle_wakeup() {
+    let (queue, rx, _) = channels(0);
+    assert_eq!(queue.take_receipt(), None);
+    while queue.jobs.try_send(Job::ResetSource).is_ok() {}
+    queue.settled(false);
+    queue.settled(true);
+    assert!(matches!(queue.next(&rx, None), Ok(Job::ResetSource)));
+    assert_eq!(queue.take_receipt(), Some(false));
+    assert_eq!(queue.take_receipt(), None);
+    rx.try_iter().for_each(drop);
+    queue.settled(true);
+    assert!(matches!(rx.try_recv(), Ok(Job::StatsReady)));
+    assert_eq!(queue.take_receipt(), Some(true));
+    assert_eq!(queue.take_receipt(), None);
 }
 
 #[test]
@@ -593,14 +635,16 @@ impl Writer {
         Ok(())
     }
     fn job(&mut self, job: Job) -> Output<()> {
+        if let Some(confirmed) = self.q.take_receipt() {
+            if !confirmed {
+                self.book.failed();
+            } else if self.book.reconcile() {
+                self.summary();
+            }
+        }
         match job {
             Job::Transfer(q, ids, method, reverse) => self.batch(q, ids, method, reverse)?,
-            Job::StatsSettled(false) => self.book.failed(),
-            Job::StatsSettled(true) => {
-                if self.book.reconcile() {
-                    self.summary();
-                }
-            }
+            Job::StatsReady => {}
             Job::ResetSource => self.book.current = None,
             Job::Report => {
                 self.flush(Instant::now() + Duration::from_secs(1));
