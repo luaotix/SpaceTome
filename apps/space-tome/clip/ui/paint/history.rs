@@ -438,10 +438,9 @@ impl State {
                 {
                     let image_w =
                         (content.3 as f64 * e.width as f64 / e.height.max(1) as f64) as i32;
-                    c.photo(
+                    c.thumbnail(
                         B(content.0, content.1, image_w.clamp(1, content.2), content.3),
                         p,
-                        true,
                     );
                 } else {
                     c.center(content, "图片", 14, MUTED, false);

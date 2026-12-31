@@ -1,12 +1,17 @@
 //! QcClip-style delayed, non-activating content preview. The owner keeps
 //! keyboard focus and its original paste destination throughout the preview.
+mod surface;
+mod zoom;
 use super::*;
 use space_platform::{
     gdi::Paint,
     window::{Window, WindowClass},
 };
 use std::ptr::null;
+use std::time::Instant;
+use surface::Surface;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use zoom::Zoom;
 
 #[derive(Default)]
 pub(super) struct Lens {
@@ -16,12 +21,38 @@ pub(super) struct Lens {
     pub plain: bool,
     pub scroll: usize,
     pub zoom: i32,
-    pub image_box: Option<B>,
+    plan: Option<Zoom>,
+    origin: (i32, i32),
+    surface: Option<Surface>,
+    paper: Option<space_theme::Palette>,
+    pub composite: Option<Pixels>,
+    pub image_box: Option<RECT>,
     pub flow: flow::Flow,
     pub w: i32,
     pub h: i32,
 }
 impl Lens {
+    pub(super) fn zooming(&self) -> bool {
+        self.plan.as_ref().is_some_and(Zoom::moving)
+    }
+    fn size(&self, scale: f64) -> SIZE {
+        let r = B(0, 0, self.w, self.h).rect(scale);
+        SIZE {
+            cx: r.right,
+            cy: r.bottom,
+        }
+    }
+
+    fn stop(&mut self, owner: HWND) {
+        if let Some(z) = &mut self.plan {
+            if z.moving() {
+                unsafe {
+                    KillTimer(owner, window::ZOOM);
+                }
+                z.finish();
+            }
+        }
+    }
     fn ensure(&mut self, parent: HWND) -> Option<HWND> {
         if let Some(w) = &self.window {
             return Some(w.raw());
@@ -41,7 +72,7 @@ impl Lens {
                 );
             }
             let hwnd = CreateWindowExW(
-                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT,
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED,
                 name,
                 w!("剪藏内容预览"),
                 WS_POPUP,
@@ -72,7 +103,20 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         WM_ERASEBKGND => 1,
         WM_PAINT | WM_PRINTCLIENT => {
             let dc = Paint::begin(hwnd, if msg == WM_PRINTCLIENT { w as isize } else { 0 });
-            with(|s| s.paint_preview(dc.raw()));
+            // Layered windows are already composed. Copy exactly the same
+            // pixels for WM_PRINTCLIENT and for non-layered drivers.
+            with(|s| {
+                if s.lens.surface.is_some() && s.lens.paper != Some(paint::theme()) {
+                    s.present_preview();
+                }
+                if msg == WM_PRINTCLIENT
+                    || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYERED == 0
+                {
+                    if let Some(frame) = &s.lens.surface {
+                        frame.copy_to(dc.raw(), s.lens.size(s.s));
+                    }
+                }
+            });
             0
         }
         _ => DefWindowProcW(hwnd, msg, w, l),
@@ -120,31 +164,6 @@ fn place(work: B, owner: B, row: B, width: i32, height: i32) -> B {
     }
     B(px.clamp(x, right - pw), py.clamp(y, bottom - ph), pw, ph)
 }
-// Zoom the image and its window together. Once the adjacent strip is
-// exhausted, overlap the owner (the popup is click-through) instead of
-// cropping the image or letting the window extend beyond the work area.
-fn zoomed(work: B, initial: B, iw: i32, ih: i32, requested: i32) -> (B, B, i32) {
-    let (dw, dh) = (36, 140);
-    let (aw, ah) = ((work.2 - 16).max(initial.2), (work.3 - 16).max(initial.3));
-    let fit = |w: i32, h: i32| {
-        ((w - dw).max(1) as f64 / iw as f64).min((h - dh).max(1) as f64 / ih as f64)
-    };
-    let base = fit(initial.2, initial.3);
-    let limit = (fit(aw, ah) / base * 100.).floor() as i32;
-    let zoom = requested.clamp(25, limit.clamp(100, 500));
-    let scale = base * zoom as f64 / 100.;
-    let pw = (iw as f64 * scale).round().max(1.) as i32;
-    let ph = (ih as f64 * scale).round().max(1.) as i32;
-    let w = (pw + dw).max(initial.2.min(380)).min(aw);
-    let h = (ph + dh).max(initial.3.min(260)).min(ah);
-    let x = (initial.0 + (initial.2 - w) / 2).clamp(work.0, work.0 + work.2 - w);
-    let y = (initial.1 + (initial.3 - h) / 2).clamp(work.1, work.1 + work.3 - h);
-    (
-        B(x, y, w, h),
-        B((w - pw) / 2, 74 + (h - dh - ph) / 2, pw, ph),
-        zoom,
-    )
-}
 impl State {
     pub(super) fn close_preview(&mut self) {
         unsafe {
@@ -156,6 +175,12 @@ impl State {
                 ShowWindow(w.raw(), SW_HIDE);
             }
         }
+        self.lens.stop(self.hwnd());
+        self.lens.plan = None;
+        self.lens.surface = None;
+        self.lens.paper = None;
+        self.lens.composite = None;
+        self.lens.image_box = None;
         self.lens.id = 0;
         self.lens.flow = Default::default();
         self.history.rich = None;
@@ -254,12 +279,12 @@ impl State {
         let width = photo.map_or(580, |p| (p.width + 36).clamp(380, 900));
         let height = photo.map_or(650, |p| (p.height + 144).clamp(260, 880));
         let mut outer = place(work, frame, at, width, height);
+        self.lens.stop(owner);
         self.lens.image_box = None;
         if let Some(p) = photo {
-            let (bounds, image_box, zoom) = zoomed(work, outer, p.width, p.height, self.lens.zoom);
-            self.lens.zoom = zoom;
-            self.lens.image_box = Some(image_box);
-            outer = bounds;
+            self.lens
+                .plan
+                .get_or_insert_with(|| Zoom::new(work, outer, p.width, p.height));
         } else {
             let rich = if self.lens.plain {
                 None
@@ -287,28 +312,106 @@ impl State {
                 outer.3 = desired;
             }
             self.lens.flow = lines;
+            self.lens.w = outer.2;
+            self.lens.h = outer.3;
+            let r = outer.rect(s);
+            self.lens.origin = (r.left, r.top);
         }
-        self.lens.w = outer.2;
-        self.lens.h = outer.3;
-        let Some(hwnd) = self.lens.ensure(owner) else {
+        if self.lens.ensure(owner).is_none() {
             self.note("预览暂时不可用");
             self.close_preview();
             return;
+        }
+        self.present_preview();
+    }
+
+    fn present_preview(&mut self) {
+        let Some(hwnd) = self.lens.window.as_ref().map(Window::raw) else {
+            return;
         };
-        let r = outer.rect(s);
-        unsafe {
-            SetWindowPos(
-                hwnd,
-                HWND_TOP,
-                r.left,
-                r.top,
-                r.right - r.left,
-                r.bottom - r.top,
-                SWP_SHOWWINDOW | SWP_NOACTIVATE,
-            );
-            InvalidateRect(hwnd, null(), 0);
+        let paper = paint::theme();
+        let lens = &self.lens;
+        if !lens.plain {
+            if let Some(plan) = &lens.plan {
+                let f = plan.frame(self.s);
+                // Keep fractional wheel movement, but don't repaint the same
+                // pixels. Opening or switching formats clears image_box.
+                let bounds = |r: RECT| (r.left, r.top, r.right, r.bottom);
+                if lens.paper == Some(paper)
+                    && (lens.w, lens.h) == f.size
+                    && lens.origin == f.origin
+                    && lens.zoom == f.percent
+                    && lens.image_box.map(bounds) == Some(bounds(f.image))
+                {
+                    return;
+                }
+                (self.lens.w, self.lens.h) = f.size;
+                self.lens.image_box = Some(f.image);
+                self.lens.zoom = f.percent;
+                self.lens.origin = f.origin;
+            }
+        }
+        if self.lens.paper != Some(paper) {
+            self.lens.composite = self
+                .history
+                .detail
+                .as_ref()
+                .and_then(|(_, image)| image.as_ref()?.on_card(paper.card));
+            self.lens.paper = Some(paper);
+        }
+        let size = self.lens.size(self.s);
+        let ok = Surface::prepare(&mut self.lens.surface, size).is_some_and(|dc| {
+            self.paint_preview(dc);
+            Surface::present(hwnd, self.lens.origin, size, dc)
+        });
+        if !ok {
+            self.close_preview();
+            self.note("预览暂时不可用");
         }
     }
+
+    fn zoom_image(&mut self, delta: i16) {
+        let h = self.hwnd();
+        let Some(plan) = &mut self.lens.plan else {
+            return;
+        };
+        let motion = crate::view::appearance::resolved(space_theme::Module::Clip).motion;
+        let now = Instant::now();
+        let ticking = plan.moving();
+        if !plan.wheel(delta, motion, now) {
+            return;
+        }
+        if plan.moving() {
+            // Don't reset the timer or redraw on every high-resolution event.
+            if ticking {
+                return;
+            }
+            if unsafe { SetTimer(h, window::ZOOM, 15, None) } == 0 {
+                plan.finish();
+            } else {
+                plan.advance(now);
+            }
+        } else if ticking {
+            unsafe {
+                KillTimer(h, window::ZOOM);
+            }
+        }
+        self.present_preview();
+    }
+
+    pub(super) fn zoom_tick(&mut self) {
+        let Some(plan) = self.lens.plan.as_mut().filter(|p| p.moving()) else {
+            return;
+        };
+        plan.advance(Instant::now());
+        if !plan.moving() {
+            unsafe {
+                KillTimer(self.hwnd(), window::ZOOM);
+            }
+        }
+        self.present_preview();
+    }
+
     pub(super) fn preview_wheel(&mut self, delta: i16) -> bool {
         if self.lens.id == 0
             || self.history.detail.is_none()
@@ -326,20 +429,18 @@ impl State {
                 self.show_preview();
             }
         } else if img.is_some() && !self.lens.plain {
-            self.lens.zoom = (self.lens.zoom + if delta > 0 { 15 } else { -15 }).clamp(25, 500);
-            self.show_preview();
+            self.zoom_image(delta);
             return true;
         } else {
             let n = ((self.lens.h - 140) / self.lens.flow.height.max(1)).max(1) as usize;
+            let old = self.lens.scroll;
             self.lens.scroll = self
                 .lens
                 .scroll
                 .saturating_add_signed(if delta > 0 { -3 } else { 3 })
                 .min(self.lens.flow.lines.len().saturating_sub(n));
-        }
-        if let Some(w) = &self.lens.window {
-            unsafe {
-                InvalidateRect(w.raw(), null(), 0);
+            if self.lens.scroll != old {
+                self.present_preview();
             }
         }
         true
@@ -349,28 +450,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn zoom_grows_beyond_the_side_gap_without_cropping_or_leaving_work_area() {
-        for work in [B(-1600, 0, 1600, 920), B(0, -760, 1040, 760)] {
-            let initial = B(work.0, work.1 + 40, 416, 400);
-            let mut prior = 0;
-            for z in [100, 115, 160, 250, 500] {
-                let (b, p, zoom) = zoomed(work, initial, 480, 300, z);
-                assert!(b.2 >= prior && zoom <= z);
-                if z == 115 {
-                    assert!(b.2 > prior && b.3 > initial.3);
-                }
-                assert!(p.0 >= 18 && p.1 >= 74 && p.0 + p.2 <= b.2 - 18 && p.1 + p.3 <= b.3 - 66);
-                assert!(
-                    b.0 >= work.0
-                        && b.0 + b.2 <= work.0 + work.2
-                        && b.1 >= work.1
-                        && b.1 + b.3 <= work.1 + work.3
-                );
-                prior = b.2;
-            }
-        }
-    }
     #[test]
     fn popup_prefers_more_space_and_respects_negative_monitor_coordinates() {
         let left = B(-1600, 0, 1600, 960);

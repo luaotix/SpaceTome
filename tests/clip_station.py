@@ -106,7 +106,7 @@ def preview_wheel(view, step, *, switch=False):
         if switch:
             keys[18] = keys[164] = 128
         _check(u.SetKeyboardState(keys))
-        send(view, 0x20a, ((120 * step & 0xffff) << 16) | 8, 0)
+        send(view, 0x20a, ((round(120 * step) & 0xffff) << 16) | 8, 0)
     finally:
         _check(u.SetKeyboardState((c.c_ubyte * 256)()))
         _check(attach(tid, thread, False))
@@ -695,25 +695,67 @@ def exercise():
         send(view,0x202,0,destination)
         wait(lambda:query("select count(*) from favorite_links f join favorite_labels l on l.id=f.label where l.name='写作素材'")==[(1,)],'internal drop into collection')
         assert before==board.seq()
+        owner_focus=focus_here()
         key(0x72)
         peek=wait(lambda:window("SpaceTome.Clip.Preview"),'F3 image preview')
         wait(lambda:visible(peek),'visible image preview')
         snapshot(peek,work,2,'clip-image-preview.png')
         assert window_style(peek,-20)&0x08000000
-        def preview_size():
+        assert send(peek,0x84,0,0)==-1 and send(peek,0x21,view,0)==3  # transparent, no activation
+        bounds=_api(u,'GetWindowRect',w.BOOL,w.HWND,c.POINTER(w.RECT))
+        def preview_bounds():
             box=w.RECT()
-            _check(get_rect(peek,c.byref(box)))
-            return box.right,box.bottom
-        initial=preview_size()
-        preview_wheel(view,1)
-        assert metric(view,5)==115
-        bigger=preview_size()
-        assert bigger[0]>initial[0] and bigger[1]>initial[1],(initial,bigger)
+            _check(bounds(peek,c.byref(box)))
+            return box.left, box.top, box.right-box.left, box.bottom-box.top
+
+        def scroll_and_settle(steps):
+            started=time.monotonic()
+            for step in steps:
+                preview_wheel(view,step)
+            frames=[]
+            while True:
+                moving=metric(view,59)
+                frame=preview_bounds()
+                if not frames or frame!=frames[-1]:
+                    frames.append(frame)
+                if not moving:
+                    break
+                assert time.monotonic()-started<2, 'zoom animation never ended'
+                time.sleep(.005)
+            return frames,round((time.monotonic()-started)*1000)
+
+        initial=preview_bounds()
+        _check(window_style(peek,-20)&0x80000)  # one layered update, no resize-then-paint
+        frames,elapsed=scroll_and_settle([1])
+        bigger=frames[-1]
+        # 480 x 300 image, 48 logical pixels per detent, before DPI.
+        assert metric(view,5)==110 and bigger[2]>initial[2] and bigger[3]>initial[3],(initial,bigger,metric(view,5))
+        for x,y,wid,ht in frames:
+            assert abs((x-initial[0])*2+wid-initial[2])<=1 and abs((y-initial[1])*2+ht-initial[3])<=1, frames
+        assert all(a[2]<=b[2] and a[3]<=b[3] for a,b in zip(frames,frames[1:])),frames
         snapshot(peek,work,2,'clip-zoom.png')
+        scroll_and_settle([-1])
+        assert metric(view,5)==100 and preview_bounds()==initial
+        scroll_and_settle([.25]*4)
+        assert metric(view,5)==110 and preview_bounds()==bigger,'precision wheel'
+        scroll_and_settle([-1/120]*120)
+        assert preview_bounds()==initial,'minimum wheel deltas'
+        scroll_and_settle([1])
+        scroll_and_settle([-.5,-.5,3])
+        assert metric(view,5)==130,'several steps in one message'
+        scroll_and_settle([-3])
+        assert preview_bounds()==initial
+        scroll_and_settle([60])
+        maximum=preview_bounds()
+        scroll_and_settle([1,1,1])
+        assert preview_bounds()==maximum
+        scroll_and_settle([-1])
+        assert preview_bounds()[2]<maximum[2],'reverse from maximum'
+        assert owner_focus in (view,q) and focus_here()==owner_focus,'preview took keyboard focus'
+        print('PASS layered zoom, fixed center, precision deltas, reverse and bounds',len(frames),'samples in',elapsed,'ms')
         preview_wheel(view,-1)
-        assert metric(view,5)==100 and preview_size()==initial
         key(27)
-        wait(lambda:not visible(peek),'Esc closes only the preview')
+        wait(lambda:not visible(peek) and not metric(view,59),'Esc cancels zoom and closes only the preview')
         assert visible(view) and board.seq()==before
         send(view,0x2a3,0,0)
         send(view,0x200,0,point_for(view,20))
@@ -1359,24 +1401,36 @@ def exercise():
             assert edge==bg and edge!=(255,255,255),(bg,edge)
             assert center==(35,105,156),center
             assert all(abs((a+b)/2-v)<3 for a,b,v in zip(bg,center,half)),(bg,center,half)
-        strip=bytes((255,255,255,0))*100+bytes((35,105,156,128))*80
-        center=bytes((35,105,156,255))*120
-        tail=bytes((35,105,156,128))*80+bytes((255,255,255,0))*100
-        rgba=png(480,270,(b'\0'+strip+center+tail)*270,alpha=True)
+        strip=bytes((255,255,255,0))*300+bytes((35,105,156,128))*240
+        center=bytes((35,105,156,255))*360
+        tail=bytes((35,105,156,128))*240+bytes((255,255,255,0))*300
+        rgba=png(1440,810,(b'\0'+strip+center+tail)*810,alpha=True)
         path=work/'screenshot-pair.png'
         path.write_bytes(image) # Intentionally different dimensions from memory.
         single=struct.pack('<5I',20,0,0,0,1)+utf16(str(path))+b'\0\0'
         before=metric(view,10)
-        prior_files=query('select count(*) from items where kind=4')
+        prior_files=query("select count(*) from formats where name='@file-paths-v1'")
         owner_seq=board.publish({15:single,'Preferred DropEffect':struct.pack('<I',1),
             'FileNameW':utf16(str(path)),'PNG':rgba})
-        wait(lambda:count()==60 and latest()[2:]==(480,270) and metric(view,17)==3,'single screenshot from PNG and file')
+        wait(lambda:count()==60 and latest()[2:]==(1440,810) and metric(view,17)==3,'single screenshot from PNG and file')
         wait(lambda:metric(view,10)==before+1,'dual-format copy counted once')
-        assert query('select count(*) from items where kind=4')==prior_files
+        assert query("select count(*) from formats where name='@file-paths-v1'")==prior_files
         assert board.seq()==owner_seq and board.read(15).startswith(single)
         key(0x72)
         peek=wait(lambda:window('SpaceTome.Clip.Preview'),'transparent preview')
         wait(lambda:visible(peek),'transparent preview visible')
+        start=preview_bounds()
+        alpha_frames,alpha_time=scroll_and_settle([6,4])
+        assert alpha_frames[-1][2]>start[2] and board.seq()==owner_seq
+        snapshot(peek,work,2,'clip-alpha-zoom.png',inspect=samples)
+        scroll_and_settle([-100])
+        assert preview_bounds()[2]<start[2]
+        scroll_and_settle([1])
+        assert metric(view,5)>25
+        print('PASS transparent zoom, large surface and minimum reversal',len(alpha_frames),'samples in',alpha_time,'ms')
+        key(27)
+        key(0x72)
+        wait(lambda:visible(peek) and metric(view,5)==100,'new preview at baseline')
         snapshot(peek,work,2,'clip-alpha.png',inspect=samples)
         key(27)
         snap('clip-alpha-card.png')
@@ -1388,7 +1442,7 @@ def exercise():
         board.publish({15:single})
         wait(lambda:count()==61 and latest()[2:]==(16,12),'single path screenshot')
         wait(lambda:metric(view,10)==before+3,'one copy for each publication')
-        assert query('select count(*) from items where kind=4')==prior_files
+        assert query("select count(*) from formats where name='@file-paths-v1'")==prior_files
         board.publish({15:single,'Preferred DropEffect':struct.pack('<I',2),'PNG':rgba})
         time.sleep(.45)
         assert count()==61 and metric(view,10)==before+3

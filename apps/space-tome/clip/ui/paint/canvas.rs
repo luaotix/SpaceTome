@@ -357,7 +357,7 @@ impl Canvas {
         }
         self.unclip(saved);
     }
-    pub(super) fn photo(&self, b: B, image: &Pixels, rounded: bool) {
+    pub(super) fn thumbnail(&self, b: B, image: &Pixels) {
         if self.dc == 0 {
             return;
         }
@@ -368,7 +368,12 @@ impl Canvas {
         let height = ((image.height as f64 * k).round() as i32).max(1);
         let x = b.0 + (b.2 - width) / 2;
         let y = b.1 + (b.3 - height) / 2;
-        let r = B(x, y, width, height).rect(self.s);
+        self.photo(B(x, y, width, height).rect(self.s), image, true);
+    }
+    pub(super) fn photo(&self, r: RECT, image: &Pixels, rounded: bool) {
+        if self.dc == 0 {
+            return;
+        }
         unsafe {
             let mut info: BITMAPINFO = zeroed();
             info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;

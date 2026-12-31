@@ -138,7 +138,13 @@ fn shortcut_owner(path: &str) -> Option<&'static str> {
     })
 }
 
-fn check_shortcuts(path: &str, calls: &[String], source: &str, policy: &str) -> bool {
+fn check_shortcuts(
+    path: &str,
+    calls: &[String],
+    source: &str,
+    policy: &str,
+    surface: &str,
+) -> bool {
     if !(path.starts_with("apps/space-tome/") || path == "crates/platform/picker/mod.rs")
         || calls
             .iter()
@@ -152,7 +158,9 @@ fn check_shortcuts(path: &str, calls: &[String], source: &str, policy: &str) -> 
         Some("preview") => {
             source.contains("SpaceTome.Clip.Preview")
                 && source.contains("WS_EX_NOACTIVATE")
-                && source.contains("SWP_NOACTIVATE")
+                && source.contains("WS_EX_TRANSPARENT")
+                && source.contains("MA_NOACTIVATE")
+                && surface.contains("SWP_NOACTIVATE")
                 && source.contains("HTTRANSPARENT")
         }
         Some(class) => source.contains(class) && policy.contains(&format!("\"{class}\"=>Self::")),
@@ -163,32 +171,58 @@ fn check_shortcuts(path: &str, calls: &[String], source: &str, policy: &str) -> 
 fn shortcut_ownership_rejects_missing_or_unrouted_roots() {
     let calls = collect_calls("fn open(){unsafe{CreateWindowExW();}}");
     let preview = "apps/space-tome/clip/ui/preview.rs";
-    let passive = "SpaceTome.Clip.Preview WS_EX_NOACTIVATE SWP_NOACTIVATE HTTRANSPARENT";
-    assert!(check_shortcuts(preview, &calls, passive, ""));
+    let passive =
+        "SpaceTome.Clip.Preview WS_EX_NOACTIVATE WS_EX_TRANSPARENT HTTRANSPARENT MA_NOACTIVATE";
+    let show = "SWP_NOACTIVATE";
+    assert!(check_shortcuts(preview, &calls, passive, "", show));
     for guard in passive.split_whitespace() {
         assert!(!check_shortcuts(
             preview,
             &calls,
             &passive.replace(guard, ""),
-            ""
+            "",
+            show
         ));
     }
+    // Moving or resizing the popup must remain nonactivating even if the
+    // creation site still mentions the same flag.
+    assert!(!check_shortcuts(
+        preview,
+        &calls,
+        &format!("{passive} {show}"),
+        "",
+        ""
+    ));
     let color = "apps/space-tome/view/picker/editor.rs";
     let policy = "\"SpaceTome.ColorStudio\"=>Self::Color";
     assert!(check_shortcuts(
         color,
         &calls,
         "SpaceTome.ColorStudio",
-        policy
+        policy,
+        ""
     ));
-    assert!(!check_shortcuts(color, &calls, "SpaceTome.ColorStudio", ""));
+    assert!(!check_shortcuts(
+        color,
+        &calls,
+        "SpaceTome.ColorStudio",
+        "",
+        ""
+    ));
     assert!(!check_shortcuts(
         "apps/space-tome/new.rs",
         &calls,
         "SpaceTome.ColorStudio",
-        policy
+        policy,
+        ""
     ));
-    assert!(!check_shortcuts(color, &calls, "SpaceTome.Renamed", policy));
+    assert!(!check_shortcuts(
+        color,
+        &calls,
+        "SpaceTome.Renamed",
+        policy,
+        ""
+    ));
 }
 #[test]
 fn factories() {
@@ -254,7 +288,12 @@ fn factories() {
             "review new or changed {owner} windows in {path}"
         );
         if owner != "IsolatedTest" {
-            assert!(check_shortcuts(&path, &calls, &source, &routing),
+            let surface = if shortcut_owner(&path) == Some("preview") {
+                fs::read_to_string(root.join(&path).with_extension("").join("surface.rs")).unwrap()
+            } else {
+                String::new()
+            };
+            assert!(check_shortcuts(&path, &calls, &source, &routing, &surface),
                 "{path}: declare keyboard ownership and paste policy in shortcuts/routing.rs and tests/boundaries/themes.rs");
         }
         if binding.is_empty() {

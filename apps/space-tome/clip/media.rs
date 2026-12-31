@@ -50,6 +50,32 @@ impl Pixels {
             original_bytes: 0,
         }
     }
+    /// The preview always sits on a solid card. Blend once at preview
+    /// resolution (at most 1600 x 1200), then scale like a normal screenshot
+    /// on every wheel frame. Keep the premultiplied source for theme changes.
+    pub fn on_card(&self, card: u32) -> Option<Self> {
+        if !self.transparent {
+            return None;
+        }
+        let [blue, green, red, _] = card.to_le_bytes();
+        let mut bgra = self.bgra.clone();
+        for px in bgra.chunks_exact_mut(4) {
+            if px[3] != 255 {
+                let rest = u16::from(255 - px[3]);
+                for (d, bg) in px.iter_mut().zip([blue, green, red]) {
+                    *d = d.saturating_add(((u16::from(bg) * rest + 127) / 255) as u8);
+                }
+                px[3] = 255;
+            }
+        }
+        Some(Self {
+            width: self.width,
+            height: self.height,
+            transparent: false,
+            bgra,
+            original_bytes: self.original_bytes,
+        })
+    }
     pub fn thumbnail(bytes: &[u8]) -> Option<Self> {
         decode("PNG", bytes, 256 * 256).map(Self::new)
     }
@@ -471,6 +497,13 @@ mod tests {
         )];
         let preview = Pixels::preview(&parts).unwrap();
         assert!(preview.transparent);
+        let light = preview.on_card(0xf0e0d0).unwrap();
+        assert_eq!(light.bgra, [208, 224, 240, 255, 104, 112, 220, 255]);
+        assert!(light.on_card(0).is_none());
+        assert_eq!(
+            preview.on_card(0).unwrap().bgra,
+            [0, 0, 0, 255, 0, 0, 100, 255]
+        );
         assert_eq!(preview.bgra, [0, 0, 0, 0, 0, 0, 100, 128]);
         let small = Pixels::resize(DynamicImage::ImageRgba8(data), 1, 1);
         assert_eq!(small.bgra, [0, 0, 50, 64]);

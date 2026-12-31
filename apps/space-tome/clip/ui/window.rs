@@ -15,6 +15,7 @@ const LIST_STATUS: u32 = WM_APP + 623;
 const SEARCH: usize = 501;
 pub(super) const PREVIEW: usize = 569;
 pub(super) const MULTI: usize = 570;
+pub(super) const ZOOM: usize = 571;
 const FIELD: usize = 503;
 pub(super) const REDRAW: u32 = WM_APP + 61;
 const BLUR: u32 = WM_APP + 62;
@@ -484,6 +485,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 17 => s.item().map_or(-1, |e| e.kind as isize),
                 18 => s.history.query.offset as isize,
                 19 => s.history.row as isize,
+                59 => s.lens.zooming() as isize,
                 20..=58 => {
                     s.rebuild_hits();
                     let pos = s
@@ -592,7 +594,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             }
             return 0;
         }
+        WM_DISPLAYCHANGE => {
+            with(State::close_preview);
+        }
         WM_DPICHANGED => {
+            with(State::close_preview);
             let r = &*(l as *const RECT);
             SetWindowPos(
                 h,
@@ -650,7 +656,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             return 0;
         }
         WM_SIZE | REDRAW => {
-            with(State::layout);
+            with(|s| {
+                s.layout();
+                if s.lens.id != 0 && s.history.detail.is_some() {
+                    s.show_preview();
+                }
+            });
             return 0;
         }
         WM_NCHITTEST => {
@@ -694,6 +705,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         }
         WM_TIMER if w == MULTI => {
             with(State::collapse_selection);
+            return 0;
+        }
+        WM_TIMER if w == ZOOM => {
+            with(State::zoom_tick);
             return 0;
         }
         WM_TIMER if w == PREVIEW => {

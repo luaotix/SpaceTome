@@ -1,6 +1,6 @@
 use super::*;
 impl State {
-    pub(in crate::clip::ui) fn paint_preview(&self, output: HDC) {
+    pub(in crate::clip::ui) fn paint_preview(&self, dc: HDC) {
         let Some((entry, picture)) = &self.history.detail else {
             return;
         };
@@ -9,10 +9,6 @@ impl State {
         if lens.id != entry.id || w <= 0 || h <= 0 {
             return;
         }
-        let area = B(0, 0, w, h);
-        let px = area.rect(self.s);
-        let layer = Layer::new(output, px.right + 2, px.bottom + 2);
-        let dc = layer.as_ref().map_or(output, Layer::raw);
         let mut c = Canvas::new(dc, self.s, self.style.clone(), theme(), None);
         c.rect(B(0, 0, w + 2, h + 2), RIM, 0);
         c.rect(B(1, 1, w - 2, h - 2), WHITE, 0);
@@ -56,9 +52,13 @@ impl State {
         );
         let b = B(18, 74, w - 36, h - 140);
         c.rect(B(16, 65, w - 32, 1), RULE, 0);
-        let image = picture.as_ref().filter(|_| !lens.plain);
+        let image = lens
+            .composite
+            .as_ref()
+            .or(picture.as_ref())
+            .filter(|_| !lens.plain);
         if let Some(p) = image {
-            c.photo(lens.image_box.unwrap_or(b), p, false);
+            c.photo(lens.image_box.unwrap_or_else(|| b.rect(self.s)), p, false);
         } else {
             let f = flow::Faces::new(&self.style, self.s);
             let n = (b.3 / lens.flow.height.max(1)).max(1) as usize;
@@ -105,28 +105,26 @@ impl State {
         {
             hint.push_str("    Ctrl + Alt + 滚轮切换格式");
         }
-        let prefs = crate::clip::settings();
-        if let Some(e) = self.history.page.items.iter().find(|e| {
-            e.id == entry.id
-                && e.rank > 0
-                && prefs.hotkeys
-                && prefs.recording
-                && prefs.keys[1].mods != 0
-        }) {
-            if w >= 550 {
-                hint.push_str("    ");
-                hint.push_str(
-                    &prefs.keys[1]
-                        .label(true)
-                        .replace("1–0", &(e.rank % 10).to_string()),
-                );
-            }
+        if w >= 550 {
+            crate::clip::PREFS.with_borrow(|prefs| {
+                if prefs.hotkeys && prefs.recording && prefs.keys[1].mods != 0 {
+                    if let Some(e) = self
+                        .history
+                        .page
+                        .items
+                        .iter()
+                        .find(|e| e.id == entry.id && e.rank > 0)
+                    {
+                        hint.push_str("    ");
+                        hint.push_str(
+                            &prefs.keys[1]
+                                .label(true)
+                                .replace("1–0", &(e.rank % 10).to_string()),
+                        );
+                    }
+                }
+            });
         }
         c.text(B(17, h - 32, w - 32, 25), &hint, 12, TEAL, false);
-        if layer.is_some() {
-            unsafe {
-                BitBlt(output, 0, 0, px.right + 1, px.bottom + 1, dc, 0, 0, SRCCOPY);
-            }
-        }
     }
 }
