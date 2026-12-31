@@ -282,6 +282,15 @@ pub(super) fn record(
         stamp,
     )
 }
+pub(super) fn color(text: &str, stamp: i64) -> Option<(Command, Parts)> {
+    make(
+        vec![("CF_UNICODETEXT".into(), utf16(text))],
+        "SpaceTome".into(),
+        None,
+        0,
+        stamp,
+    )
+}
 fn make(
     mut parts: Parts,
     source: String,

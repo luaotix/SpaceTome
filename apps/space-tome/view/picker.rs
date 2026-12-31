@@ -1,8 +1,6 @@
 //! SpaceTome owns the command and clipboard. JFLib owns the picker.
-use space_platform::{
-    clipboard::{Data, Opened, Owner},
-    picker::value,
-};
+use crate::clip::copy_color as copy_text;
+use space_platform::picker::value;
 use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SendMessageW, WM_CLOSE};
 
 // Only remember a successful sample for this session. Never read the user's clipboard.
@@ -40,25 +38,6 @@ fn copy(color: u32, format: usize) -> bool {
         LAST.set(Some(color));
     }
     ok
-}
-
-fn copy_text(text: &str) -> bool {
-    let Some(data) = Data::text(text) else {
-        return false;
-    };
-    let Some(owner) = Owner::new() else {
-        return false;
-    };
-    // Retry only opening the clipboard. Never empty it twice.
-    let Some(clip) = (0..4).find_map(|attempt| {
-        if attempt != 0 {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        Opened::new(owner.hwnd())
-    }) else {
-        return false;
-    };
-    clip.empty() && clip.put(data)
 }
 
 pub(crate) fn show() -> Result<(), String> {

@@ -38,6 +38,7 @@ pub(super) struct Inserted {
 pub(super) enum Job {
     Inserted(Inserted, Option<i64>),
     Observed(Observation, Instant, i64, Option<u32>),
+    Color(String, i64, Option<u32>),
     SystemPaste {
         sequence: u32,
         app: String,
@@ -585,6 +586,15 @@ impl Writer {
                     return Err("选择已变化，请重新选择");
                 };
                 self.q.post.notify(Notice::Selected(q, seq, ids));
+            }
+            Job::Color(text, stamp, seq) => {
+                // A completed native copy cannot be a transient selection.
+                // Commit earlier observations first so history keeps its order.
+                self.flush(Instant::now() + Duration::from_secs(1));
+                self.book.current = seq.map(|s| (s, Content::Text));
+                if let Some(record) = media::color(&text, stamp) {
+                    self.save(record, seq)?;
+                }
             }
             Job::Observed(shot, time, stamp, seq) => {
                 self.q.bytes.fetch_sub(shot.bytes(), Ordering::AcqRel);

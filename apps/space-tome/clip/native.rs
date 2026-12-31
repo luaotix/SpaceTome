@@ -33,6 +33,71 @@ pub(super) fn published_here() -> bool {
     let hwnd = unsafe { GetClipboardOwner() };
     hwnd != 0 && hwnd == WRITER.load(Ordering::Acquire) && pid(hwnd) == std::process::id()
 }
+// SpaceColor can outlive any one picker or grid. Keep its publisher on the
+// UI thread for the session, so the listener can reliably identify a delayed
+// WM_CLIPBOARDUPDATE even after the picker window has closed.
+static COLOR_WRITER: AtomicIsize = AtomicIsize::new(0);
+fn direct_copy() -> bool {
+    let h = unsafe { GetClipboardOwner() };
+    h != 0
+        && (h == COLOR_WRITER.load(Ordering::Acquire) || h == WRITER.load(Ordering::Acquire))
+        && pid(h) == std::process::id()
+}
+pub(crate) fn copy_color(text: &str) -> bool {
+    thread_local! {
+        static OWNER:std::cell::OnceCell<Owner> = const {std::cell::OnceCell::new()};
+    }
+    let Some(data) = Data::text(text) else {
+        return false;
+    };
+    let Some(h) = OWNER.with(|cell| {
+        if cell.get().is_none() {
+            cell.set(Owner::new()?).ok()?;
+        }
+        cell.get().map(Owner::hwnd)
+    }) else {
+        return false;
+    };
+    COLOR_WRITER.store(h, Ordering::Release);
+    let foreground = unsafe { GetForegroundWindow() };
+    let prefs = super::active().filter(|s| {
+        !s.excludes("SpaceTome")
+            && (pid(foreground) == std::process::id()
+                || !name(foreground).is_some_and(|a| s.excludes(&a)))
+    });
+    let Some(clip) = (0..4).find_map(|attempt| {
+        if attempt != 0 {
+            thread::sleep(Duration::from_millis(5));
+        }
+        Opened::new(h)
+    }) else {
+        return false;
+    };
+    if !clip.empty() || !clip.put(data) {
+        return false;
+    }
+    let written = sequence();
+    drop(clip);
+    if let Some(s) = prefs {
+        // Windows may have synthesized formats on CloseClipboard. Do not
+        // attribute a subsequent external clipboard sequence to this action.
+        let current = sequence();
+        let token = if unsafe { GetClipboardOwner() } == h {
+            current
+        } else {
+            written
+        };
+        let stamp = chrono::Utc::now().timestamp_millis();
+        if !super::send(super::Job::Color(
+            text.to_owned(),
+            stamp,
+            s.statistics.then_some(token),
+        )) {
+            super::ERROR.set(Some("剪藏队列已满，本次调色复制未记录"));
+        }
+    }
+    true
+}
 static SELECTING: AtomicBool = AtomicBool::new(false);
 pub(super) fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
@@ -312,7 +377,7 @@ fn capture_formats(
         }))
 }
 pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Option<Observation> {
-    if SELECTING.load(Ordering::Acquire) || published_here() {
+    if SELECTING.load(Ordering::Acquire) || direct_copy() {
         return None;
     }
     let foreground = unsafe { GetForegroundWindow() };
@@ -320,7 +385,7 @@ pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Opti
         if delay != 0 {
             thread::sleep(Duration::from_millis(delay));
         }
-        if sequence() != expected || SELECTING.load(Ordering::Acquire) || published_here() {
+        if sequence() != expected || SELECTING.load(Ordering::Acquire) || direct_copy() {
             return None;
         }
         let origin = unsafe { GetClipboardOwner() };
@@ -333,7 +398,7 @@ pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Opti
         let Some(open) = Opened::new(owner.hwnd()) else {
             continue;
         };
-        if sequence() != expected || unsafe { GetClipboardOwner() } != origin || published_here() {
+        if sequence() != expected || unsafe { GetClipboardOwner() } != origin || direct_copy() {
             return None;
         }
         let set = formats(&open, FormatUse::Capture)?;
