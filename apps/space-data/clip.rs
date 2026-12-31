@@ -398,11 +398,44 @@ impl Archive {
         };
         Ok(self.db.query_row(sql, [id], |r| r.get(0)).optional()?)
     }
-    fn base_meta(&self, id: i64) -> Result<Entry> {
-        let mut e=self.db.query_row("SELECT stamp,source,kind,title,link,width,height,copies,uses,starred,bytes FROM items WHERE id=?",[id],|r|Ok(Entry{
-            id,stamp:r.get(0)?,source:r.get(1)?,kind:match r.get::<_,u8>(2)? {1=>Kind::Rich,2=>Kind::Link,3=>Kind::Image,_=>Kind::Text},
-            title:r.get(3)?,link:r.get(4)?,width:r.get(5)?,height:r.get(6)?,copies:r.get(7)?,uses:r.get(8)?,star:r.get(9)?,bytes:r.get(10)?, ..Default::default()
-        }))?;
+    fn base_meta(&self, id: i64, thumbs: Option<&mut Parts>) -> Result<Entry> {
+        // Read the small preview only for actual cards. Never sort or buffer
+        // thumbnail blobs for all matching records when counting a search.
+        let thumb_limit = if thumbs.is_some() { MAX_THUMB } else { 0 };
+        let mut e = self
+            .db
+            .prepare_cached(
+                "SELECT stamp,source,kind,title,link,width,height,copies,uses,starred,bytes,
+                        CASE WHEN ?2>0 AND length(thumb) BETWEEN 1 AND ?2 THEN thumb END
+                 FROM items WHERE id=?1",
+            )?
+            .query_row(params![id, thumb_limit], |r| {
+                if let Some(parts) = thumbs {
+                    if let Some(thumb) = r.get::<_, Option<Vec<u8>>>(11)? {
+                        parts.push((id.to_string(), thumb));
+                    }
+                }
+                Ok(Entry {
+                    id,
+                    stamp: r.get(0)?,
+                    source: r.get(1)?,
+                    kind: match r.get::<_, u8>(2)? {
+                        1 => Kind::Rich,
+                        2 => Kind::Link,
+                        3 => Kind::Image,
+                        _ => Kind::Text,
+                    },
+                    title: r.get(3)?,
+                    link: r.get(4)?,
+                    width: r.get(5)?,
+                    height: r.get(6)?,
+                    copies: r.get(7)?,
+                    uses: r.get(8)?,
+                    star: r.get(9)?,
+                    bytes: r.get(10)?,
+                    ..Default::default()
+                })
+            })?;
         if e.kind == Kind::Text
             && self
                 .db
@@ -412,11 +445,10 @@ impl Archive {
             e.kind = Kind::Files;
         }
         if e.star {
-            (e.important, e.manual) = self.db.query_row(
-                "SELECT important,manual FROM favorite_meta WHERE item=?",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
+            (e.important, e.manual) = self
+                .db
+                .prepare_cached("SELECT important,manual FROM favorite_meta WHERE item=?")?
+                .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
             if e.manual && e.source == "我的收藏" {
                 e.source = "文匣".into();
             }
@@ -434,7 +466,7 @@ impl Archive {
         Ok(e)
     }
     fn meta(&self, id: i64) -> Result<Entry> {
-        let mut e = self.base_meta(id)?;
+        let mut e = self.base_meta(id, None)?;
         e.slots = self
             .db
             .prepare_cached("SELECT position FROM slots WHERE item=? ORDER BY position")?
@@ -562,12 +594,31 @@ impl Archive {
         for term in tokens {
             let search = if term.chars().count() >= 3 {
                 args.push(format!("\"{}\"", term.replace('"', "\"\"")).into());
-                "finder MATCH ?"
+                "id IN(SELECT rowid FROM finder WHERE finder MATCH ?)".to_owned()
             } else {
                 args.push(term.to_owned().into());
-                "instr(lower(body),lower(?))>0"
+                // SQLite's built-in lower() changes ASCII letters only.
+                // A Chinese character or a digit doesn't need a folded
+                // copy of every (potentially very long) clipboard body.
+                let body = if term.bytes().any(|b| b.is_ascii_alphabetic()) {
+                    "instr(lower(body),lower(?))>0"
+                } else {
+                    "instr(body,?)>0"
+                };
+                // Trigram MATCH cannot find one or two characters. For a
+                // narrow shelf, look up only its rowids instead of reading
+                // every unrelated history body for each short word.
+                if q.shelf == Shelf::History {
+                    format!("id IN(SELECT rowid FROM finder WHERE {body})")
+                } else {
+                    format!("EXISTS(SELECT 1 FROM finder WHERE rowid=items.id AND {body})")
+                }
             };
-            cond.push_str(&format!(" AND (id IN(SELECT rowid FROM finder WHERE {search}) OR instr(lower(title),lower(?))>0 OR instr(lower(source),lower(?))>0 OR instr(lower(link),lower(?))>0 OR id IN(SELECT item FROM members JOIN tags ON tags.id=tag WHERE instr(lower(name),lower(?))>0) OR id IN(SELECT item FROM favorite_links JOIN favorite_labels ON favorite_labels.id=label WHERE instr(lower(name),lower(?))>0))"));
+            cond.push_str(&format!(" AND ({search}
+                OR instr(lower(title),lower(?))>0 OR instr(lower(source),lower(?))>0
+                OR instr(lower(link),lower(?))>0
+                OR id IN(SELECT item FROM members JOIN tags ON tags.id=tag WHERE instr(lower(name),lower(?))>0)
+                OR id IN(SELECT item FROM favorite_links JOIN favorite_labels ON favorite_labels.id=label WHERE instr(lower(name),lower(?))>0))"));
             args.extend(std::iter::repeat_n(Value::Text(term.to_owned()), 5));
         }
         let order = if q.shelf == Shelf::Slots {
@@ -632,22 +683,27 @@ impl Archive {
             }
             page.slots[pos - 1] = row.get(1)?;
         }
-        let (cond, mut args, order) = Self::filter(&q)?;
-        page.total = self.db.query_row(
-            &format!("SELECT count(*) FROM items WHERE {cond}"),
-            rusqlite::params_from_iter(&args),
-            |r| r.get(0),
-        )?;
+        let (cond, args, order) = Self::filter(&q)?;
+        // Avoid scanning bodies twice for short searches and multi-word
+        // collections. Keep the indexed LIMIT for regular browsing and
+        // trigram history searches, even if most records match.
+        let searching = !q.term.trim().is_empty();
+        let windowed =
+            searching && (q.shelf != Shelf::History || q.term.trim().chars().count() < 3);
+        let columns = if windowed { "id,count(*) OVER()" } else { "id" };
         let mut s = self.db.prepare(&format!(
-            "SELECT id,thumb FROM items WHERE {cond} ORDER BY {order} LIMIT {PAGE} OFFSET ?"
+            "SELECT {columns} FROM items WHERE {cond} ORDER BY {order} LIMIT {PAGE} OFFSET ?"
         ))?;
-        args.push(i64::try_from(q.offset)?.into());
-        let mut rows = s.query(rusqlite::params_from_iter(&args))?;
+        let offset = Value::Integer(i64::try_from(q.offset)?);
+        let mut rows = s.query(rusqlite::params_from_iter(args.iter().chain([&offset])))?;
         let mut excerpts = self.excerpts.borrow_mut();
         let mut previous = std::mem::take(&mut *excerpts);
         while let Some(r) = rows.next()? {
             let id = r.get(0)?;
-            let mut item = self.base_meta(id)?;
+            if windowed && page.items.is_empty() {
+                page.total = r.get(1)?;
+            }
+            let mut item = self.base_meta(id, Some(&mut parts))?;
             // The page already contains all positions in order. Reuse that
             // snapshot instead of issuing a separate SQL query per card.
             item.slots.extend(
@@ -688,11 +744,24 @@ impl Archive {
                 item.paths = snippet.paths;
             }
             item.rank = top.iter().position(|i| *i == id).map_or(0, |n| n as u8 + 1);
-            let thumb = r.get_ref(1)?.as_blob()?;
-            if !thumb.is_empty() && thumb.len() <= MAX_THUMB {
-                parts.push((id.to_string(), thumb.to_vec()));
-            }
             page.items.push(item);
+        }
+        // A partial last page gives the exact total for free. An empty
+        // out-of-range page still needs the true count to navigate back.
+        if page.items.len() < PAGE && (q.offset == 0 || !page.items.is_empty()) {
+            page.total = q.offset + page.items.len();
+        } else if !windowed || page.items.is_empty() {
+            page.total = match (&q.shelf, searching, q.kind, &q.source) {
+                (Shelf::History, false, None, None) => page.history,
+                (Shelf::Favorites, false, None, None) => page.stars,
+                (Shelf::Important, false, None, None) => page.important,
+                (Shelf::Untagged, false, None, None) => page.untagged,
+                _ => self.db.query_row(
+                    &format!("SELECT count(*) FROM items WHERE {cond}"),
+                    rusqlite::params_from_iter(&args),
+                    |r| r.get(0),
+                )?,
+            };
         }
         Ok((Reply::Page(page), parts))
     }
@@ -850,6 +919,65 @@ mod tests {
         assert_eq!((item.source.as_str(), item.copies), ("demo", 1));
         save(&mut a, 1, 0);
         assert_eq!(a.meta(id).unwrap().copies, 2);
+    }
+    #[test]
+    fn search_counts_and_thumbnails_follow_the_same_page_as_range_selection() -> Result<()> {
+        let mut archive = fixture();
+        let mut ids = Vec::new();
+        for k in 1..=PAGE as u8 + 4 {
+            ids.push(archive.save(
+                Entry {
+                    source: "editor".into(),
+                    body: format!("A山色 {k}"),
+                    kind: Kind::Image,
+                    ..Default::default()
+                },
+                &[k; 32],
+                0,
+                vec![("@thumb".into(), vec![k; 8]), ("PNG".into(), vec![k; 16])],
+            )?);
+        }
+        let group = collection::label(&archive.db, 0, "记录")? as u32;
+        collection::collect(&archive.db, &ids[1..3], &Shelf::Label(group))?;
+        collection::collect(&archive.db, &ids[2..3], &Shelf::Important)?;
+        Archive::assign(&archive.db, 5, ids[2])?;
+        for (shelf, term, expected) in [
+            (Shelf::History, "山色", ids.len()),
+            (Shelf::History, "a山", ids.len()),
+            (Shelf::History, "a山色", ids.len()),
+            (Shelf::History, " 52", 1),
+            (Shelf::History, "editor", ids.len()),
+            (Shelf::History, "不存在", 0),
+            (Shelf::Favorites, "山 记录", 2),
+            (Shelf::Important, "色", 1),
+            (Shelf::Untagged, "", 0),
+            (Shelf::Label(group), "山色", 2),
+            (Shelf::Slots, "山", 1),
+        ] {
+            let mut q = Query {
+                shelf,
+                term: term.into(),
+                ..Default::default()
+            };
+            let (Reply::Selected(order), _) = archive.selection(q.clone(), None)? else {
+                unreachable!()
+            };
+            assert_eq!(order.len(), expected);
+            for offset in [0, PAGE, 2 * PAGE] {
+                q.offset = offset;
+                let (Reply::Page(page), thumbs) = archive.list(q.clone())? else {
+                    unreachable!()
+                };
+                assert_eq!(page.total, expected);
+                assert_eq!(page.items.len(), expected.saturating_sub(offset).min(PAGE));
+                assert_eq!(thumbs.len(), page.items.len());
+                for (i, row) in page.items.iter().enumerate() {
+                    assert_eq!(row.id, order[offset + i]);
+                    assert_eq!(thumbs[i], (row.id.to_string(), vec![row.id as u8; 8]));
+                }
+            }
+        }
+        Ok(())
     }
     #[test]
     fn search_preserves_html_and_order() {
