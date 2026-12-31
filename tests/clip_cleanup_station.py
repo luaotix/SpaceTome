@@ -10,7 +10,7 @@ import time
 import uuid
 
 from clip_station import (ARTIFACTS, Child, Source, _launch, begin, c, editions, find,
-                          get_pid, migrate, post, prepare, w, wait)
+                          card_click, card_text, get_pid, metric, migrate, post, prepare, snapshot, w, wait)
 from SpaceData.clip_retention import MIB, seed
 
 
@@ -22,11 +22,15 @@ def exercise():
     assert shutil.disk_usage(profile).free > 2 * 1024 * MIB
     cfg = profile / 'Config'
     (cfg / 'SpaceTome').mkdir(parents=True, exist_ok=True)
-    policy = dict(cleanup=dict(enabled=True, limit_mib=256, amount_mib=128))
+    policy = dict(cleanup=dict(enabled=True, limit_mib=256, amount_mib=128),
+                  text_cleanup=dict(enabled=True, limit_mib=2, amount_mib=1))
     (cfg / 'SpaceTome/backup.json').write_text(json.dumps(policy), 'utf8')
+    (cfg / 'SpaceTome/theme.json').write_text(json.dumps(dict(Version=1, Theme='Nord')), 'utf8')
     (cfg / 'SpaceClip.json').write_text(json.dumps(dict(recording=True, hotkeys=False)), 'utf8')
     migrate(profile, [work / 'Modules/SpaceData/SpaceData.exe', '--daily'])
     file = seed(profile, 10, 32 * MIB, protected=False)
+    (work / 'frames').mkdir()
+    os.environ['SPACE_TEST_THEME_FRAMES'] = '1'
     os.environ['SPACE_TEST_MONITOR'] = 'synthetic'
     board = Source()
     started = time.monotonic()
@@ -74,6 +78,38 @@ def exercise():
                           f'"{term}"', term) == 1, term
         assert scalar('PRAGMA quick_check') == 'ok'
         print('PASS foreground captures, volume limit, index and database check', flush=True)
+
+        # A short Unicode alternative can carry megabytes of HTML. The first
+        # sweep may take the smaller, older captures, never the newer oversize
+        # entry. Only a future copy makes that entry eligible on its own.
+        html = b'<html>long-block<!--' + b'x' * (2 * MIB) + b'--></html>\0'
+        seq = board.publish({13: 'long-block\0'.encode('utf-16-le'), 'HTML Format': html})
+        wait(lambda: scalar("SELECT count(*) FROM items WHERE title='long-block' AND kind=1 AND bytes>?", 2 * MIB),
+             'oversized rich text', 12)
+        row = scalar("SELECT id FROM items WHERE title='long-block'")
+        wait(lambda: scalar('SELECT count(*) FROM items WHERE kind<>3') == 1, 'old text prefix', 25)
+        time.sleep(5.5)
+        assert scalar('SELECT count(*) FROM items WHERE id=?', row) == 1
+        assert board.seq() == seq and board.read('HTML Format').startswith(html)
+        capture('newest-copy')
+        seq = board.seq()
+        wait(lambda: not scalar('SELECT count(*) FROM items WHERE id=?', row), 'standalone large text', 25)
+        assert scalar('SELECT count(*) FROM formats WHERE item=?', row) == 0
+        assert scalar('SELECT count(*) FROM finder WHERE rowid=?', row) == 0
+        assert scalar("SELECT count(*) FROM items WHERE title='newest-copy'") == 1
+        assert scalar('SELECT count(*) FROM items WHERE kind=3') == 6
+        assert board.seq() == seq and board.read(13).startswith('newest-copy\0'.encode('utf-16-le'))
+        assert scalar('PRAGMA quick_check') == 'ok'
+        print('PASS tiny text budget kept the newest oversize item until the next copy and preserved images', flush=True)
+        # Reopen after cleanup and verify the filtered list on the dark rail.
+        assert post(host, 0x8001, 423, 0)
+        view = wait(lambda: find('SpaceTome.Clip', None), 'clip after cleanup')
+        wait(lambda: metric(view, 8) == 7, 'remaining history')
+        card_click(view, 32, 0)
+        wait(lambda: metric(view, 8) == 1 and card_text(view, profile) == 'newest-copy', 'remaining text')
+        assert snapshot(view, work, 1, 'clip-dark.png') == 0x182f45
+        assert board.seq() == seq
+        print('PASS dark sidebar and one remaining text card after cleanup', flush=True)
     finally:
         if host and main.poll() is None:
             post(host, 0x8001, 108, 0)
