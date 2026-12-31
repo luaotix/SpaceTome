@@ -367,6 +367,37 @@ fn releasing_a_subscription_and_waking_a_disabled_worker_are_required() {
 }
 
 #[test]
+fn clipboard_worker_wakes_and_can_exit_with_a_full_channel() {
+    let path = "apps/space-tome/clip/worker.rs";
+    let sample = "fn start() { builder.spawn(move || run(root, rx, running)); }
+        fn listen() {
+            builder.spawn(move || { monitor.shutdown_channel(); monitor.recv(); });
+            drop(stop);
+        }
+        fn run() { loop { if let Ok(Job::Quit) = writer.q.next(&rx, deadline) { break; } } }
+        fn next() {
+            if self.stopping.load(Acquire) { return Ok(rx.try_recv().unwrap_or(Job::Quit)); }
+            match deadline { Some(d) => rx.recv_timeout(d), None => rx.recv() }
+        }
+        fn stop() {
+            self.stopping.store(true, Release);
+            self.jobs.try_send(Job::Quit);
+        }
+        fn drop() { self.listen(false); self.queue.stop(); finish(thread); }";
+    assert!(check(path, sample).is_empty());
+    for guard in [
+        "self.stopping.store(true, Release)",
+        "self.jobs.try_send(Job::Quit)",
+        "self.stopping.load(Acquire)",
+        "rx.try_recv().unwrap_or(Job::Quit)",
+        "rx.recv()",
+        "self.queue.stop()",
+    ] {
+        assert!(!check(path, &sample.replace(guard, "missing")).is_empty(), "{guard}");
+    }
+}
+
+#[test]
 fn clipboard_counters_share_a_bounded_delivery() {
     let path = "apps/space-tome/clip/activity.rs";
     let sample = "fn checkpoint() {

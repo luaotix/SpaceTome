@@ -139,16 +139,19 @@ impl Book {
             t.hour() as usize,
         )
     }
-    pub fn seed(&mut self, date: String, mut counts: [i64; 2]) {
+    // Snapshot this before reading Today. A commit can complete after the
+    // database read but before its reply reaches the clipboard worker.
+    pub fn checkpoint_pending(&self) -> bool {
+        self.retry
+            || !self.unstaged.is_empty()
+            || self.sending.as_ref().is_some_and(|j| !j.is_finished())
+    }
+    pub fn seed(&mut self, date: String, mut counts: [i64; 2], provisional: bool) {
         if let Some(day) = self.pending.get(&date) {
             counts[0] += day.copy_hours.iter().sum::<i64>();
             counts[1] += day.paste_hours.iter().sum::<i64>();
         }
-        // A first open may race the commit of an earlier hidden-window
-        // checkpoint. Reread once after delivery if that happened.
-        self.provisional = self.retry
-            || !self.unstaged.is_empty()
-            || self.sending.as_ref().is_some_and(|j| !j.is_finished());
+        self.provisional = provisional;
         self.footer = Some((date, counts));
     }
     pub fn reconcile(&mut self) -> bool {
@@ -258,6 +261,17 @@ impl Book {
             volume,
         );
     }
+    pub fn restored(&mut self, expected: u32) {
+        // A private paste or "store selection" restores the same contents,
+        // but Windows gives the clipboard a new sequence number. Never
+        // attach a known kind to a newer copy made by another application.
+        if let Some((id, _)) = self.current.as_mut().filter(|(id, _)| *id == expected) {
+            let restored = native::sequence();
+            if restored != 0 && native::published_here() {
+                *id = restored;
+            }
+        }
+    }
     pub fn delivered(
         &mut self,
         expected: u32,
@@ -267,9 +281,7 @@ impl Book {
         n: usize,
         plain: bool,
     ) {
-        if self.current.is_some_and(|(id, _)| id == expected) && native::published_here() {
-            self.current.as_mut().unwrap().0 = native::sequence();
-        }
+        self.restored(expected);
         let Some(prefs) = super::active().filter(|p| p.statistics) else {
             return;
         };
@@ -314,6 +326,7 @@ impl Book {
     }
     pub fn failed(&mut self) {
         self.retry = true;
+        self.provisional |= self.footer.is_some();
         self.deadline
             .get_or_insert_with(|| Instant::now() + INTERVAL);
     }
@@ -373,18 +386,24 @@ mod tests {
         let mut book = Book::default();
         let date = Local::now().format("%Y-%m-%d").to_string();
         book.failed();
-        book.seed(date.clone(), [7, 2]);
-        assert!(book.reconcile());
+        let reading = book.checkpoint_pending();
+        assert!(reading);
+        // Delivery finished between taking a snapshot and receiving it.
         book.retry = false;
+        book.seed(date.clone(), [7, 2], reading);
+        assert!(book.reconcile());
+        assert!(!book.reconcile());
         book.copy(
             Local::now().timestamp_millis(),
             "demo",
             Content::Text,
             Volume::default(),
         );
-        book.seed(date, [8, 2]);
+        book.seed(date, [8, 2], book.checkpoint_pending());
         assert_eq!(book.footer.as_ref().unwrap().1, [9, 2]);
         assert!(!book.reconcile());
+        book.failed();
+        assert!(book.reconcile());
     }
     #[test]
     fn bursts_share_one_checkpoint_and_have_bounded_state() {

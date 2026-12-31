@@ -351,8 +351,12 @@ pub const RULES: &[Rule] = &[
     ]),
     (CLIP, "start", Worker, &["run(root,rx,running)"]),
     (CLIP, "listen", Worker, &["monitor.recv()", "monitor.shutdown_channel()", "drop(stop)"]),
-    (CLIP, "run", Guard, &["rx.recv_timeout(", "rx.recv()", "Job::Quit"]),
-    (CLIP, "drop", Guard, &["self.listen(false)", "Job::Quit", "finish("]),
+    (CLIP, "run", Guard, &["writer.q.next(&rx,deadline)", "Job::Quit"]),
+    (CLIP, "next", Guard, &[
+        "self.stopping.load(", "rx.try_recv().unwrap_or(Job::Quit)", "rx.recv_timeout(", "rx.recv()",
+    ]),
+    (CLIP, "stop", Guard, &["self.stopping.store(true,", "self.jobs.try_send(Job::Quit)"]),
+    (CLIP, "drop", Guard, &["self.listen(false)", "self.queue.stop()", "finish("]),
     (TOME, "supervise", Guard, &[".next(", "Ok(Request::Stop)"]),
     (TOME, "drop", Guard, &["self.tx.send(Request::Stop)"]),
     ("apps/space-tome/host.rs", "restart_input", Guard, &[

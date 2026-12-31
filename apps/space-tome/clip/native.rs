@@ -915,24 +915,22 @@ mod tests {
         .unwrap();
         assert_eq!(string(), "历史第十条原剪贴板");
         original();
-        let captured = selection(
-            &owner,
-            sequence(),
-            "test".into(),
-            std::process::id(),
-            || {
-                unsafe {
-                    SendMessageW(
-                        edit.raw(),
-                        windows_sys::Win32::UI::Controls::EM_SETSEL,
-                        0,
-                        5,
-                    );
-                    SendMessageW(edit.raw(), WM_COPY, 0, 0);
-                }
-                Ok(())
-            },
-        )
+        let before = sequence();
+        let mut book = crate::clip::activity::Book::default();
+        let kind = space_core::clipboard_stats::Content::Text;
+        book.current = Some((before, kind));
+        let captured = selection(&owner, before, "test".into(), std::process::id(), || {
+            unsafe {
+                SendMessageW(
+                    edit.raw(),
+                    windows_sys::Win32::UI::Controls::EM_SETSEL,
+                    0,
+                    5,
+                );
+                SendMessageW(edit.raw(), WM_COPY, 0, 0);
+            }
+            Ok(())
+        })
         .unwrap();
         let (space_core::clip::Command::Save { slot, entry, .. }, _) =
             media::record(captured, 3, 100).unwrap()
@@ -942,6 +940,15 @@ mod tests {
         assert_eq!(slot, 3);
         assert_eq!(entry.body, "历史第十条");
         original();
+        let after = sequence();
+        assert_ne!(before, after);
+        book.restored(before);
+        assert_eq!(book.current, Some((after, kind)));
+        let now = chrono::Local::now();
+        book.by_key(before, "demo", now.timestamp_millis(), false);
+        book.by_key(after, "demo", now.timestamp_millis(), false);
+        book.seed(now.format("%Y-%m-%d").to_string(), [0; 2], false);
+        assert_eq!(book.footer.as_ref().unwrap().1, [0, 1]);
         let picked = selection(
             &owner,
             sequence(),
@@ -971,16 +978,21 @@ mod tests {
                 .map(|(id, b)| Data::bytes(*id, b).unwrap())
                 .collect::<Vec<_>>()
         };
-        let merged = transfer::prepare(&crate::test_output::root(), &[9, 4], false, |id| {
-            Ok((
-                Entry {
-                    id,
-                    body: format!("第{id}条🙂"),
-                    ..Default::default()
-                },
-                vec![],
-            ))
-        })
+        let merged = transfer::prepare(
+            &crate::test_output::root(),
+            &[9, 4],
+            &transfer::Method::Drag(0),
+            |id| {
+                Ok((
+                    Entry {
+                        id,
+                        body: format!("第{id}条🙂"),
+                        ..Default::default()
+                    },
+                    vec![],
+                ))
+            },
+        )
         .unwrap();
         unsafe {
             SetWindowTextW(edit.raw(), w!(""));
@@ -988,19 +1000,24 @@ mod tests {
         temporary(&owner, sequence(), files(&merged), || Ok(()), paste).unwrap();
         assert_eq!(string(), "第9条🙂\r\n第4条🙂");
         original();
-        let images = transfer::prepare(&crate::test_output::root(), &[8, 5], false, |id| {
-            Ok((
-                Entry {
-                    id,
-                    kind: Kind::Image,
-                    ..Default::default()
-                },
-                vec![(
-                    "PNG".into(),
-                    [&b"\x89PNG\r\n\x1a\n"[..], &[id as u8]].concat(),
-                )],
-            ))
-        })
+        let images = transfer::prepare(
+            &crate::test_output::root(),
+            &[8, 5],
+            &transfer::Method::Drag(0),
+            |id| {
+                Ok((
+                    Entry {
+                        id,
+                        kind: Kind::Image,
+                        ..Default::default()
+                    },
+                    vec![(
+                        "PNG".into(),
+                        [&b"\x89PNG\r\n\x1a\n"[..], &[id as u8]].concat(),
+                    )],
+                ))
+            },
+        )
         .unwrap();
         let mut paths = vec![];
         temporary(
@@ -1042,6 +1059,18 @@ mod tests {
         .unwrap();
         let open = Opened::new(owner.hwnd()).unwrap();
         assert_eq!(open.unicode(200, true).as_deref(), Some("新的复制"));
+        drop(open);
+        let known = sequence();
+        book.current = Some((known, kind));
+        let other = Owner::new().unwrap();
+        let open = Opened::new(other.hwnd()).unwrap();
+        assert!(open.empty() && open.put(Data::text("其他窗口的复制").unwrap()));
+        drop(open);
+        assert_ne!(sequence(), known);
+        book.restored(known);
+        book.by_key(sequence(), "demo", now.timestamp_millis(), false);
+        assert_eq!(book.footer.as_ref().unwrap().1, [0, 1]);
+        let open = Opened::new(owner.hwnd()).unwrap();
         let marker = format_id("Preferred DropEffect").unwrap();
         put(
             &open,

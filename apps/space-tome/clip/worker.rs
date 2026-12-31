@@ -17,7 +17,7 @@ use space_transport as ipc;
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
         Arc,
     },
@@ -128,6 +128,26 @@ pub(super) struct Queue {
     pub detail: Arc<AtomicU64>,
     pub card: Arc<AtomicU64>,
     bytes: Arc<AtomicUsize>,
+    stopping: Arc<AtomicBool>,
+}
+
+impl Queue {
+    fn stop(&self) {
+        // The writer holds a sender for checkpoint receipts. A full channel
+        // cannot accept Quit and will never disconnect on its own.
+        self.stopping.store(true, Ordering::Release);
+        let _ = self.jobs.try_send(Job::Quit);
+    }
+
+    fn next(&self, rx: &Receiver<Job>, deadline: Option<Instant>) -> Result<Job, RecvTimeoutError> {
+        if self.stopping.load(Ordering::Acquire) {
+            return Ok(rx.try_recv().unwrap_or(Job::Quit));
+        }
+        match deadline {
+            Some(t) => rx.recv_timeout(t.saturating_duration_since(Instant::now())),
+            None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        }
+    }
 }
 pub(super) struct Worker {
     pub queue: Queue,
@@ -166,16 +186,7 @@ fn finish(task: JoinHandle<()>) {
 }
 impl Worker {
     pub fn start(main: HWND) -> Output<Self> {
-        let (jobs, rx) = mpsc::sync_channel(32);
-        let (tx, notices) = mpsc::sync_channel(32);
-        let queue = Queue {
-            jobs,
-            post: Post { main, tx },
-            bytes: Default::default(),
-            list: Default::default(),
-            detail: Default::default(),
-            card: Default::default(),
-        };
+        let (queue, rx, notices) = channels(main);
         let running = queue.clone();
         let root = space_storage::profile();
         let thread = thread::Builder::new()
@@ -260,17 +271,50 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         let _ = self.listen(false);
-        let _ = self.queue.jobs.try_send(Job::Quit);
+        self.queue.stop();
         if let Some(t) = self.thread.take() {
             finish(t);
         }
     }
 }
+fn channels(main: HWND) -> (Queue, Receiver<Job>, Receiver<Notice>) {
+    let (jobs, rx) = mpsc::sync_channel(32);
+    let (tx, notices) = mpsc::sync_channel(32);
+    let queue = Queue {
+        jobs,
+        post: Post { main, tx },
+        bytes: Default::default(),
+        list: Default::default(),
+        detail: Default::default(),
+        card: Default::default(),
+        stopping: Default::default(),
+    };
+    (queue, rx, notices)
+}
+
+#[test]
+fn shutdown_drains_even_a_full_queue_without_waiting_for_another_wakeup() {
+    let (queue, rx, _) = channels(0);
+    let mut queued = 0;
+    while queue.jobs.try_send(Job::ResetSource).is_ok() {
+        queued += 1;
+    }
+    queue.stop();
+    for _ in 0..queued {
+        assert!(matches!(queue.next(&rx, None), Ok(Job::ResetSource)));
+    }
+    assert!(matches!(
+        queue.next(&rx, Some(Instant::now())),
+        Ok(Job::Quit)
+    ));
+}
+
 struct Writer {
     owner: Owner,
     root: PathBuf,
     q: Queue,
     pending: TransientClipboardFilter,
+    changed: bool,
     leases: Vec<Scratch>,
     book: activity::Book,
     badges: Option<Arc<crate::view::wenxia::Badges>>,
@@ -334,8 +378,9 @@ impl Writer {
         }
         let date = chrono::Local::now().format("%Y-%m-%d").to_string();
         if !self.book.footer.as_ref().is_some_and(|f| f.0 == date) {
+            let provisional = self.book.checkpoint_pending();
             if let Ok((Reply::Today(day, n), _)) = self.request(Command::Today, vec![]) {
-                self.book.seed(day, n);
+                self.book.seed(day, n, provisional);
             }
         }
         if let Some((_, n)) = &self.book.footer {
@@ -358,7 +403,7 @@ impl Writer {
                 self.book.copy(stamp, &source, content, v);
             }
         }
-        self.q.post.notify(Notice::Changed);
+        self.changed |= !matches!(reply, Reply::Saved(0));
         Ok(())
     }
     fn commit(&mut self, items: Vec<super::qc::capture::CapturedClipboard>) {
@@ -375,6 +420,11 @@ impl Writer {
     fn flush(&mut self, now: Instant) {
         let items = self.pending.take_ready(now);
         self.commit(items);
+        // One file copy can save a list and twenty images. Publish once
+        // after the batch, including any successful prefix on error.
+        if std::mem::take(&mut self.changed) {
+            self.q.post.notify(Notice::Changed);
+        }
     }
     fn save_badge(&mut self, key: u32, badge: Option<space_core::snippets::Badge>) -> Output<()> {
         if self.badges.as_ref().and_then(|m| m.get(&key)).copied() != badge {
@@ -394,8 +444,10 @@ impl Writer {
             }
             Action::Store(slot, target) => {
                 let prefs = super::active().ok_or("剪藏已暂停")?;
-                let shot = native::select(&self.owner, target, &prefs, expected)?;
-                let record = media::record(shot, slot, chrono::Utc::now().timestamp_millis())
+                let shot = native::select(&self.owner, target, &prefs, expected);
+                // Even a rejected format can have restored the old clipboard.
+                self.book.restored(expected);
+                let record = media::record(shot?, slot, chrono::Utc::now().timestamp_millis())
                     .ok_or("选区没有可存储的内容")?;
                 self.save(record, None)?;
                 self.q.post.notify(Notice::Status("已存入独立存储"));
@@ -422,8 +474,9 @@ impl Writer {
                     self.q.post.notify(Notice::Status("已复制到剪贴板"));
                 }
                 self.summary();
+                // Use counters are read on demand by the preview. They do not
+                // change card content, list order, or membership.
                 self.request(Command::Update(Edit::Used(entry.id)), vec![])?;
-                self.q.post.notify(Notice::Changed);
             }
         }
         Ok(())
@@ -499,7 +552,7 @@ impl Writer {
             return Ok(());
         }
         let plain = matches!(method, Method::Paste(_, _, true));
-        let data = transfer::prepare(&self.root, &ids, plain, read)?;
+        let data = transfer::prepare(&self.root, &ids, &method, read)?;
         let convert = |(id, bytes): &(u16, Vec<u8>)| {
             space_platform::clipboard::Data::bytes(*id, bytes).ok_or("所选内容无法粘贴")
         };
@@ -522,16 +575,10 @@ impl Writer {
                 self.leases.extend(data.scratch);
             }
             Method::Copy(stamp) => {
-                let temporary = data.scratch.is_some();
-                if temporary && !data.formats.iter().any(|(id, _)| *id >= 0xc000) {
-                    return Err("所选图片过大，请分批粘贴、拖出或导出");
-                }
-                // A copied clipboard can outlive our process. Never publish
-                // file paths backed by our short-lived drag lease.
+                debug_assert!(data.scratch.is_none());
                 let mut payload = data
                     .formats
                     .iter()
-                    .filter(|(id, _)| !temporary || *id != 15)
                     .map(convert)
                     .collect::<Output<Vec<_>>>()?;
                 payload.sort_by_key(|v| u8::from(v.format() < 0xc000));
@@ -543,7 +590,6 @@ impl Writer {
         }
         self.summary();
         self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
-        self.q.post.notify(Notice::Changed);
         Ok(())
     }
     fn job(&mut self, job: Job) -> Output<()> {
@@ -586,7 +632,6 @@ impl Writer {
                     self.summary();
                 }
                 self.request(Command::Update(Edit::UsedMany(selection.ids)), vec![])?;
-                self.q.post.notify(Notice::Changed);
             }
             Job::Dragged(ids, temp, stamp) => {
                 if let Some(stamp) = stamp {
@@ -594,7 +639,6 @@ impl Writer {
                 }
                 self.leases.extend(temp);
                 self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
-                self.q.post.notify(Notice::Changed);
             }
             Job::Selection(q, ends, seq) => {
                 let (Reply::Selected(ids), _) =
@@ -683,6 +727,9 @@ impl Writer {
                 };
                 let images = thumbs
                     .iter()
+                    // A new search may overtake the storage reply or any
+                    // individual decode. Don't decode the rest of this page.
+                    .take_while(|_| request == self.q.list.load(Ordering::Relaxed))
                     .filter_map(|(id, bytes)| Some((id.parse().ok()?, Pixels::thumbnail(bytes)?)))
                     .collect();
                 if request == self.q.list.load(Ordering::Relaxed) {
@@ -877,6 +924,7 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         owner,
         q,
         pending: TransientClipboardFilter::new(None),
+        changed: false,
         leases: vec![],
         book: Default::default(),
         badges: None,
@@ -893,21 +941,13 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
             .chain(writer.book.deadline)
             .chain(writer.leases.iter().map(|temp| temp.until))
             .min();
-        let job = match deadline {
-            Some(deadline) => {
-                match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-                    Err(RecvTimeoutError::Timeout) => {
-                        writer.flush(Instant::now());
-                        continue;
-                    }
-                    Err(_) => break,
-                    Ok(job) => job,
-                }
+        let job = match writer.q.next(&rx, deadline) {
+            Ok(job) => job,
+            Err(RecvTimeoutError::Timeout) => {
+                writer.flush(Instant::now());
+                continue;
             }
-            None => match rx.recv() {
-                Ok(job) => job,
-                Err(_) => break,
-            },
+            Err(RecvTimeoutError::Disconnected) => break,
         };
         if matches!(job, Job::Quit) {
             break;
