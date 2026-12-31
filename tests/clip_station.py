@@ -1429,6 +1429,189 @@ def exercise():
         snapshot(panel,work,3,'wake-diagnostics.png','Host')
         press(795,136)
         print('PASS read-only backup summary, paired limits, unlimited, Apply and Cancel')
+
+        # A real SpaceColor click writes a value from the host process.
+        _check(post(host,0x8001,422,0))
+        studio=wait(lambda:window('SpaceTome.ColorStudio'),'color studio')
+        wait(lambda:visible(studio),'color studio visible')
+        box=w.RECT()
+        _check(get_rect(studio,c.byref(box)))
+        def copy_color(x,y):
+            old=board.seq()
+            pos=round(x*box.right/912)|(round(y*box.bottom/584)<<16)
+            _check(post(studio,0x201,1,pos))
+            _check(post(studio,0x202,0,pos))
+            wait(lambda:board.seq()!=old,'native color copied')
+            return board.read(13).decode('utf-16-le').split('\0')[0]
+        initial=count()
+        # The count is pre-aggregated. No new clipboard event is needed to
+        # make an otherwise pending aggregate visible.
+        wait(lambda:sum(activity().get("copyHours",[]))==before+3,'pre-color baseline')
+        copies=lambda:sum(activity()["apps"]["spacetome"]["copies"])
+        source_before=copies()
+        def observed_color():
+            return query("SELECT source,copies FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 1")
+        color=copy_color(258,85)
+        assert re.fullmatch('#[0-9a-fA-F]{6}',color)
+        wait(lambda:count()==initial+1 and latest()[1]==color and observed_color()==[('SpaceTome',1)],
+             'first native color registered with source')
+        for _ in range(5):
+            assert copy_color(258,85)==color
+        wait(lambda:observed_color()==[('SpaceTome',6)],'all repeated color clicks')
+        time.sleep(.5)
+        assert count()==initial+1 and observed_color()==[('SpaceTome',6)]
+        _check(post(studio,0x10,0,0))
+        wait(lambda:not visible(studio),'studio closed')
+        print('PASS SpaceColor copies enter history once per click')
+        def reopen():
+            if visible(view):
+                _check(post(view,0x10,0,0))
+                wait(lambda:not visible(view),'close clipboard')
+            _check(post(host,0x8001,423,0))
+            wait(lambda:visible(view),'reopen clipboard')
+        reopen()
+        hit(30)
+        wait(lambda:selected()==color,'new copy first')
+        wait(lambda:metric(view,10)==before+9 and copies()==source_before+6,'six color clicks counted once each')
+        fit(960,762)
+        s=metric(view,7)/10000
+        hit(23)
+        # Restore default font sizes before comparing the new badges.
+        click(width-61,277)
+        click(width-61,337)
+        assert prefs()['ui_size']==16 and prefs()['reading_size']==19
+        snap('clip-restore-setting.png')
+        key(27)
+        def count_rgb(lines, rgb):
+            return sum(line[1:].count(bytes(rgb)) for line in lines)
+        def swatch(w, lines):
+            assert count_rgb(lines, bytes.fromhex(color[1:]))>200
+        snapshot(view,work,1,'clip-native-color.png',inspect=swatch)
+        hit(20,0,right=True)
+        assert not metric(view,22,8),'unexpected extra action on a captured text'
+        snap('clip-color-menu.png')
+        hit(22,6)
+        snap('clip-position-menu.png')
+        assert prefs()['slot_count']==3
+        hit(22,4)
+        wait(lambda: prefs()['slot_count']==4 and query('SELECT i.title FROM slots s JOIN items i ON s.item=i.id WHERE s.position=4')==[(color,)],
+             'add and store in position four')
+        hit(51)
+        wait(lambda:metric(view,8)==1 and selected()==color,'fourth position is visible')
+        search(color)
+        wait(lambda:selected()==color and text(get_child(view,501))==color,'search storage')
+        reopen()
+        wait(lambda:metric(view,8)==1 and selected()==color and text(get_child(view,501))==color,'one minute storage and search')
+        search('')
+        wait(lambda:metric(view,8)==1,'stored items only')
+        snap('clip-slots-4.png')
+        hit(23)
+        hit(57)
+        hit(53)
+        assert prefs()['slot_count']==4,'occupied position must not be removed'
+        hit(54)
+        hit(56,0)
+        key(ord('Q'),ctrl=True,alt=True)
+        wait(lambda:prefs().get('extra_keys',{}).get('4',[{}])[0]==dict(mods=3,vk=81),'new paste binding')
+        hit(56,1)
+        key(ord('W'),ctrl=True,alt=True)
+        wait(lambda:prefs()['extra_keys']['4'][1]==dict(mods=3,vk=87),'new store binding')
+        snap('clip-slots-extra.png')
+        reopen()
+        wait(lambda:metric(view,56,0) and not metric(view,56,2),'resume slot settings on the second page')
+        hit(52)
+        assert prefs()['slot_count']==5
+        hit(53)
+        assert prefs()['slot_count']==4 and len(prefs()['extra_keys'])==1
+        key(27)
+        hit(31,2)
+        ready('kaomoji','category')
+        glyph_search('kaomoji','开心')
+        reopen()
+        ready('kaomoji','search')
+        assert text(get_child(view,501))=='开心'
+        hit(23)
+        hit(55)
+        assert not prefs()['resume']
+        reopen()
+        wait(lambda:metric(view,8)==initial+1 and selected()==color and not text(get_child(view,501)),'disabled resume returns to history')
+        hit(23)
+        hit(55)
+        assert prefs()['resume']
+        key(27)
+        search('远山行记')
+        wait(lambda:metric(view,8)==52 and selected()=='远山行记 51','filtered list')
+        for _ in range(8):
+            key(40)
+        anchor=selected(),metric(view,19)
+        assert anchor[1]>0
+        reopen()
+        wait(lambda:(selected(),metric(view,19))==anchor and text(get_child(view,501))=='远山行记','selection and scroll position')
+        hit(30)
+        wait(lambda:selected()==color,'back to newest copy')
+        print('PASS added independent position, bound keys, occupied protection, list, page and tool resume and opt out')
+        # Synthetic low-opacity tint, low-contrast pair and literal CSS colors.
+        label='海面泛起了淡淡的晨光。'
+        tint=('<html><span style="background-color:rgba(0,0,0,.03);color:rgb(22,28,32)">'+label+'</span></html>\0').encode()
+        board.publish({'HTML Format':tint,13:utf16(label)})
+        wait(lambda: selected()==label and metric(view,13),'translucent rich text')
+        def tint_pixels(w,lines):
+            pixels=lines[round(74*s):round(101*s)]
+            sample=tuple(pixels[0][1+round(6*s)*3:4+round(6*s)*3])
+            shaded=tuple(round(v*247/255) for v in sample)
+            assert min(sample)>180 and count_rgb(pixels,shaded)>1000, (sample,shaded)
+            assert count_rgb(pixels,(22,28,32))>75
+        key(0x72)
+        peek=wait(lambda:window('SpaceTome.Clip.Preview'),'rich preview')
+        wait(lambda:visible(peek),'tint preview')
+        snapshot(peek,work,2,'clip-rich-tint.png',inspect=tint_pixels)
+        key(27)
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old,'copy original rich content')
+        assert board.read('HTML Format').startswith(tint)
+        assert board.read(13).startswith(utf16(label))
+        palette='#178C79  #ABC  #C6503944  #0000  #FFF'
+        board.publish({13:utf16(palette)})
+        wait(lambda:selected()==palette,'multiple colors')
+        def palette_pixels(w,lines):
+            for rgb in [(23,140,121),(170,187,204)]:
+                assert count_rgb(lines,rgb)>200, rgb
+        snapshot(view,work,1,'clip-colors.png',inspect=palette_pixels)
+        key(0x72)
+        wait(lambda:visible(peek),'swatches preview')
+        snapshot(peek,work,2,'clip-color-preview.png',inspect=palette_pixels)
+        key(27)
+        assert board.read(13).startswith(utf16(palette))
+        print('PASS literal swatches in cards and preview, 3 percent tint and exact HTML replay')
+        _check(post(host,0x8001,108,0))
+        assert main.wait(10)==0
+        host=None
+        main=Child(work/'SpaceTome.exe')
+        host=wait(lambda:window('SpaceTome.Host'),'restart with expanded positions')
+        wait(lambda:(profile/'Runtime/activity.json').exists(),'storage service up')
+        _check(post(host,0x8001,423,0))
+        view=wait(lambda:window('SpaceTome.Clip'),'restart view')
+        wait(lambda:selected()==palette,'restart opens latest history')
+        hit(51)
+        wait(lambda:selected()==color and metric(view,8)==1,'stored value survives restart')
+        assert prefs()['slot_count']==4 and prefs()['extra_keys']['4'][1]['vk']==87
+        assert query("pragma user_version")==[(3,)] and query('pragma quick_check')==[('ok',)]
+        print('PASS fourth slot and its independent key pair survive a restart')
+        hit(23)
+        click(368,126)
+        wait(lambda:not prefs()['recording'],'pause before direct color copy')
+        _check(post(view,0x10,0,0))
+        wait(lambda:not visible(view),'hide before paused copy')
+        _check(post(host,0x8001,422,0))
+        studio=wait(lambda:window('SpaceTome.ColorStudio'),'second color studio')
+        wait(lambda:visible(studio),'second color studio visible')
+        _check(get_rect(studio,c.byref(box)))
+        assert copy_color(258,85)==color
+        time.sleep(.6)
+        assert latest()[1]==palette and query("SELECT copies FROM items WHERE source='SpaceTome' AND title='"+color+"'")==[(6,)]
+        _check(post(studio,0x10,0,0))
+        print('PASS direct color copy still writes clipboard but is not recorded when paused')
     finally:
         if host and main.poll() is None:
             post(host,0x8001,108,0)
@@ -1452,7 +1635,7 @@ if __name__ == '__main__':
         runner=worker(clip=True)
         prepare(work)
         try:
-            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=170)
+            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=230)
         finally:
             log=work/'result.log'
             if log.is_file():

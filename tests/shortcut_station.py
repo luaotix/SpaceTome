@@ -197,7 +197,11 @@ def exercise():
         print("PASS launcher UTF-16 selection and direct symbol handoff")
 
         send(query, 0xb1, 0, -1)
-        reveal(query)
+        key(86, alt=True, target=query, repeat=True)
+        ready("symbols", "search")
+        assert text(get_child(view, 501)) == "小于等于" and board.seq() == stamp
+        # A second Alt+V while the character picker is open goes to history.
+        reveal(view)
         key(68, ctrl=True, repeat=True)
         key(13)
         wait(lambda: focused(query) and text(query) == "#247ACE", "insert from pinned history")
@@ -236,7 +240,11 @@ def exercise():
         edit_value(query, "A-B")
         send(query, 0xb1, 1, 2)
         key(86, alt=True, target=query)
-        wait(lambda: visible(view), "reopen chooser for double click")
+        wait(lambda: visible(view) and text(search) == "247ACE"
+             and card_text(view, profile) == "#247ACE", "resume filter without reusing the invalidated destination")
+        card_click(view, 30)
+        wait(lambda: not text(search) and card_text(view, profile) == "two lines\nsecond line", "return to all history")
+        print("PASS Alt+V resumes symbol and history searches with the new destination")
         stamp = board.publish({13: "front\0".encode("utf-16-le")})
         wait(lambda: card_text(view, profile) == "front", "new single-line clip")
         before = wait(lambda: metric(view, 11) if metric(view, 11)>0 else 0, "prior direct inserts")
