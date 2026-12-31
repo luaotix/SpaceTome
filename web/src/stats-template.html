@@ -190,7 +190,7 @@ try {
   </div>
 </div>
 <div class="nav-group" data-nav-group="clipboard">
-  <button id="tab-clipboard" class="nav-parent" type="button" role="tab" aria-selected="false" aria-controls="panel-clipboard" aria-expanded="false" data-stats-tab="clipboard" tabindex="-1"><svg class="icon"><use href="#icon-clipboard"/></svg><span>剪贴板活动</span><span class="nav-number">07</span><svg class="icon nav-chevron"><use href="#icon-chevron"/></svg></button>
+  <button id="tab-clipboard" class="nav-parent" type="button" role="tab" aria-selected="false" aria-controls="panel-clipboard" aria-expanded="false" data-stats-tab="clipboard" tabindex="-1"><svg class="icon"><use href="#icon-clipboard"/></svg><span>剪贴板统计</span><span class="nav-number">07</span><svg class="icon nav-chevron"><use href="#icon-chevron"/></svg></button>
   <div class="nav-children" hidden>
     <a href="#clipboard-overview" data-nav-section="clipboard-overview" data-nav-page="clipboard"><span class="nav-track"></span>复制与粘贴</a>
     <a href="#clipboard-trend" data-nav-section="clipboard-trend" data-nav-page="clipboard"><span class="nav-track"></span>时间分布</a>
@@ -448,6 +448,12 @@ try {
         <h3>本地数据来源</h3>
         <div id="store-source-cards" class="store-source-cards">
           <!--desktop-only-->
+          <article class="store-source-card" id="store-clipboard" hidden>
+            <div><i aria-hidden="true"></i><strong><a href="#clipboard-overview">剪藏 · SpaceClip ↗</a></strong><span class="store-source-status" id="store-clipboard-state">读取中</span></div>
+            <span class="store-source-note">剪贴板统计 · 复制来源与粘贴去向</span>
+            <p id="store-clipboard-today"></p>
+            <small>统计不含正文、图片或文件路径。</small>
+          </article>
           <article class="store-source-card" id="store-sound" hidden>
             <div><i aria-hidden="true"></i><strong><a href="#sound-overview">混音 · SpaceSound ↗</a></strong><span class="store-source-status" id="store-sound-state">读取中</span></div>
             <span class="store-source-note">默认播放设备 · 应用发声时段</span>

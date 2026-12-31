@@ -7,7 +7,7 @@ import { resources, charts, words } from './core/resources.ts';
 import { el } from './shared/dom.js';
 import { updateAppIcons } from './shared/icons.js';
 import { renderSources, sourceSummary } from './overview/sources.js';
-import { initDatePickers, forLiveDay, validDate } from './shared/dates.js';
+import { initDatePickers, forLiveDay, validDate, todayLocal } from './shared/dates.js';
 import { EVENTS, emit, on } from './shared/events.js';
 import { region } from './shared/regions.js';
 
@@ -17,7 +17,7 @@ const areas = {
   space: region('空格与快捷键', 'panel-space'),
   text: region('文字输入', 'panel-text'),
   writing: region('写作记录', 'panel-writing'),
-  clipboard: region('剪贴板活动', 'panel-clipboard'),
+  clipboard: region('剪贴板统计', 'panel-clipboard'),
   sound: region('声音活动', 'panel-sound'),
   monitor: region('机况', 'panel-monitor'),
   words: region('词云', 'home-words', 'text-words'),
@@ -136,6 +136,7 @@ async function start(activityTag) {
 
   const monitorCard = el('store-monitor');
   const soundCard = el('store-sound');
+  const clipboardCard = el('store-clipboard');
   const localCards = Boolean(online && monitorCard && soundCard);
   // Only load these summaries when the section comes into view. Scrolling
   // within the overview must not re-read the database or close a preview.
@@ -167,6 +168,18 @@ async function start(activityTag) {
       }
       if (!signal.aborted) sourceSummary(online);
     }
+    if (clipboardCard) update(clipboardCard, async () => {
+      el('store-clipboard-today').textContent = '';
+      const day = todayLocal();
+      const response = await api.request('/api/activity/clipboard?start=' + day + '&end=' + day, { signal });
+      if (!response.ok) throw Error();
+      const { days } = await response.json();
+      if (signal.aborted) return;
+      const sum = key => (days[0]?.[key] || []).reduce((n, count) => n + count, 0).toLocaleString('zh-CN');
+      clipboardCard.dataset.status = days.length ? 'ok' : 'empty';
+      el('store-clipboard-state').textContent = days.length ? '已归集' : '今日暂无记录';
+      el('store-clipboard-today').textContent = '今日复制 ' + sum('copyHours') + ' 次 · 粘贴 ' + sum('pasteHours') + ' 次';
+    });
     update(monitorCard, async () => {
       const { renderMonitorSource } = await import('./monitor/storage.js');
       await renderMonitorSource(monitorCard, signal);
@@ -186,6 +199,7 @@ async function start(activityTag) {
   }
   if (localCards) {
     monitorCard.hidden = soundCard.hidden = false;
+    if (clipboardCard) clipboardCard.hidden = false;
     if ('IntersectionObserver' in window) {
       const observer = new IntersectionObserver(([entry]) => {
         storageNear = entry.isIntersecting;
@@ -199,7 +213,7 @@ async function start(activityTag) {
   }
 
   function renderStorage() {
-    renderSources(snapshot, { online, soundCard, monitorCard, writingWarning, emptyWriting });
+    renderSources(snapshot, { online, soundCard, monitorCard, clipboardCard, writingWarning, emptyWriting });
   }
 
   function render(changedTab) {

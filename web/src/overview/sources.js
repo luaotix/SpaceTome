@@ -6,13 +6,13 @@ import { formatDate, formatTimestamp } from '../shared/dates.js';
 export function sourceSummary(online) {
   const cards = el('store-source-cards');
   const visible = [...cards.children].filter(card => !card.hidden);
-  cards.classList.toggle('store-compact', visible.length === 4);
+  cards.classList.toggle('store-compact', visible.length === 4 || visible.length === 5);
   const manual = visible.filter(card => card.dataset.source === 'writing').length;
   el('store-summary').textContent = (online ? '' : '离线快照 · ') +
     visible.length + ' 类数据来源 · ' + (visible.length - manual) + ' 类自动采集或同步 · ' + manual + ' 类手动录入';
 }
 
-export function renderSources(snapshot, {online = false, soundCard, monitorCard, writingWarning = '', emptyWriting} = {}) {
+export function renderSources(snapshot, {online = false, soundCard, monitorCard, clipboardCard, writingWarning = '', emptyWriting} = {}) {
   const cards = el('store-source-cards');
   const localCards = online && soundCard && monitorCard;
   const storage = snapshot.storage || {}, sources = snapshot.sources || {};
@@ -58,6 +58,7 @@ export function renderSources(snapshot, {online = false, soundCard, monitorCard,
     if (name === 'keystats' && s.archiveWarning) card.append(make('small', s.archiveWarning, 'notice warning'));
     cards.append(card);
   }
+  if (online && clipboardCard) cards.append(clipboardCard);
   sourceSummary(online);
   const facts = el('store-facts');
   facts.replaceChildren();

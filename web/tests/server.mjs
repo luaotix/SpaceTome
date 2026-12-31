@@ -67,6 +67,7 @@ export async function start(profile) {
       if (url.searchParams.get('writing') === String(local.writing.revision)) delete sources.writing;
       return json({...snapshot,sources});
     }
+    if (path === '/api/activity/clipboard') return json({days:[]});
     if (path === '/api/activity') return json(snapshot);
     if (path === '/api/icons' || path === '/api/words/refresh') return json({});
     if (path.startsWith('/api/words/')) {

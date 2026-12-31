@@ -19,7 +19,7 @@ async function launch(weak) {
   const flags = weak ? ['--disable-webgl'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   return chromium.launch({headless:true,executablePath,args:['--disable-background-networking',...flags]});
 }
-async function open(theme, scripts = true, intercept, init) {
+async function open(theme, scripts = true, intercept, init, hash = '') {
   const context = await browser.newContext({viewport:{width:1440,height:980},javaScriptEnabled:scripts,locale:'zh-CN'});
   await context.route('**/*', route => {
     const address = new URL(route.request().url());
@@ -41,7 +41,7 @@ async function open(theme, scripts = true, intercept, init) {
   });
   await page.addInitScript(name => localStorage.setItem('jilu.theme',name),theme);
   if (init) await page.addInitScript(init);
-  await page.goto(url + '/');
+  await page.goto(url + '/' + hash);
   return page;
 }
 
@@ -142,6 +142,22 @@ async function overview(page) {
 }
 
 async function clipboard() {
+  // A fresh browser window opened from the native clipboard footer has
+  // neither a previously selected tab nor a running handoff listener.
+  const cold = await open('light', true, undefined, undefined, '#clipboard-overview');
+  await cold.waitForSelector('#panel-clipboard:not([hidden]) #clp-copy .clp-total');
+  assert.equal(await cold.locator('#clp-copy .clp-total').textContent(), '22');
+  assert.equal(await cold.locator('#clp-paste .clp-total').textContent(), '14');
+  assert.equal(await cold.locator('#tab-clipboard').getAttribute('aria-selected'), 'true');
+  await cold.goto(url + '/#activity-storage');
+  const summary = cold.locator('#store-clipboard-today');
+  await cold.waitForSelector('#store-clipboard[data-status="ok"]');
+  assert.equal(await summary.innerText(),'今日复制 22 次 · 粘贴 14 次');
+  await cold.locator('#store-clipboard').screenshot({path:resolve(dir,'clipboard-source.png')});
+  await cold.locator('#store-clipboard a').click();
+  await cold.waitForSelector('#panel-clipboard:not([hidden]) #clp-copy .clp-total');
+  assert.equal(await cold.locator('#tab-clipboard').getAttribute('aria-selected'), 'true');
+  await cold.context().close();
   // Deliver a host handoff while the clipboard tab is already visible. The
   // selected period and expanded application should survive the fresh read.
   const page = await open('light',true,undefined,()=>{

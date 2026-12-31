@@ -184,7 +184,7 @@ async function observe(theme) {
   await page.waitForSelector('#store-monitor:not([hidden])');
   assert.match(await $('#store-monitor-history').textContent(), /TrafficMonitor.*天/);
   assert.match(await $('#store-monitor-updated').textContent(), /最近保存/);
-  assert.equal(await $('#store-source-cards .store-source-card:visible').count(), 6);
+  assert.equal(await $('#store-source-cards .store-source-card:visible').count(), 7);
   await $('#activity-storage').screenshot({path:resolve(dir,theme + '-storage.png')});
   await $('#store-monitor a').click();
   await page.waitForSelector('#panel-monitor:not([hidden])');

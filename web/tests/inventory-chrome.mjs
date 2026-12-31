@@ -13,12 +13,16 @@ const browser=await chromium.launch({headless:true,executablePath,args:['--disab
 try{
   const page=await browser.newPage({viewport:{width:1440,height:1080},locale:'zh-CN',reducedMotion:'reduce'});
   const errors=[];
-  let count=0;
+  let count=0, clipReads=0;
   page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)});
   page.setDefaultTimeout(10000);
   await page.route('**/*',handler=>{
     const r=new URL(handler.request().url());
     if(r.origin!==url)return handler.abort();
+    if(r.pathname==='/api/activity/clipboard'){
+      assert.equal(r.searchParams.get('start'),r.searchParams.get('end'));
+      clipReads++;
+    }
     if(r.pathname==='/api/activity/inventory' && !r.searchParams.has('section'))count++;
     return handler.continue();
   });
@@ -26,19 +30,23 @@ try{
   await page.waitForSelector('#store-monitor',{state:'attached'});
   await page.waitForTimeout(450);
   assert.equal(count,0);
+  assert.equal(clipReads,0);
   await page.click('#nav-toggle');
   await page.click('[data-nav-section="activity-storage"]');
   await page.waitForSelector('.inv-breakdown[open]');
   await page.waitForSelector('#store-sound[data-status]');
   assert.equal(await page.locator('#current-section').innerText(),'数据展示');
-  assert.equal(await page.locator('.store-source-card:visible').count(),6);
-  assert.equal(await page.locator('.store-source-card a').count(),6);
-  assert.match(await page.locator('#store-summary').innerText(),/6 类数据来源 · 5 类自动采集或同步 · 1 类手动录入/);
+  assert.equal(await page.locator('.store-source-card:visible').count(),7);
+  assert.equal(await page.locator('.store-source-card a').count(),7);
+  assert.match(await page.locator('#store-summary').innerText(),/7 类数据来源 · 6 类自动采集或同步 · 1 类手动录入/);
   assert.match(await page.locator('#store-sound').innerText(),/已保存 8 段发声/);
   assert.match(await page.locator('#store-sound-rule').innerText(),/10 秒.*30 秒/);
+  await page.waitForSelector('#store-clipboard[data-status=empty], #store-clipboard[data-status=ok]');
+  assert.match(await page.locator('#store-clipboard-today').innerText(),/今日复制 [0-9,]+ 次 · 粘贴 [0-9,]+ 次/);
+  assert.equal(await page.locator('#store-clipboard a').getAttribute('href'),'#clipboard-overview');
   const sources=await page.locator('.store-source-card a').allTextContents();
   assert.deepEqual(sources.map(s=>s.replace(/ ↗$/, '')),[
-    '键迹 · SpaceInput','键控 · SpaceKeys','清风输入法','混音 · SpaceSound','机况 · SpaceMonitor','写作软件'
+    '键迹 · SpaceInput','键控 · SpaceKeys','清风输入法','混音 · SpaceSound','机况 · SpaceMonitor','写作软件','剪藏 · SpaceClip'
   ]);
   for (const [id, name] of Object.entries({keyboard:'SpaceInput',space:'SpaceKeys',monitor:'SpaceMonitor',sound:'SpaceSound'})) {
     assert((await page.locator('#panel-'+id+' .page-identity').first().textContent()).includes(name));
@@ -77,17 +85,18 @@ try{
   await page.locator('#activity-storage').evaluate(n=>n.scrollIntoView());
   await page.screenshot({path:resolve(dir,'source-mobile.png')});
   assert.equal(count,1);
+  assert.equal(clipReads,1);
   await page.click('#store-sound a');
   await page.waitForSelector('#panel-sound:not([hidden])');
   await page.route('**/api/activity/sound?archive=0',handler=>handler.fulfill({json:{
     local:true,info:{status:'paused'},sampleSeconds:10,mergeSeconds:30}}));
   await page.goBack();
   await page.waitForFunction(()=>document.getElementById('store-sound-state').textContent==='已暂停');
-  assert.equal(await page.locator('.store-source-card:visible').count(),6);
+  assert.equal(await page.locator('.store-source-card:visible').count(),7);
   await page.route('**/api/activity/{sound,monitor,inventory}*',h=>h.fulfill({json:{local:false}}));
   await page.reload();
-  await page.waitForFunction(()=>document.querySelector('#store-summary').textContent.includes('4 类数据来源'));
-  assert.equal(await page.locator('.store-source-card:visible').count(),4);
+  await page.waitForFunction(()=>document.querySelector('#store-summary').textContent.includes('5 类数据来源'));
+  assert.equal(await page.locator('.store-source-card:visible').count(),5);
   assert.equal(await page.locator('#store-inventory:visible').count(),0);
   await page.locator('.store-source-card[data-source=writing] a').click();
   await page.waitForSelector('#wr-lifetime:visible');

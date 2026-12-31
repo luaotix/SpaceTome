@@ -25,7 +25,7 @@ export function createNavigation({ selectTab, getState, onReopen }) {
   });
   const entry = page => page + (hasExhibit() && routes.has(page + '-exhibit') ? '-exhibit' : '-overview');
   let lastTheme = document.documentElement.dataset.theme;
-  const titles = { home: '活动总览', keyboard: '键迹', space: '空格与快捷键', text: '文字输入', writing: '写作记录', clipboard: '剪贴板活动', sound: '声音活动', monitor: '机况' };
+  const titles = { home: '活动总览', keyboard: '键迹', space: '空格与快捷键', text: '文字输入', writing: '写作记录', clipboard: '剪贴板统计', sound: '声音活动', monitor: '机况' };
   const pageIcons = { home: 'overview', space: 'space', keyboard: 'keyboard', text: 'text', writing: 'writing', clipboard: 'clipboard', sound: 'sound', monitor: 'monitor' };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const hoverCapable = matchMedia('(hover:hover) and (pointer:fine)');

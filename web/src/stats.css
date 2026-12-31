@@ -4240,6 +4240,24 @@ tr.chart-selected td,[data-theme] .ks-table tbody tr.chart-selected td {
 .store-source-note {display:block;margin-top:3px}
 .store-source-card p {margin:8px 0 0}
 .store-source-card small {display:block;font-size:inherit;color:var(--muted)}
+@media (min-width:701px) {
+  #store-clipboard:not([hidden]) {
+    grid-column:1 / -1;
+    display:grid;
+    grid-template-columns:1fr auto;
+    align-items:center;
+    gap:4px 16px
+  }
+  #store-clipboard-today {
+    grid-area:1 / 2;
+    font-size:var(--text-label);
+    color:var(--ink);
+    font-weight:650;
+    text-align:right;
+    margin:0
+  }
+  #store-clipboard small {text-align:right}
+}
 .store-archive {border-top:1px solid var(--line)}
 .store-archive:not([open]) {margin-bottom:-10px}
 .store-facts {
