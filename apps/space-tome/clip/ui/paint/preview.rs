@@ -55,20 +55,12 @@ impl State {
         c.rect(B(16, 65, w - 32, 1), RULE, 0);
         let image = picture.as_ref().filter(|_| !lens.plain);
         if let Some(p) = image {
-            let old = c.clip(b);
-            let pw = b.2 * lens.zoom / 100;
-            let ph = b.3 * lens.zoom / 100;
-            c.photo(
-                B(b.0 + (b.2 - pw) / 2, b.1 + (b.3 - ph) / 2, pw, ph),
-                p,
-                false,
-            );
-            c.unclip(old);
+            c.photo(lens.image_box.unwrap_or(b), p, false);
         } else {
             let f = flow::Faces::new(&self.style, self.s);
-            let n = (b.3 / f.height).max(1) as usize;
+            let n = (b.3 / lens.flow.height.max(1)).max(1) as usize;
             c.flow(
-                B(b.0, b.1, b.2, n as i32 * f.height),
+                B(b.0, b.1, b.2, n as i32 * lens.flow.height),
                 &f,
                 &lens.flow,
                 lens.scroll,
@@ -91,10 +83,7 @@ impl State {
         c.rect(B(16, h - 59, w - 32, 1), RULE, 0);
         c.text(
             B(17, h - 57, w - 34, 25),
-            &format!(
-                "复制 {} 次   ·   取用 {} 次   ·   {}",
-                entry.copies, entry.uses, entry.title
-            ),
+            &format!("复制 {} 次   ·   取用 {} 次", entry.copies, entry.uses),
             12,
             MUTED,
             false,

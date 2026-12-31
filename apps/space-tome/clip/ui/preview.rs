@@ -16,6 +16,7 @@ pub(super) struct Lens {
     pub plain: bool,
     pub scroll: usize,
     pub zoom: i32,
+    pub image_box: Option<B>,
     pub flow: flow::Flow,
     pub w: i32,
     pub h: i32,
@@ -118,6 +119,31 @@ fn place(work: B, owner: B, row: B, width: i32, height: i32) -> B {
         }
     }
     B(px.clamp(x, right - pw), py.clamp(y, bottom - ph), pw, ph)
+}
+// Zoom the image and its window together. Once the adjacent strip is
+// exhausted, overlap the owner (the popup is click-through) instead of
+// cropping the image or letting the window extend beyond the work area.
+fn zoomed(work: B, initial: B, iw: i32, ih: i32, requested: i32) -> (B, B, i32) {
+    let (dw, dh) = (36, 140);
+    let (aw, ah) = ((work.2 - 16).max(initial.2), (work.3 - 16).max(initial.3));
+    let fit = |w: i32, h: i32| {
+        ((w - dw).max(1) as f64 / iw as f64).min((h - dh).max(1) as f64 / ih as f64)
+    };
+    let base = fit(initial.2, initial.3);
+    let limit = (fit(aw, ah) / base * 100.).floor() as i32;
+    let zoom = requested.clamp(25, limit.clamp(100, 500));
+    let scale = base * zoom as f64 / 100.;
+    let pw = (iw as f64 * scale).round().max(1.) as i32;
+    let ph = (ih as f64 * scale).round().max(1.) as i32;
+    let w = (pw + dw).max(initial.2.min(380)).min(aw);
+    let h = (ph + dh).max(initial.3.min(260)).min(ah);
+    let x = (initial.0 + (initial.2 - w) / 2).clamp(work.0, work.0 + work.2 - w);
+    let y = (initial.1 + (initial.3 - h) / 2).clamp(work.1, work.1 + work.3 - h);
+    (
+        B(x, y, w, h),
+        B((w - pw) / 2, 74 + (h - dh - ph) / 2, pw, ph),
+        zoom,
+    )
 }
 impl State {
     pub(super) fn close_preview(&mut self) {
@@ -228,7 +254,13 @@ impl State {
         let width = photo.map_or(580, |p| (p.width + 36).clamp(380, 900));
         let height = photo.map_or(650, |p| (p.height + 144).clamp(260, 880));
         let mut outer = place(work, frame, at, width, height);
-        if photo.is_none() {
+        self.lens.image_box = None;
+        if let Some(p) = photo {
+            let (bounds, image_box, zoom) = zoomed(work, outer, p.width, p.height, self.lens.zoom);
+            self.lens.zoom = zoom;
+            self.lens.image_box = Some(image_box);
+            outer = bounds;
+        } else {
             let rich = if self.lens.plain {
                 None
             } else {
@@ -295,6 +327,8 @@ impl State {
             }
         } else if img.is_some() && !self.lens.plain {
             self.lens.zoom = (self.lens.zoom + if delta > 0 { 15 } else { -15 }).clamp(25, 500);
+            self.show_preview();
+            return true;
         } else {
             let n = ((self.lens.h - 140) / self.lens.flow.height.max(1)).max(1) as usize;
             self.lens.scroll = self
@@ -315,6 +349,28 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn zoom_grows_beyond_the_side_gap_without_cropping_or_leaving_work_area() {
+        for work in [B(-1600, 0, 1600, 920), B(0, -760, 1040, 760)] {
+            let initial = B(work.0, work.1 + 40, 416, 400);
+            let mut prior = 0;
+            for z in [100, 115, 160, 250, 500] {
+                let (b, p, zoom) = zoomed(work, initial, 480, 300, z);
+                assert!(b.2 >= prior && zoom <= z);
+                if z == 115 {
+                    assert!(b.2 > prior && b.3 > initial.3);
+                }
+                assert!(p.0 >= 18 && p.1 >= 74 && p.0 + p.2 <= b.2 - 18 && p.1 + p.3 <= b.3 - 66);
+                assert!(
+                    b.0 >= work.0
+                        && b.0 + b.2 <= work.0 + work.2
+                        && b.1 >= work.1
+                        && b.1 + b.3 <= work.1 + work.3
+                );
+                prior = b.2;
+            }
+        }
+    }
     #[test]
     fn popup_prefers_more_space_and_respects_negative_monitor_coordinates() {
         let left = B(-1600, 0, 1600, 960);

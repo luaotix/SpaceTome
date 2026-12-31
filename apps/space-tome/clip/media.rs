@@ -17,20 +17,33 @@ pub(super) struct Pixels {
     pub width: i32,
     pub height: i32,
     pub bgra: Vec<u8>,
+    pub transparent: bool,
     pub original_bytes: i64,
 }
 impl Pixels {
     fn new(image: DynamicImage) -> Self {
+        Self::resize(image, u32::MAX, u32::MAX)
+    }
+    fn resize(image: DynamicImage, w: u32, h: u32) -> Self {
+        // Interpolate premultiplied colors. Transparent RGB values (often
+        // white in screenshots) must not bleed into the edge when shrinking.
         let mut data = image.into_rgba8();
+        let mut transparent = false;
         for p in data.pixels_mut() {
             let a = u32::from(p.0[3]);
-            for c in &mut p.0[..3] {
-                *c = ((u32::from(*c) * a + 255 * (255 - a)) / 255) as u8;
+            if a != 255 {
+                transparent = true;
+                for c in &mut p.0[..3] {
+                    *c = ((u32::from(*c) * a + 127) / 255) as u8;
+                }
             }
             p.0.swap(0, 2);
-            p.0[3] = 255;
+        }
+        if data.width() > w || data.height() > h {
+            data = DynamicImage::ImageRgba8(data).thumbnail(w, h).into_rgba8();
         }
         Self {
+            transparent,
             width: data.width() as i32,
             height: data.height() as i32,
             bgra: data.into_raw(),
@@ -48,14 +61,9 @@ impl Pixels {
     }
     fn scaled(parts: &Parts, w: u32, h: u32) -> Option<Self> {
         let (image, original_bytes) = picture_data(parts)?;
-        let scaled = if image.width() > w || image.height() > h {
-            image.thumbnail(w, h)
-        } else {
-            image
-        };
         Some(Self {
             original_bytes,
-            ..Self::new(scaled)
+            ..Self::resize(image, w, h)
         })
     }
 }
@@ -106,6 +114,25 @@ fn picture_data(parts: &Parts) -> Option<(DynamicImage, i64)> {
 pub(super) fn export_png(parts: &Parts) -> Option<Vec<u8>> {
     png(&picture(parts)?)
 }
+// Stored thumbnails are PNG, so convert the small, premultiplied result
+// back to straight RGBA after resampling. Never change the original payload.
+fn thumbnail_png(image: DynamicImage) -> Option<Vec<u8>> {
+    if !image.color().has_alpha() {
+        return png(&image.thumbnail(96, 96));
+    }
+    let mut pixels = Pixels::resize(image, 96, 96);
+    for p in pixels.bgra.chunks_exact_mut(4) {
+        let a = u32::from(p[3]);
+        p.swap(0, 2);
+        if (1..255).contains(&a) {
+            for c in &mut p[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    let small = image::RgbaImage::from_raw(pixels.width as u32, pixels.height as u32, pixels.bgra)?;
+    png(&DynamicImage::ImageRgba8(small))
+}
 fn png(image: &DynamicImage) -> Option<Vec<u8>> {
     let mut data = Cursor::new(Vec::new());
     image.write_to(&mut data, ImageFormat::Png).ok()?;
@@ -128,7 +155,10 @@ pub(super) fn dib(parts: &Parts) -> Option<Vec<u8>> {
         .zip(bytes[40..].chunks_mut(row))
     {
         for (p, q) in s.chunks_exact(4).zip(d.chunks_exact_mut(3)) {
-            q.copy_from_slice(&p[..3]);
+            // Only legacy 24-bit DIB requires an opaque matte.
+            for (out, &channel) in q.iter_mut().zip(p) {
+                *out = channel.saturating_add(255 - p[3]);
+            }
         }
     }
     Some(bytes)
@@ -286,7 +316,7 @@ fn make(
         } else {
             name.chars().take(150).collect()
         };
-        thumb = png(&img.thumbnail(96, 96)).filter(|v| v.len() <= MAX_THUMB);
+        thumb = thumbnail_png(img).filter(|v| v.len() <= MAX_THUMB);
         // Keep the captured encoding. The native reader already skips synthesized
         // DIB copies after a PNG or DIBV5. SpaceData compresses remaining bitmaps.
         if let Some(i) = parts
@@ -422,6 +452,36 @@ pub(super) fn file(path: &Path, source: &str, stamp: i64) -> Option<(Command, Pa
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn translucent_edges_keep_coverage_and_do_not_pick_up_hidden_white() {
+        let data =
+            image::RgbaImage::from_raw(2, 1, vec![255, 255, 255, 0, 200, 0, 0, 128]).unwrap();
+        let parts = vec![(
+            "PNG".into(),
+            png(&DynamicImage::ImageRgba8(data.clone())).unwrap(),
+        )];
+        let preview = Pixels::preview(&parts).unwrap();
+        assert!(preview.transparent);
+        assert_eq!(preview.bgra, [0, 0, 0, 0, 0, 0, 100, 128]);
+        let small = Pixels::resize(DynamicImage::ImageRgba8(data), 1, 1);
+        assert_eq!(small.bgra, [0, 0, 50, 64]);
+        let edge = image::RgbaImage::from_fn(192, 2, |x, _| {
+            if x % 2 == 0 {
+                image::Rgba([255, 255, 255, 0])
+            } else {
+                image::Rgba([200, 0, 0, 128])
+            }
+        });
+        let thumb = thumbnail_png(DynamicImage::ImageRgba8(edge)).unwrap();
+        let preview = Pixels::thumbnail(&thumb).unwrap();
+        assert_eq!(preview.width, 96);
+        assert_eq!(preview.bgra[..4], [0, 0, 50, 64]);
+        assert_eq!(
+            &dib(&parts).unwrap()[40..46],
+            &[255, 255, 255, 127, 127, 227]
+        );
+        assert_eq!(picture(&parts).unwrap().to_rgba8().as_raw()[7], 128);
+    }
     use super::*;
     fn entry(parts: Parts) -> Entry {
         let (Command::Save { entry, .. }, _) = make(parts, String::new(), None, 0, 0).unwrap()

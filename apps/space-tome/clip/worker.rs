@@ -599,6 +599,30 @@ impl Writer {
                         });
                         self.commit(ready);
                     }
+                    Observation::Picture(source, path, native) => {
+                        self.flush(Instant::now() + Duration::from_secs(1));
+                        // PNG wins even if the transient file has already gone.
+                        // A PNG file can preserve transparency lost in the DIB.
+                        let png = native.as_ref().is_some_and(|c| {
+                            c.formats.iter().any(|f| {
+                                f.bytes
+                                    .as_ref()
+                                    .is_some_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"))
+                            })
+                        });
+                        let memory = || native.and_then(|c| media::record(c, 0, stamp));
+                        let file = || media::file(&path, &source, stamp);
+                        let image = if png {
+                            memory().or_else(file)
+                        } else {
+                            file().or_else(memory)
+                        };
+                        if let Some(record) =
+                            image.or_else(|| super::files::record(&[path], &source, stamp))
+                        {
+                            self.save(record, seq)?;
+                        }
+                    }
                     Observation::Files(source, paths) => {
                         self.flush(Instant::now() + Duration::from_secs(1));
                         if let Some(record) = super::files::record(&paths, &source, stamp) {

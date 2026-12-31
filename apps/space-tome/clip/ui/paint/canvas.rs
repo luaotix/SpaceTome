@@ -285,11 +285,11 @@ impl Canvas {
                     let _font = Selection::select(self.dc, faces.font(s));
                     SetBkMode(self.dc, TRANSPARENT as i32);
                     SetTextColor(self.dc, rgb(ink));
-                    let top = y + (3. * self.s).round() as i32;
+                    let top = y + self.s.round() as i32;
                     TextOutW(self.dc, x, top, run.text.as_ptr(), run.text.len() as i32);
                     if s.underline || s.link {
                         let brush = Object::solid(rgb(ink));
-                        let under = y + ((text.height - 3) as f64 * self.s) as i32;
+                        let under = y + (text.height as f64 * self.s).floor() as i32 - 2;
                         FillRect(
                             self.dc,
                             &RECT {
@@ -306,19 +306,18 @@ impl Canvas {
         }
         self.unclip(saved);
     }
-    pub(super) fn photo(&self, b: B, image: &Pixels, cover: bool) {
+    pub(super) fn photo(&self, b: B, image: &Pixels, rounded: bool) {
         if self.dc == 0 {
             return;
         }
         let sx = b.2 as f64 / image.width as f64;
         let sy = b.3 as f64 / image.height as f64;
-        let k = if cover { sx.max(sy) } else { sx.min(sy) };
-        let width = (image.width as f64 * k).round() as i32;
-        let height = (image.height as f64 * k).round() as i32;
+        let k = sx.min(sy);
+        let width = ((image.width as f64 * k).round() as i32).max(1);
+        let height = ((image.height as f64 * k).round() as i32).max(1);
         let x = b.0 + (b.2 - width) / 2;
         let y = b.1 + (b.3 - height) / 2;
         let r = B(x, y, width, height).rect(self.s);
-        let clip = if cover { b.rect(self.s) } else { r };
         unsafe {
             let mut info: BITMAPINFO = zeroed();
             info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
@@ -327,16 +326,25 @@ impl Canvas {
             info.bmiHeader.biPlanes = 1;
             info.bmiHeader.biBitCount = 32;
             let saved = SaveDC(self.dc);
-            let radius = (self.s * 18.) as i32;
-            let region = Object::from_raw(CreateRoundRectRgn(
-                clip.left,
-                clip.top,
-                clip.right + 1,
-                clip.bottom + 1,
-                radius,
-                radius,
-            ));
-            ExtSelectClipRgn(self.dc, region.raw(), RGN_AND);
+            if rounded {
+                let radius = (self.s * 18.) as i32;
+                let region = Object::from_raw(CreateRoundRectRgn(
+                    r.left,
+                    r.top,
+                    r.right + 1,
+                    r.bottom + 1,
+                    radius,
+                    radius,
+                ));
+                ExtSelectClipRgn(self.dc, region.raw(), RGN_AND);
+            }
+            if image.transparent
+                && Graphics::new(self.dc)
+                    .is_some_and(|g| g.pargb(&image.bgra, image.width, image.height, r))
+            {
+                RestoreDC(self.dc, saved);
+                return;
+            }
             SetStretchBltMode(self.dc, HALFTONE);
             SetBrushOrgEx(self.dc, 0, 0, std::ptr::null_mut());
             StretchDIBits(

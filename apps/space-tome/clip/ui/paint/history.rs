@@ -400,7 +400,7 @@ impl State {
                     c.photo(
                         B(content.0, content.1, image_w.clamp(1, content.2), content.3),
                         p,
-                        false,
+                        true,
                     );
                 } else {
                     c.center(content, "图片", 14, MUTED, false);

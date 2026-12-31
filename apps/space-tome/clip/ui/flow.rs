@@ -68,9 +68,24 @@ pub(super) struct Typesetter {
 }
 impl Typesetter {
     pub fn new(s: &State, width: i32, limit: usize) -> Self {
+        let dc = WindowDc::get(s.hwnd());
+        let mut faces = Faces::new(&s.style, s.s);
+        // The nominal font size excludes internal leading. Leave the whole
+        // measured cell above an underline, including descending letters.
+        for font in [&faces.normal, &faces.strong, &faces.italic, &faces.both] {
+            unsafe {
+                let _select = Selection::select(dc.raw(), font.raw());
+                let mut m: TEXTMETRICW = zeroed();
+                if GetTextMetricsW(dc.raw(), &mut m) != 0 {
+                    faces.height = faces
+                        .height
+                        .max(((m.tmHeight + 3) as f64 / s.s).ceil() as i32 + 2);
+                }
+            }
+        }
         Self {
-            dc: WindowDc::get(s.hwnd()),
-            faces: Faces::new(&s.style, s.s),
+            dc,
+            faces,
             max_width: ((width.max(24) as f64 * s.s).floor() as i32).max(1),
             limit: limit.max(1),
         }

@@ -128,17 +128,38 @@ impl Graphics {
         if !(1..=4096).contains(&side) || pixels.len() != (side * side) as usize {
             return false;
         }
-        const PIXEL_FORMAT_32BPP_ARGB: i32 = 0x26200a;
+        self.bitmap(pixels.as_ptr().cast(), side, side, 0x26200a, r)
+    }
+
+    /// Paint premultiplied BGRA over the existing background without copying
+    /// the buffer or retaining a bitmap across calls.
+    pub fn pargb(
+        &self,
+        pixels: &[u8],
+        width: i32,
+        height: i32,
+        r: windows_sys::Win32::Foundation::RECT,
+    ) -> bool {
+        if !(1..=16384).contains(&width)
+            || !(1..=16384).contains(&height)
+            || pixels.len() != width as usize * height as usize * 4
+        {
+            return false;
+        }
+        self.bitmap(pixels.as_ptr(), width, height, 0xe200b, r)
+    }
+    fn bitmap(
+        &self,
+        pixels: *const u8,
+        width: i32,
+        height: i32,
+        format: i32,
+        r: windows_sys::Win32::Foundation::RECT,
+    ) -> bool {
         unsafe {
             let mut image = null_mut();
-            if gp::GdipCreateBitmapFromScan0(
-                side,
-                side,
-                side * 4,
-                PIXEL_FORMAT_32BPP_ARGB,
-                pixels.as_mut_ptr().cast(),
-                &mut image,
-            ) != gp::Ok
+            if gp::GdipCreateBitmapFromScan0(width, height, width * 4, format, pixels, &mut image)
+                != gp::Ok
             {
                 return false;
             }

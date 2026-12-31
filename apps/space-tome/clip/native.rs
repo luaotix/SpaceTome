@@ -176,18 +176,38 @@ fn copied_paths(open: &Opened, set: &[NativeFormat]) -> Option<Vec<PathBuf>> {
 pub(super) enum Observation {
     Formats(CapturedClipboard),
     Files(String, Vec<PathBuf>),
+    Picture(String, PathBuf, Option<CapturedClipboard>),
 }
 impl Observation {
     pub fn bytes(&self) -> usize {
         match self {
-            Self::Formats(c) => c
+            Self::Formats(c) | Self::Picture(_, _, Some(c)) => c
                 .formats
                 .iter()
                 .filter_map(|f| f.bytes.as_ref().map(Vec::len))
                 .sum(),
+            Self::Picture(_, path, None) => path.as_os_str().len() * 2,
             Self::Files(_, paths) => paths.iter().map(|p| p.as_os_str().len()).sum(),
         }
     }
+}
+// A screenshot can publish several representations in one clipboard
+// transaction. Only a genuine Shell copy needs the separate file-list route.
+fn single_picture(set: &[NativeFormat], paths: &[PathBuf]) -> bool {
+    let [path] = paths else { return false };
+    if path
+        .extension()
+        .and_then(|v| v.to_str())
+        .and_then(qc::capture::image_format)
+        .is_none()
+    {
+        return false;
+    }
+    set.iter()
+        .any(|f| matches!(qc::classify_format(f.id, &f.name), FormatKind::Image))
+        || find(set, "Shell IDList Array").is_none()
+            && (find(set, "Preferred DropEffect").is_none()
+                || path.starts_with(std::env::temp_dir()))
 }
 fn capture(
     open: &Opened,
@@ -201,6 +221,19 @@ fn capture(
     if file_formats(&set) && (find(&set, "CF_HDROP").is_some() || find(&set, "FileNameW").is_some())
     {
         let paths = copied_paths(open, &set).ok_or(())?;
+        if single_picture(&set, &paths) {
+            set.retain(|f| matches!(qc::classify_format(f.id, &f.name), FormatKind::Image));
+            let native = if set.is_empty() {
+                None
+            } else {
+                capture_formats(open, set, source.clone(), retry)?
+            };
+            return Ok(Some(Observation::Picture(
+                source,
+                paths.into_iter().next().unwrap(),
+                native,
+            )));
+        }
         return Ok((!paths.is_empty()).then_some(Observation::Files(source, paths)));
     }
     if file_formats(&set)
@@ -210,6 +243,14 @@ fn capture(
     {
         return Ok(None);
     }
+    Ok(capture_formats(open, set, source, retry)?.map(Observation::Formats))
+}
+fn capture_formats(
+    open: &Opened,
+    mut set: Vec<NativeFormat>,
+    source: String,
+    retry: bool,
+) -> Result<Option<CapturedClipboard>, ()> {
     // Prefer the Unicode conversion supplied by Windows over two derived code pages.
     if set.iter().any(|f| f.id == 13) {
         set.retain(|f| !matches!(f.id, 1 | 7));
@@ -255,8 +296,10 @@ fn capture(
     }
     formats.retain(|f| f.bytes.is_some());
     let primary_format_identity = qc::select_primary_identity(&formats);
-    Ok(primary_format_identity.as_ref().map(|_| ()).map(|_| {
-        Observation::Formats(CapturedClipboard {
+    Ok(primary_format_identity
+        .as_ref()
+        .map(|_| ())
+        .map(|_| CapturedClipboard {
             statistics_sequence: None,
             observed_ms: chrono::Utc::now().timestamp_millis(),
             formats,
@@ -266,8 +309,7 @@ fn capture(
                 name: Some(source),
                 ..Default::default()
             },
-        })
-    }))
+        }))
 }
 pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Option<Observation> {
     if SELECTING.load(Ordering::Acquire) || published_here() {
@@ -645,6 +687,29 @@ fn selection(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_image_offer_is_not_a_second_file_copy() {
+        let shell = NativeFormat {
+            id: 0xc100,
+            name: "Shell IDList Array".into(),
+        };
+        let bmp = NativeFormat {
+            id: 8,
+            name: "CF_DIB".into(),
+        };
+        let path = PathBuf::from(r"C:\Photos\capture.PNG");
+        assert!(!single_picture(
+            std::slice::from_ref(&shell),
+            std::slice::from_ref(&path)
+        ));
+        assert!(single_picture(&[], std::slice::from_ref(&path)));
+        assert!(single_picture(&[shell, bmp], std::slice::from_ref(&path)));
+        assert!(!single_picture(&[], &[path.clone(), path]));
+        assert!(!single_picture(
+            &[],
+            &[PathBuf::from(r"C:\Photos\image.psd")]
+        ));
+    }
     use super::*;
     use windows_sys::w;
 

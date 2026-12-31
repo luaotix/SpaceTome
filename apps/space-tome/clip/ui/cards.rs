@@ -202,11 +202,17 @@ impl State {
                             &self.history.query.term,
                             e.kind == Kind::Link,
                         );
+                        let fits = ((h - frame - ACTIONS) / flow.height).max(1) as usize;
+                        if flow.lines.len() > fits {
+                            flow.lines.truncate(fits);
+                            flow.more = true;
+                        }
                         flow.more |= e.characters > e.body.chars().count();
                         self.cards.flows.insert(e.id, flow);
                     }
                     let flow = &self.cards.flows[&e.id];
-                    flow.lines.len() as i32 * line + if expanded || flow.more { ACTIONS } else { 0 }
+                    flow.lines.len() as i32 * flow.height
+                        + if expanded || flow.more { ACTIONS } else { 0 }
                 }
             };
             self.cards.heights.push((height + frame).min(h));

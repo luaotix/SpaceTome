@@ -548,6 +548,7 @@ def exercise():
         wait(lambda: count()==2, 'address')
         assert latest()[:2]==(2,url)
         wait(lambda: selected()==url,'link preview')
+        snap('clip-link.png')
         hit(32,2)
         wait(lambda: selected()==url,'filtered link')
         search("chapters")
@@ -646,11 +647,18 @@ def exercise():
         wait(lambda:visible(peek),'visible image preview')
         snapshot(peek,work,2,'clip-image-preview.png')
         assert window_style(peek,-20)&0x08000000
+        def preview_size():
+            box=w.RECT()
+            _check(get_rect(peek,c.byref(box)))
+            return box.right,box.bottom
+        initial=preview_size()
         preview_wheel(view,1)
         assert metric(view,5)==115
+        bigger=preview_size()
+        assert bigger[0]>initial[0] and bigger[1]>initial[1],(initial,bigger)
         snapshot(peek,work,2,'clip-zoom.png')
         preview_wheel(view,-1)
-        assert metric(view,5)==100
+        assert metric(view,5)==100 and preview_size()==initial
         key(27)
         wait(lambda:not visible(peek),'Esc closes only the preview')
         assert visible(view) and board.seq()==before
