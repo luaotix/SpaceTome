@@ -27,6 +27,9 @@ impl State {
         self.editor.label_page = 0;
         let mut id = 0;
         if edit {
+            if !self.item().is_some_and(|e| e.manual) {
+                return;
+            }
             let Some((entry, _)) = self
                 .history
                 .detail
@@ -46,9 +49,10 @@ impl State {
                 self.note("该条目没有可编辑的文字");
                 return;
             }
-            if entry.manual {
-                id = entry.id;
+            if !entry.manual {
+                return;
             }
+            id = entry.id;
             self.editor.draft_labels = entry.labels.clone();
         }
         if let Shelf::Label(key) = self.history.query.shelf {
@@ -64,8 +68,6 @@ impl State {
                 .unwrap_or(0)
                 / 6;
         }
-        // New text copied from a capture is a new favorite. Never overwrite
-        // HTML, a history record or the original independent-slot payload.
         let text = if edit {
             self.history
                 .detail

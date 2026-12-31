@@ -533,7 +533,9 @@ impl State {
                 }
                 self.run(if shift { Op::NewLabel } else { Op::NewPhrase });
             }
-            69 if ctrl && !self.multiple() => self.run(Op::EditPhrase),
+            69 if ctrl && !self.multiple() && self.item().is_some_and(|e| e.manual) => {
+                self.run(Op::EditPhrase)
+            }
             VK_F2 if !self.multiple() && self.item().is_some_and(|e| e.manual) => {
                 self.run(Op::EditPhrase)
             }

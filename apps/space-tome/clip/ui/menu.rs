@@ -275,19 +275,8 @@ impl State {
                         .split(),
                     );
                     rows.push(Row::op("独立存储", "\u{e8f1}", Op::SlotList));
-                    if !matches!(e.kind, Kind::Image | Kind::Files) {
-                        rows.push(
-                            Row::op(
-                                if e.manual {
-                                    "编辑短语"
-                                } else {
-                                    "另存为短语"
-                                },
-                                "\u{e70f}",
-                                Op::EditPhrase,
-                            )
-                            .key("Ctrl + E"),
-                        );
+                    if e.manual {
+                        rows.push(Row::op("编辑短语", "\u{e70f}", Op::EditPhrase).key("Ctrl + E"));
                     }
                     rows.push(
                         Row::op(self.remove_text().0, "\u{e74d}", Op::Delete)
