@@ -30,7 +30,7 @@ pub(super) struct Controls {
     _class: WindowClass,
     _plus: Startup,
     pub(super) search: HWND,
-    search_pending: bool,
+    pub(super) search_pending: bool,
     pub(super) field: HWND,
     pub(super) edit: Object,
     pub(super) large: Object,
@@ -70,6 +70,9 @@ impl State {
     // Hold one deadline for the current burst. Resetting it for every key
     // starves the results while Backspace (including F14/F15) auto-repeats.
     pub(super) fn queue_search(&mut self) {
+        // A paired-editor request that has not completed belongs to the
+        // previous query. Typing must not return it to the other control.
+        self.cancel_insert();
         if !self.controls.search_pending {
             self.controls.search_pending =
                 unsafe { SetTimer(self.hwnd(), SEARCH_TICK, 40, None) != 0 };
@@ -499,6 +502,17 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 19 => s.history.row as isize,
                 59 => s.lens.zooming() as isize,
                 67 => !s.status.is_empty() as isize,
+                // Read the existing generation, without counting redraws
+                // or instrumenting the normal desktop.
+                68 => super::super::ROUTE
+                    .try_read()
+                    .ok()
+                    .and_then(|route| {
+                        route.as_ref().map(|r| {
+                            r.queue.list.load(std::sync::atomic::Ordering::Relaxed) as isize
+                        })
+                    })
+                    .unwrap_or(-1),
                 60 => s.menu.as_ref().is_some_and(|m| {
                     m.rows
                         .iter()

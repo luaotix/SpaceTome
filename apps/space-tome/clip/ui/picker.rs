@@ -302,6 +302,8 @@ impl State {
         self.clear_marks();
         self.status.clear();
         self.hot = None;
+        self.close_preview();
+        self.history.pending_edit = 0;
         self.history.detail = None;
         crate::clip::preview(0);
         if self.picker.is_none() {

@@ -81,7 +81,13 @@ impl State {
             self.batch.marked.clear();
         }
         self.batch.marked.extend(ids);
-        self.layout();
+        if self.batch.marked.len() == 1 {
+            let id = *self.batch.marked.first().unwrap();
+            let visible = self.history.page.items.iter().any(|e| e.id == id);
+            self.choose(if visible { id } else { 0 });
+        } else {
+            self.layout();
+        }
     }
     pub(super) fn select_key(&mut self, id: i64, ctrl: bool, shift: bool) {
         self.batch.pending = None;

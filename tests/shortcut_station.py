@@ -264,8 +264,16 @@ def exercise():
         # the original selection even while both windows remain open.
         reveal(query)
         wait(lambda: focused(view), "refocus pinned history")
-        stamp = board.publish({13: "two lines\r\nsecond line\0".encode("utf-16-le")})
+        # A real EDIT notification followed by an immediate Enter, before
+        # the search timer ticks, must not deliver the previously selected row.
         search = get_child(view, 501)
+        wait(lambda: card_text(view, profile) == "#247ACE", "selection before rapid search")
+        edit_value(search, "absent-query")
+        key(13, target=search)
+        wait(lambda: not metric(view, 8), "empty result after rapid Enter")
+        assert visible(view) and focused(view) and text(query) == "#247ACE" and board.seq() == stamp
+        print("PASS immediate Enter cannot paste an old result into a paired field")
+        stamp = board.publish({13: "two lines\r\nsecond line\0".encode("utf-16-le")})
         edit_value(search, "two lines")
         wait(lambda: card_text(view, profile) == "two lines\nsecond line", "multiline selection")
         key(13)

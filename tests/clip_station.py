@@ -638,6 +638,14 @@ def exercise():
         key(27)
         hit(36)
         wait(lambda:metric(view,12) and selected()=='第三章 · 港口来信','source filter')
+        tool(1)
+        glyph_search("symbols", "小于等于")
+        key(27)
+        ready("symbols", "category")
+        assert not text(get_child(view,501))
+        hit(30)
+        wait(lambda:metric(view,12) and selected()=='第三章 · 港口来信','picker preserves history source')
+        print("PASS Escape clears tool search without dropping the history source")
         hit(39)
         wait(lambda:not metric(view,12) and selected()=='第三章 · 港口来信','clear source filter')
         board.publish({13: utf16(url), 'HTML Format':('<html><a href="'+url+'">'+url+'</a></html>\0').encode(), 'UniformResourceLocatorW':utf16(url)})
@@ -950,6 +958,8 @@ def exercise():
         key(0x23)
         key(0x1b)
         assert count()==8 and board.seq()==previous and visible(view)
+        list_generation=metric(view,68)
+        assert list_generation>0
         key(0x5d)
         key(0x24)
         key(0x28)
@@ -967,6 +977,8 @@ def exercise():
         assert latest()==(3,path.name,12,7)
         assert seq==board.seq() and board.owner()==board.h and board.read(15).startswith(drop)
         wait(lambda:run_copies()==10,'one file copy including the derived image')
+        wait(lambda:metric(view,8)==10,'show the file list and its image')
+        assert metric(view,68)==list_generation+1, 'one refresh for the entire file copy'
         path.unlink()
         board.publish({15:drop, 'Preferred DropEffect':struct.pack('<I',2)})
         time.sleep(.45)
@@ -995,12 +1007,19 @@ def exercise():
         assert visible(view) and board.seq()==previous
         print('PASS image export opens native folder picker, cancel preserves file clipboard and popup')
         # Explicitly copy the archived image after removal of the source file.
+        list_generation=metric(view,68)
+        copied_id=metric(view,0)
+        def uses():
+            return query(f'SELECT uses FROM items WHERE id={copied_id}')[0][0]
+        used_before=uses()
         old = board.seq()
         key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'copy archived image')
         assert board.read('PNG').startswith(b'\x89PNG') and board.read(8)[:4]==struct.pack('<I',40)
+        wait(lambda:uses()==used_before+1,'increment use count without a new listing')
         time.sleep(.48)
-        assert count()==10
+        assert count()==10 and metric(view,68)==list_generation
+        print('PASS one list request per multi-format file copy and none for reusing the image')
         # Native list stays searchable, even if one original has since gone.
         hit(32,3)
         path_text=str(path)+'\r\n'+str(work/'prepared')
@@ -1011,6 +1030,21 @@ def exercise():
         key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'replay original file list')
         assert board.read(15).startswith(drop) and board.read(13).startswith(utf16(path_text))
+        hit(30)
+        wait(lambda:metric(view,8)==10 and metric(view,17)==3, "history for file and text copy")
+        hit(20,1)
+        assert metric(view,17)==4
+        hit(20,3,flags=8)
+        assert metric(view,3)==2
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old, "merge file paths with text")
+        assert board.read(13).startswith(utf16(path_text+"\r\n清晨的石板街上，只有面包店的灯亮着。"))
+        assert not _api(u,'IsClipboardFormatAvailable',w.BOOL,w.UINT)(15)
+        key(27)
+        hit(32,3)
+        wait(lambda:metric(view,8)==1 and metric(view,17)==4, "back to file list")
+        print("PASS mixed text and file copy publishes paths and text without temporary files")
         hit(20)
         key(0x2e)
         key(13)
@@ -1274,12 +1308,27 @@ def exercise():
         wait(lambda:not visible(editor) and selected()==phrase.replace('\r\n','\n'),'new multi-line favorite')
         assert count()==6
         assert query('select count(*) from favorite_links where label=91')==[(3,)]
+        phrase_id = metric(view,0)
+        search('要保留的空格')
+        wait(lambda:metric(view,8)==1 and metric(view,0)==phrase_id,'isolate phrase for dragging')
         key(0x71)
         wait(lambda:visible(editor),'edit saved favorite')
+        key(27,target=editor)
+        wait(lambda:not visible(editor) and metric(view,0)==phrase_id,'cancel phrase edit')
+        send(view,0x201,1,point_for(view,20))
+        destination=point_for(view,21,4)
+        send(view,0x200,1,destination)
+        send(view,0x202,0,destination)
+        def phrase_groups():
+            return {v[0] for v in query(f"select label from favorite_links where item={phrase_id}")}
+        wait(lambda:phrase_groups()=={91,group_key},'second group added after cancel')
+        key(0x71)
+        wait(lambda:visible(editor),'reopen phrase after group membership changed')
         updated='  修改后的短语\r\n第二行  '
         field(503,updated)
         key(13,ctrl=True,target=editor)
         wait(lambda:not visible(editor) and selected()==updated.replace('\r\n','\n'),'edit favorite')
+        assert phrase_groups()=={91,group_key}, "the previous draft must not overwrite newer group membership"
         assert not metric(view,36), "collected application sources are read-only in Wenxia"
         snap('clip-collection.png')
         assert not find("SpaceNotes.Snippets",None)
@@ -1342,7 +1391,7 @@ def exercise():
         long_count=wait(committed_count,'committed daily rollup matches footer')
         stats=activity()
         assert sum(d['images'] for d in stats.values())==3
-        assert sum(d['files'] for d in stats.values())==4
+        assert sum(d['files'] for d in stats.values())==6
         assert sum(sum(d['pasteHours']) for d in stats.values())==metric(view,11)==0
         apps=[app for d in stats.values() for app in d['apps'].values()]
         assert sum(sum(app['copies']) for app in apps)==long_count
@@ -1506,6 +1555,15 @@ def exercise():
         key(27)
         key(0x26)
         wait(lambda:metric(view,18)==0 and selected()=='远山行记 04','go back to previous page')
+        key(0x28,shift=True)
+        wait(lambda:metric(view,18)==48 and metric(view,3)==2,'select last and first across pages')
+        hit(20,0,flags=8)
+        wait(lambda:metric(view,3)==0 and metric(view,0)==0,'no invisible single mark on another page')
+        key(0x2e)
+        assert not metric(view,50) and metric(view,8)==52,'Delete must not target an invisible mark'
+        hit(20)
+        key(0x26)
+        wait(lambda:metric(view,18)==0 and selected()=='远山行记 04','return after deselection')
         print('PASS 52-copy burst, Shift extends across variable-height pages, Ctrl+A filtered all, return to previous page')
         hit(31,2)
         ready('kaomoji','category')

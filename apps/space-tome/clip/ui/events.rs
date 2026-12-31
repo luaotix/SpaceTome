@@ -155,11 +155,14 @@ impl State {
             }
             Op::History | Op::Tools(_) | Op::Favorites => {
                 let (name, key) = match op {
-                    Op::Tools(Tab::Kaomoji) => (Tab::Kaomoji.title(), String::new()),
                     Op::Tools(tab) => (
                         tab.title(),
                         prefs
-                            .key(if tab == Tab::Emoji { 9 } else { 10 })
+                            .key(match tab {
+                                Tab::Emoji => 9,
+                                Tab::Symbols => 10,
+                                Tab::Kaomoji => 11,
+                            })
                             .chord(false)
                             .label(),
                     ),
@@ -281,6 +284,13 @@ impl State {
             return;
         }
         // Messages may arrive between an invalidation and WM_PAINT.
+        if msg != WM_MOUSEMOVE
+            && self.controls.search_pending
+            && !self.settings
+            && self.editor.prompt.is_none()
+        {
+            self.search_now();
+        }
         if msg != WM_MOUSEMOVE || self.hits.is_empty() {
             self.rebuild_hits();
         }
@@ -472,7 +482,9 @@ impl State {
             VK_CONTROL | VK_MENU | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_LMENU | VK_RMENU
         ) {
             self.cancel_collapse();
-            if self.lens.id != 0 && matches!(vk, VK_ESCAPE | VK_F3 | VK_SPACE) {
+            if self.lens.id != 0
+                && (matches!(vk, VK_ESCAPE | VK_F3) || vk == VK_SPACE && hwnd == self.hwnd())
+            {
                 self.close_preview();
                 return true;
             }
@@ -487,7 +499,7 @@ impl State {
                 self.run(Op::Back);
             } else if !self.batch.marked.is_empty() {
                 self.run(Op::Unselect);
-            } else if self.history.query.source.is_some() {
+            } else if self.picker.is_none() && self.history.query.source.is_some() {
                 self.run(Op::ClearSource);
             } else if unsafe { GetWindowTextLengthW(self.controls.search) } > 0 {
                 self.run(Op::Clear);
@@ -555,8 +567,35 @@ impl State {
             }
             return true;
         }
+        // EDIT has already changed but the 40 ms timer may not have fired.
+        // Invalidate old hits and selection before any list command. Never
+        // enqueue a paste to be executed later after focus may have moved.
+        if self.controls.search_pending
+            && (hwnd == self.hwnd()
+                || matches!(
+                    vk,
+                    VK_RETURN
+                        | VK_UP
+                        | VK_DOWN
+                        | VK_NEXT
+                        | VK_PRIOR
+                        | VK_F2
+                        | VK_F3
+                        | VK_APPS
+                        | VK_F10
+                )
+                || ctrl && vk == 69)
+        {
+            self.search_now();
+        }
         if self.picker.is_some() {
             return self.picker_key(vk, hwnd, ctrl);
+        }
+        if vk == VK_RETURN && !self.history.loaded {
+            if !self.history.load_failed {
+                self.note("未粘贴，请确认搜索结果后再按 Enter");
+            }
+            return true;
         }
         if vk == VK_APPS || (vk == VK_F10 && shift) {
             if self.history.selected > 0 {

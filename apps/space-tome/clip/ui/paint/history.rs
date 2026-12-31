@@ -420,7 +420,7 @@ impl State {
                 (self.history.query.offset / PAGE) + 1,
                 p.total.div_ceil(PAGE)
             )
-        } else if p.history == p.total {
+        } else if self.history.query.shelf == Shelf::History && p.history == p.total {
             format!("历史 {} 条", p.history)
         } else {
             format!("{} 条", p.total)

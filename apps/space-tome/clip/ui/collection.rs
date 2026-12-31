@@ -32,15 +32,16 @@ impl State {
     pub(super) fn draft(&mut self, edit: bool) {
         self.editor.draft_labels.clear();
         self.editor.label_page = 0;
-        let mut id = 0;
-        if edit {
+        let (id, text) = if edit {
             if !self.item().is_some_and(|e| e.manual) {
                 return;
             }
+            // An edit owns this snapshot until the dialog closes. Keeping
+            // it after Cancel could undo later group changes on the next F2.
             let Some((entry, _)) = self
                 .history
                 .detail
-                .as_ref()
+                .take()
                 .filter(|(e, _)| e.id == self.history.selected)
             else {
                 if self.history.selected > 0 {
@@ -59,9 +60,14 @@ impl State {
             if !entry.manual {
                 return;
             }
-            id = entry.id;
-            self.editor.draft_labels = entry.labels.clone();
-        }
+            self.editor.draft_labels = entry.labels;
+            (
+                entry.id,
+                entry.body.replace("\r\n", "\n").replace('\n', "\r\n"),
+            )
+        } else {
+            (0, String::new())
+        };
         if let Shelf::Label(key) = self.history.query.shelf {
             if !self.editor.draft_labels.contains(&key) {
                 self.editor.draft_labels.push(key);
@@ -75,18 +81,6 @@ impl State {
                 .unwrap_or(0)
                 / 6;
         }
-        let text = if edit {
-            self.history
-                .detail
-                .as_ref()
-                .unwrap()
-                .0
-                .body
-                .replace("\r\n", "\n")
-                .replace('\n', "\r\n")
-        } else {
-            String::new()
-        };
         self.prompt(Prompt::Phrase(id));
         unsafe {
             SetWindowTextW(self.controls.field, wide(&text).as_ptr());

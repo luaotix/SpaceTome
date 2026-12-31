@@ -20,6 +20,9 @@ impl History {
         self.row = 0;
         self.selected = 0;
         self.detail = None;
+        self.rich = None;
+        self.pending_edit = 0;
+        self.load_failed = false;
         self.loaded = false;
         self.page.items.clear();
         self.thumbs.clear();
@@ -80,7 +83,10 @@ impl History {
                 self.page.items.last()
             }
             Focus::Keep if self.selected_index().is_some() => return self.selected,
-            _ => self.page.items.first(),
+            // On removal, fall back to a card visible at the current scroll
+            // position. Enter/Delete must not act on an unseen first row.
+            Focus::Keep => self.page.items.get(self.row),
+            Focus::Newest => self.page.items.first(),
         };
         item.map_or(0, |e| e.id)
     }
@@ -89,10 +95,22 @@ impl History {
 impl State {
     pub(super) fn refresh(&mut self) {
         if !super::super::request(self.history.query.clone()) {
+            if !self.history.loaded {
+                self.history.load_failed = true;
+                self.layout();
+            }
             self.note("剪藏正在处理其他内容，请稍后再试");
         }
     }
     pub(super) fn choose(&mut self, id: i64) {
+        // A single mark has no batch bar. Never let Delete use a hidden
+        // mark from another page while Enter acts on the visible focus.
+        if self.batch.pending.is_none()
+            && self.batch.marked.len() == 1
+            && !self.batch.marked.contains(&id)
+        {
+            self.clear_marks();
+        }
         if self.menu.as_ref().is_some_and(|m| m.item != id) {
             self.dismiss_menu();
         }
@@ -178,7 +196,13 @@ impl State {
         self.reset();
     }
     pub(super) fn turn(&mut self, forward: bool) {
+        if !self.history.loaded || self.batch.pending.is_some() {
+            return;
+        }
         if self.history.turn(forward) {
+            if !self.multiple() {
+                self.clear_marks();
+            }
             self.batch.extend_page = false;
             self.close_preview();
             self.cards.reset(&[]);
@@ -409,6 +433,17 @@ mod tests {
         assert_eq!(h.focus_after_refresh(Focus::Keep, 3), 0);
     }
 
+    #[test]
+    fn removal_never_selects_a_row_above_the_viewport() {
+        let mut h = History::default();
+        h.page.items = entries(&[10, 9, 8, 7, 6, 5]);
+        h.selected = 4;
+        h.row = 5;
+        assert_eq!(h.focus_after_refresh(Focus::Keep, 2), 6);
+        assert_eq!(h.row, 4);
+        h.selected = 0;
+        assert_eq!(h.focus_after_refresh(Focus::Keep, 2), 6);
+    }
     #[test]
     fn turning_back_selects_the_last_row_once_and_preserves_search() {
         let mut h = History::default();
