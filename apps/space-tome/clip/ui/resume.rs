@@ -4,8 +4,13 @@ use super::*;
 use std::time::{Duration, Instant};
 
 const WINDOW: Duration = Duration::from_secs(60);
-fn eligible(destination: Op, hidden_for: Duration) -> bool {
-    matches!(destination, Op::History | Op::Prefs | Op::Section(_)) && hidden_for < WINDOW
+fn eligible(destination: Op, last_tool: Option<Tab>, hidden_for: Duration) -> bool {
+    hidden_for < WINDOW
+        && match destination {
+            Op::History | Op::Prefs | Op::Section(_) => true,
+            Op::Tools(tab) => last_tool == Some(tab),
+            _ => false,
+        }
 }
 
 pub(super) struct Bookmark {
@@ -103,7 +108,14 @@ impl State {
         let Some(b) = self.bookmark.take() else {
             return false;
         };
-        if visible() || !eligible(destination, b.at.elapsed()) || !crate::clip::settings().resume {
+        if visible()
+            || !eligible(
+                destination,
+                b.picker.as_ref().map(|p| p.tab),
+                b.at.elapsed(),
+            )
+            || !crate::clip::settings().resume
+        {
             return false;
         }
         self.history.query = b.query;
@@ -131,7 +143,7 @@ impl State {
                 self.open_settings(section);
                 self.prefs.slot_page = page;
             }
-        } else {
+        } else if matches!(destination, Op::Prefs | Op::Section(_)) {
             // A direct settings command selects its own section. Esc still
             // returns to the same underlying list or character search.
             self.run(destination);
@@ -168,8 +180,17 @@ mod tests {
     #[test]
     fn history_and_settings_can_return_to_the_previous_page_for_one_minute() {
         for op in [Op::History, Op::Prefs, Op::Section(Section::Keys)] {
-            assert!(eligible(op, Duration::from_millis(59_999)));
-            assert!(!eligible(op, Duration::from_secs(60)));
+            assert!(eligible(op, None, Duration::from_millis(59_999)));
+            assert!(!eligible(op, None, Duration::from_secs(60)));
+        }
+        for tab in [Tab::Emoji, Tab::Symbols, Tab::Kaomoji] {
+            for last in [Tab::Emoji, Tab::Symbols, Tab::Kaomoji] {
+                assert_eq!(
+                    eligible(Op::Tools(tab), Some(last), Duration::ZERO),
+                    tab == last
+                );
+            }
+            assert!(!eligible(Op::Tools(tab), Some(tab), WINDOW));
         }
         for op in [
             Op::Favorites,
@@ -180,7 +201,7 @@ mod tests {
             Op::Tools(Tab::Kaomoji),
             Op::Tools(Tab::Emoji),
         ] {
-            assert!(!eligible(op, Duration::ZERO));
+            assert!(!eligible(op, None, Duration::ZERO));
         }
     }
 }

@@ -136,15 +136,22 @@ impl State {
         let left = a + Grid::category(a, w, self.category_width);
         c.rect(B(left, y, w - left, 70), WHITE, 0);
         c.rect(B(left + 1, y, w - left - 1, 1), RULE, 0);
+        let compact = w - left < 362;
+        let top = if compact { y + 34 } else { y + 16 };
         c.fit(
-            B(left + 9, y, w - left - 217, 68),
+            if compact {
+                B(left + 16, y, w - left - 34, 33)
+            } else {
+                B(left + 9, y, w - left - 217, 68)
+            },
             &format!("清空最近{}？", tab.title()),
             14,
             INK,
             true,
             DT_LEFT,
         );
-        c.button(B(w - 204, y + 16, 82, 37), Op::Cancel, "取消", false);
-        c.button(B(w - 111, y + 16, 88, 37), Op::Ok, "清空", true);
+        let height = if compact { 32 } else { 37 };
+        c.button(B(w - 204, top, 82, height), Op::Cancel, "取消", false);
+        c.button(B(w - 111, top, 88, height), Op::Ok, "清空", true);
     }
 }

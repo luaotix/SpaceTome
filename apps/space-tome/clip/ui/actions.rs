@@ -141,8 +141,9 @@ impl State {
     pub(super) fn invoke(&mut self, id: u16, label: Option<u32>) -> bool {
         self.cancel_insert();
         use crate::activation::{self, Transition};
+        let entry = Op::entry(id, label);
         let same = !self.settings
-            && match Op::entry(id, label) {
+            && match entry {
                 Op::Tools(tab) => self.picker.as_ref().is_some_and(|p| p.tab == tab),
                 Op::Favorites => self.picker.is_none() && self.history.query.shelf.collection(),
                 Op::History => {
@@ -151,14 +152,20 @@ impl State {
                 }
                 _ => false,
             };
-        let protected = self.protected();
-        match activation::transition(self.hwnd(), same, protected) {
+        // After an insertion the editor owns focus while the pinned chooser
+        // stays open. The generic shortcut recalls that live page. In front,
+        // it still navigates to history and then toggles the window as usual.
+        let recall = self.pinned
+            && (entry == Op::History || (same && matches!(entry, Op::Tools(_))))
+            && (handoff::active() != self.hwnd() || unsafe { IsIconic(self.hwnd()) != 0 });
+        match activation::transition(self.hwnd(), same, self.protected()) {
             Transition::Dismiss => {
                 self.hide(true);
                 false
             }
             Transition::Busy => false,
             Transition::Recall => true,
+            Transition::Open if recall => true,
             Transition::Open => {
                 self.enter(id, label);
                 true

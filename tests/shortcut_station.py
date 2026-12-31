@@ -74,7 +74,7 @@ def exercise():
 
         def ready(tab, mode):
             # The picker probe is enabled only on the isolated station.
-            code = {"emoji": 10, "symbols": 20}[tab] + {"category": 5, "search": 6}[mode]
+            code = {"emoji": 10, "symbols": 20, "kaomoji": 30}[tab] + {"category": 5, "search": 6}[mode]
             wait(lambda: visible(view) and send(view, 0x8000 + 621, 0, 0) == code, (tab, mode))
 
         def reveal(source):
@@ -194,15 +194,66 @@ def exercise():
         key(13)
         wait(lambda: focused(query) and text(query) == "≤", "symbol returns to original editor")
         assert board.seq() == stamp and not visible(view)
-        print("PASS launcher UTF-16 selection and direct symbol handoff")
+        key(75, ctrl=True, target=query)
+        ready("symbols", "search")
+        assert text(get_child(view, 501)) == "小于等于"
+        key(75, ctrl=True)
+        wait(lambda: not visible(view) and focused(query), "same binding closes the symbol view")
+        print("PASS launcher UTF-16 selection, direct symbol handoff and same-page resume")
 
         send(query, 0xb1, 0, -1)
         key(86, alt=True, target=query, repeat=True)
         ready("symbols", "search")
         assert text(get_child(view, 501)) == "小于等于" and board.seq() == stamp
-        # A second Alt+V while the character picker is open goes to history.
-        reveal(view)
+        # A pinned chooser must remain above its receiver without stealing
+        # typing focus or becoming a system-wide always-on-top window.
+        previous = _api(u, 'GetWindow', w.HWND, w.HWND, w.UINT)
+        style = _api(u, 'GetWindowLongW', c.c_long, w.HWND, c.c_int)
+
+        def above_receiver():
+            h = panel
+            while h:
+                h = previous(h, 3)  # GW_HWNDPREV
+                if h == view:
+                    return True
+            return False
+
+        _check(get_rect(view, c.byref(box)))
+        original = (box.right, box.bottom)
+        scale = _api(u, 'GetDpiForWindow', w.UINT, w.HWND)(view)/96
+        resize = _api(u, 'SetWindowPos', w.BOOL, w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT)
+        _check(resize(view, 0, 0, 0, round(564 * scale), round(480 * scale), 0x16))
         key(68, ctrl=True, repeat=True)
+        def rail():
+            return metric(view, 1), metric(view, 7), metric(view, 35) & 0xffff
+        pinned_rail = rail()
+        expected = ""
+        for tab, index, term, value in (("symbols", 1, "小于等于", "≤"),
+                                         ("emoji", 0, "U+1F600", "😀"),
+                                         ("kaomoji", 2, "微笑", "(^_^)")):
+            if tab != "symbols":
+                card_click(view, 31, index)
+                ready(tab, "category")
+                edit_value(get_child(view, 501), term)
+                ready(tab, "search")
+            for _ in range(2):
+                card_click(view, 45)
+                expected += value
+                wait(lambda: focused(query) and text(query) == expected, ("repeat input", tab, text(query)))
+                ready(tab, "search")
+                assert visible(view) and above_receiver() and board.seq() == stamp
+                assert rail() == pinned_rail
+                assert style(view, -20) & 0x40008 == 0x40000  # APPWINDOW, no TOPMOST
+            if tab == "kaomoji":
+                send(query, 0xb1, 0, -1)
+            key(86, alt=True, target=query, repeat=True)
+            ready(tab, "search")
+            assert focused(view) and text(get_child(view, 501)) == term
+        print("PASS repeated pinned symbol, emoji and kaomoji clicks, Z order, caret and background recall")
+        # A foreground Alt+V still goes to history.
+        reveal(view)
+        assert rail() == pinned_rail
+        _check(resize(view, 0, 0, 0, *original, 0x16))
         key(13)
         wait(lambda: focused(query) and text(query) == "#247ACE", "insert from pinned history")
         assert visible(view) and board.seq() == stamp

@@ -438,6 +438,19 @@ impl Target {
             Err(LOST)
         }
     }
+    fn wait_for_handoff(self) -> Output<()> {
+        // A small job can run before the UI has returned focus. Wait only
+        // while the chooser is in front or Windows is between activations.
+        // Any unrelated foreground still fails the final identity check.
+        for _ in 0..10 {
+            let fg = unsafe { GetForegroundWindow() };
+            if fg != 0 && !super::ui::owns(fg) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        self.wait()
+    }
     fn wait(self) -> Output<()> {
         for _ in 0..90 {
             self.ready()?;
@@ -588,7 +601,7 @@ pub(super) fn tool_text(
     // non-restorable clipboards (e.g. cut files) alone on the typing path.
     if let Some(target) = target {
         if direct {
-            target.wait()?;
+            target.wait_for_handoff()?;
             target.ready()?;
             return space_keys::output::text(value, false)
                 .map_err(|_| "目标窗口未接受输入，可改用复制");
@@ -621,17 +634,7 @@ pub(super) fn deliver(owner: &Owner, target: Target, expected: u32, data: Vec<Da
     } else {
         "Ctrl+V"
     };
-    // The UI only hands focus back after the job has entered the queue.
-    // A small payload can be ready before that happens. Never wait through
-    // a switch to a different application or bypass the final target checks.
-    for _ in 0..10 {
-        let fg = unsafe { GetForegroundWindow() };
-        if fg == 0 || !super::ui::owns(fg) {
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    target.wait()?;
+    target.wait_for_handoff()?;
     temporary(
         owner,
         expected,

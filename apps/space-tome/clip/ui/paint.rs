@@ -119,6 +119,9 @@ impl State {
             "Esc  返回剪藏"
         } else if let Some(p) = &self.picker {
             match p.tab {
+                Tab::Emoji if w - a < 500 && p.variants.is_none() => {
+                    "单击输入     右键选肤色     Ctrl + C  复制"
+                }
                 Tab::Emoji if p.variants.is_none() => {
                     "单击输入     右键选中或选择肤色     Ctrl + C  复制"
                 }

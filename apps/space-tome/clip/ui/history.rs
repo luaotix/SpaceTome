@@ -219,6 +219,7 @@ impl State {
     pub(super) fn receive(&mut self, event: Notice) {
         match event {
             Notice::Today(counts) => self.history.today = Some(counts),
+            Notice::Returned(target) => self.returned(target),
             Notice::Insert(token, selection, text) => self.complete_insert(token, selection, text),
             Notice::Selected(q, seq, ids) if self.history.query == q => {
                 self.accept_selection(seq, ids)

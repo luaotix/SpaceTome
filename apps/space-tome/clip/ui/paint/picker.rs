@@ -135,8 +135,13 @@ impl State {
         let mut end = w - 20;
         let many = n > grid.capacity();
         if p.book.is_some() && !recent && !p.searching() {
-            c.button(B(end - 62, 87, 62, 34), Op::FaceMenu, "管理", false);
-            end -= 70;
+            if many && end - start < 280 {
+                c.glyph(B(end - 34, 87, 34, 34), Op::FaceMenu, "\u{e712}", TEAL);
+                end -= 42;
+            } else {
+                c.button(B(end - 62, 87, 62, 34), Op::FaceMenu, "管理", false);
+                end -= 70;
+            }
             if end - start >= if many { 300 } else { 220 } {
                 c.button(
                     B(end - 108, 87, 108, 34),
@@ -221,7 +226,16 @@ impl State {
             } else {
                 "输入或复制后，最近用过的字符会出现在这里"
             };
-            c.center(B(left, 134, w - left - 22, h - 250), msg, 15, MUTED, false);
+            if grid.width < 360 {
+                c.paragraph(
+                    B(left + 4, 134 + (h - 317) / 2, grid.width - 8, 68),
+                    msg,
+                    15,
+                    MUTED,
+                );
+            } else {
+                c.center(B(left, 134, w - left - 22, h - 250), msg, 15, MUTED, false);
+            }
             return;
         }
         for (i, &choice) in p.results.iter().enumerate().take(last).skip(p.start) {
@@ -245,6 +259,47 @@ impl State {
             let y = h - 111;
             c.rect(B(left, y, w - left - 24, 1), RULE, 0);
             if let Some(g) = p.glyph(choice) {
+                // In a narrow grid use two lines in the same footer. Neither
+                // the skin tone button nor the name may cover the categories.
+                if grid.width < 410 {
+                    if p.tab == Tab::Kaomoji {
+                        c.fit(
+                            B(left, y + 1, grid.width, 31),
+                            p.value(choice).unwrap_or_default(),
+                            15,
+                            INK,
+                            true,
+                            DT_LEFT,
+                        );
+                    } else {
+                        tile(c, p, B(left, y + 1, 30, 31), choice, 24);
+                        let code = g.codes(choice.variant);
+                        let width = grid.width - 36;
+                        let detail = (code.len() as i32 * 8 + 8).min(width / 2);
+                        c.fit(
+                            B(left + 36, y + 1, width - detail - 4, 31),
+                            g.name,
+                            14,
+                            INK,
+                            true,
+                            DT_LEFT,
+                        );
+                        c.fit(
+                            B(w - 20 - detail, y + 1, detail, 31),
+                            &code,
+                            12,
+                            MUTED,
+                            false,
+                            DT_RIGHT,
+                        );
+                    }
+                    if p.can_expand(choice) {
+                        c.button(B(left, y + 34, 66, 32), Op::Variants, "肤色", false);
+                    }
+                    c.button(B(w - 184, y + 34, 74, 32), Op::CopyText, "复制", false);
+                    c.button(B(w - 102, y + 34, 82, 32), Op::Use, "输入", true);
+                    return;
+                }
                 if p.tab == Tab::Kaomoji {
                     let width = w - left - 227;
                     if width >= 160 {

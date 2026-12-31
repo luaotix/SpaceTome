@@ -32,7 +32,9 @@ pub(super) struct Grid {
 }
 impl Grid {
     pub fn category(a: i32, w: i32, desired: i32) -> i32 {
-        desired.clamp(112, (w - a - 314).clamp(112, 280))
+        // Reserve four normal glyph cells plus the grid margins at minimum
+        // width. The second rail can still be resized without moving the first.
+        desired.clamp(112, (w - a - 282).clamp(112, 280))
     }
     pub fn new(tab: Tab, a: i32, w: i32, h: i32, category_width: i32) -> Self {
         let left = a + Self::category(a, w, category_width) + 18;
@@ -312,6 +314,17 @@ impl State {
                 Err(e) => self.note(e),
             }
         }
+        let index = layout::TOOL_START
+            + match tab {
+                Tab::Emoji => 0,
+                Tab::Symbols => 1,
+                Tab::Kaomoji => 2,
+            };
+        self.history.group_row = self
+            .history
+            .group_row
+            .min(index)
+            .max((index + 1).saturating_sub(self.group_rows()));
         self.picker = Some(picker);
         self.controls.set_query("");
         if !self.submit(Job::LoadTools(tab)) {
@@ -347,19 +360,19 @@ impl State {
             return;
         }
         let seq = native::sequence();
-        if !copy {
-            if !self.target.valid() || self.target.hwnd == self.hwnd() {
-                self.note("没有可返回的窗口，可点「复制」后手动粘贴");
-                return;
-            }
-            self.return_to_target();
+        if !copy && (!self.target.valid() || self.target.hwnd == self.hwnd()) {
+            self.note("没有可返回的窗口，可点「复制」后手动粘贴");
+            return;
         }
-        self.submit(Job::ToolText(
+        if self.submit(Job::ToolText(
             tab,
             value,
             (!copy).then_some(self.target),
             seq,
-        ));
+        )) && !copy
+        {
+            self.return_to_target();
+        }
     }
     pub(super) fn pick_cell(&mut self, i: usize, secondary: bool) {
         let Some(p) = &mut self.picker else { return };
@@ -548,6 +561,9 @@ mod tests {
             let n = p.results.len();
             assert!(n > 0);
             for (w, h, a) in [
+                (460, 420, layout::ICONS),
+                (524, 420, 112),
+                (564, 480, layout::DEFAULT_NAV),
                 (878, 574, 164),
                 (904, 574, 164),
                 (1240, 832, 196),

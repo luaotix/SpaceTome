@@ -100,6 +100,7 @@ pub(super) enum Notice {
     Detail(Entry, Option<Pixels>, Option<super::rich::Document>),
     Card(i64, u64, Option<Pixels>, Option<super::rich::Document>),
     Tools(Tab, Output<Loaded>),
+    Returned(Target),
     Changed,
     Status(&'static str),
     Error(&'static str),
@@ -398,6 +399,9 @@ impl Writer {
                 };
                 if let Action::Paste(_, target, via) = action {
                     native::paste(&self.owner, target, Some((entry.kind, &parts)), expected)?;
+                    if matches!(pick, Pick::Id(_)) {
+                        self.q.post.notify(Notice::Returned(target));
+                    }
                     self.book
                         .delivered(expected, target, entry.kind.into(), via, 1, false);
                 } else {
@@ -500,6 +504,7 @@ impl Writer {
                     .collect::<Output<Vec<_>>>()?;
                 payload.sort_by_key(|v| u8::from(v.format() < 0xc000));
                 native::deliver(&self.owner, target, stamp, payload)?;
+                self.q.post.notify(Notice::Returned(target));
                 self.book
                     .delivered(stamp, target, data.content, via, ids.len(), plain);
                 self.leases.extend(data.scratch);
@@ -772,7 +777,9 @@ impl Writer {
                     return Err("请重新选择字符");
                 }
                 native::tool_text(&self.owner, target, true, &value, seq)?;
-                if target.is_none() {
+                if let Some(target) = target {
+                    self.q.post.notify(Notice::Returned(target));
+                } else {
                     self.book.published(
                         Content::Text,
                         Volume {

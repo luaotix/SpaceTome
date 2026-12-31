@@ -5,6 +5,7 @@ use super::{Op, Prompt, State, B};
 pub(super) const FOOTER: i32 = 38;
 pub(super) const ICONS: i32 = 52;
 pub(super) const DEFAULT_NAV: i32 = 148;
+pub(super) const TOOL_START: usize = 6;
 pub(super) const LABEL_START: usize = 12;
 pub(super) const DEFAULT_CATEGORY: i32 = 156;
 pub(super) const LIST_TOP: i32 = 69;

@@ -274,11 +274,16 @@ impl State {
                 return;
             }
             let mut s = layout::scale(r.right, r.bottom, GetDpiForWindow(h));
-            if self.settings || self.picker.is_some() || self.editor.prompt.is_some() {
+            // Character grids adapt to the available content area. Scaling
+            // the whole window here would move the main rail on every tab switch.
+            let fixed_form = self.picker.is_none()
+                && !matches!(
+                    self.editor.prompt,
+                    None | Some(Prompt::Label(_) | Prompt::CollectNew)
+                );
+            if self.settings || fixed_form {
                 let (w, h) = if self.settings {
                     (858., 574.)
-                } else if self.picker.is_some() {
-                    (760., 560.)
                 } else {
                     (600., 482.)
                 };
@@ -364,13 +369,6 @@ impl State {
         let h = self.hwnd();
         popup::taskbar_pin(h, on);
         self.layout();
-    }
-    pub(super) fn return_to_target(&mut self) {
-        if !self.pinned {
-            self.hide(true);
-        } else if self.target.valid() {
-            space_platform::activation::leave(self.hwnd(), Some(self.target.hwnd), false);
-        }
     }
     pub(super) fn blur(&mut self) {
         // A cancelled OLE drag can return without a separate activation message.

@@ -16,7 +16,7 @@ pub(super) struct Field {
     original: Vec<u16>,
 }
 
-fn active() -> HWND {
+pub(super) fn active() -> HWND {
     let fg = unsafe { GetForegroundWindow() };
     if fg == 0 && (cfg!(test) || space_storage::isolated_station()) {
         unsafe { GetActiveWindow() }
@@ -130,6 +130,7 @@ pub(super) fn leave(
 pub(super) struct Handoff {
     field: Option<Field>,
     pending: Option<usize>,
+    awaiting_focus: Option<HWND>,
 }
 
 thread_local! { static SEQUENCE: Cell<usize> = const { Cell::new(0) }; }
@@ -137,6 +138,7 @@ thread_local! { static SEQUENCE: Cell<usize> = const { Cell::new(0) }; }
 impl State {
     pub(super) fn set_destination(&mut self, root: HWND, field: Option<Field>) {
         self.take_editor();
+        self.handoff.awaiting_focus = None;
         let kind = Window::at(root);
         self.target = if kind == Window::External {
             Target::new(root)
@@ -210,6 +212,46 @@ impl State {
             self.submit(Job::inserted(selection));
         }
     }
+    pub(super) fn return_to_target(&mut self) {
+        if !self.pinned {
+            self.hide(true);
+        } else if self.target.valid() {
+            let receiver = self.target.hwnd;
+            space_platform::activation::leave(self.hwnd(), Some(receiver), false);
+            // Cross-thread activation may be asynchronous. If focus is still
+            // in flight, the successful worker reply is our one retry.
+            self.handoff.awaiting_focus = (!self.keep_in_view(receiver)).then_some(receiver);
+        }
+    }
+    pub(super) fn returned(&mut self, receiver: Target) {
+        if self.handoff.awaiting_focus == Some(receiver.hwnd) {
+            self.handoff.awaiting_focus = None;
+            if self.target.hwnd == receiver.hwnd && receiver.valid() {
+                self.keep_in_view(receiver.hwnd);
+            }
+        }
+    }
+    // A normal activation raises the editor over the chooser. Raise the
+    // pinned chooser once after a confirmed handoff, without taking focus,
+    // making it always-on-top or resurfacing it over an unrelated window.
+    fn keep_in_view(&self, receiver: HWND) -> bool {
+        let h = self.hwnd();
+        if self.pinned && space_platform::activation::visible(h) && active() == receiver {
+            unsafe {
+                SetWindowPos(
+                    h,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                ) != 0
+            }
+        } else {
+            false
+        }
+    }
     pub(super) fn insert(&mut self, text: &str) -> bool {
         let Some(field) = self.editor_target().cloned() else {
             return false;
@@ -234,6 +276,13 @@ impl State {
                 return false;
             }
             SendMessageW(field.edit, EM_REPLACESEL, 1, wide(text).as_ptr() as isize);
+        }
+        if self.pinned && active() == field.root {
+            // Use the new caret on the next click, never the replaced selection.
+            if let Some(next) = Field::capture(field.root).filter(|f| f.edit == field.edit) {
+                self.set_destination(field.root, Some(next));
+            }
+            self.keep_in_view(field.root);
         }
         true
     }
