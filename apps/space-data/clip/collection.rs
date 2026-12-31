@@ -1,7 +1,7 @@
 //! 收藏和历史共用内容表。手动短语没有历史排名。原文匣只作为一次性只读来源。
 use super::*;
 use serde::Deserialize;
-use space_core::snippets::Tag;
+use space_core::snippets::{builtin, Tag, BUILTINS};
 use space_storage::config;
 use std::collections::{HashMap, HashSet};
 
@@ -25,7 +25,17 @@ pub(super) fn labels(db: &Connection) -> Result<Vec<(u32, String, usize)>> {
          FROM favorite_labels ORDER BY position",
     )?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    let mut labels = rows.collect::<rusqlite::Result<Vec<(u32, String, usize)>>>()?;
+    // Keep user order and stored positions intact. Only move the three
+    // permanent groups to the front of the view and the launcher index.
+    for (to, &(name, _)) in BUILTINS.iter().enumerate() {
+        if let Some(from) = labels.iter().position(|v| v.1 == name) {
+            if from > to {
+                labels[to..=from].rotate_right(1);
+            }
+        }
+    }
+    Ok(labels)
 }
 
 fn next(db: &Connection) -> Result<i64> {
@@ -137,10 +147,19 @@ pub(super) fn phrase(db: &Connection, mut id: i64, text: &str, tags: &[u32]) -> 
     Ok(id)
 }
 
+pub(super) fn ensure_custom(db: &Connection, id: u32) -> Result<()> {
+    let name: String = db.query_row("SELECT name FROM favorite_labels WHERE id=?", [id], |r| {
+        r.get(0)
+    })?;
+    ensure!(builtin(&name).is_none(), "内置文匣分组不能重命名或移除");
+    Ok(())
+}
+
 pub(super) fn label(db: &Connection, id: u32, name: &str) -> Result<i64> {
     let name = name.trim();
     ensure!(!name.is_empty() && name.chars().count() <= 48 && !name.contains(['\0', '\r', '\n']));
     if id != 0 {
+        ensure_custom(db, id)?;
         ensure!(
             db.execute(
                 "UPDATE favorite_labels SET name=?2 WHERE id=?1",
@@ -176,10 +195,30 @@ impl Archive {
             self.import_failed = self
                 .import_library(&root)
                 .and_then(|_| self.merge_groups())
+                .and_then(|_| self.ensure_builtins())
                 .is_err();
             self.refresh_index();
         }
     }
+    // Run after both sources of existing labels are imported. A matching
+    // label keeps its original ID, links and saved appearance. Subsequent
+    // opens make only indexed reads and never rewrite the rows.
+    fn ensure_builtins(&mut self) -> Result<()> {
+        let t = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
+        for (name, _) in BUILTINS {
+            if !t
+                .prepare_cached("SELECT 1 FROM favorite_labels WHERE name=?")?
+                .exists([name])?
+            {
+                label(&t, 0, name)?;
+            }
+        }
+        t.commit()?;
+        Ok(())
+    }
+
     // Keep all references to the original items, including ranks and slots.
     // A restored history-only v1/v2 backup can bring in more old groups later.
     fn merge_groups(&mut self) -> Result<()> {
@@ -392,6 +431,63 @@ mod tests {
         };
         id
     }
+    #[test]
+    fn a_star_changes_priority_in_all_groups_and_leaves_the_original_order_intact() {
+        let mut a = Archive::new(Connection::open_in_memory().unwrap()).unwrap();
+        let data = r#"{"tags":["A"],"rows":[{"text":"first","tags":["A"],"star":false},{"text":"second","tags":["A"],"star":false}]}"#;
+        a.import_once(Some(data.as_bytes())).unwrap();
+        let entries = view(&a, Shelf::Label(1)).items;
+        let (first, second) = (entries[0].id, entries[1].id);
+        for (on, top) in [(true, second), (false, first)] {
+            update(&mut a, Edit::Mark(second, on));
+            assert_eq!(view(&a, Shelf::Important).total, usize::from(on));
+            for shelf in [Shelf::Favorites, Shelf::Label(1)] {
+                let p = view(&a, shelf);
+                assert_eq!(p.items.len(), 2);
+                assert_eq!(p.items[0].id, top);
+            }
+        }
+    }
+
+    #[test]
+    fn permanent_labels_adopt_existing_ids_and_never_reorder_saved_content() {
+        let mut a = Archive::new(Connection::open_in_memory().unwrap()).unwrap();
+        let sample = r#"{"tags":["随笔","网址","通用","草稿"],"tag_ids":[1,90,71,55],"rows":[{"text":"样例","tags":["通用","网址"],"star":true}]}"#;
+        a.import_once(Some(sample.as_bytes())).unwrap();
+        let saved = view(&a, Shelf::Favorites).items[0].clone();
+        a.ensure_builtins().unwrap();
+        let changes = a.db.total_changes();
+        let labels = labels(&a.db).unwrap();
+        assert_eq!(labels.len(), 5);
+        assert_eq!(labels[0].1, "提示词");
+        assert_eq!(labels[0].2, 0);
+        assert_eq!(labels[1], (71, "通用".into(), 1));
+        assert_eq!(labels[2], (90, "网址".into(), 1));
+        assert_eq!(labels[3].0, 1);
+        assert_eq!(labels[4].0, 55);
+        a.ensure_builtins().unwrap();
+        assert_eq!(changes, a.db.total_changes());
+        for &(id, _, _) in &labels[..3] {
+            for edit in [Edit::DropLabel(id), Edit::Label(id, "其他".into())] {
+                assert!(a.apply(Command::Update(edit), vec![]).is_err());
+            }
+        }
+        assert_eq!(view(&a, Shelf::History).labels, labels);
+        let item = &view(&a, Shelf::Important).items[0];
+        assert_eq!(item.id, saved.id);
+        assert_eq!(item.labels, saved.labels);
+        let shelf = Shelf::Label(labels[0].0);
+        update(&mut a, Edit::Collect(vec![item.id], shelf.clone()));
+        assert_eq!(view(&a, shelf.clone()).total, 1);
+        update(&mut a, Edit::Remove(vec![item.id], shelf));
+        update(&mut a, Edit::Label(1, "笔记".into()));
+        update(&mut a, Edit::DropLabel(55));
+        let page = view(&a, Shelf::Favorites);
+        assert_eq!(&page.labels[..3], &labels[..3]);
+        assert_eq!(page.labels[3], (1, "笔记".into(), 0));
+        assert_eq!(page.items[0].labels, saved.labels);
+    }
+
     #[test]
     fn migrates_v1_once_without_disturbing_history_or_slots() {
         let db = Connection::open_in_memory().unwrap();

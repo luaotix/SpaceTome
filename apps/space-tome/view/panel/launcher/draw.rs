@@ -296,12 +296,7 @@ impl Painter<'_> {
                 }
             }
             Source::SnippetTag { badge, .. } => {
-                let ink = if self.p.dark {
-                    art::blend(badge.ink(), 0xffffff, 0.62)
-                } else {
-                    badge.ink()
-                };
-                let tile = art::blend(self.p.card, ink, if self.p.dark { 0.17 } else { 0.13 });
+                let (ink, tile) = view::wenxia::colors(self.p, badge);
                 self.c.surface(r, tile, r.2 / 4);
                 // Leave room for the small drawer. The source glyph, like an
                 // app icon, scales with the tile independently of label size.

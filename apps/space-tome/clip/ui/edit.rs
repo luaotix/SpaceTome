@@ -5,6 +5,15 @@ use super::*;
 impl State {
     pub(super) fn prompt(&mut self, p: Prompt) {
         let prefs = super::super::settings();
+        if matches!(p, Prompt::Label(id) | Prompt::RemoveLabel(id) if self.fixed_label(id)) {
+            return;
+        }
+        self.editor.badge = match p {
+            Prompt::Label(id) if id != 0 => {
+                self.history.badges.get(&id).copied().filter(|b| b.valid())
+            }
+            _ => None,
+        };
         let value = match p {
             Prompt::Face(Manage::Rename, i, _) => self
                 .picker
@@ -46,6 +55,7 @@ impl State {
         if self.editor.writing {
             return;
         }
+        self.clear_label_note();
         self.editor.prompt = None;
         self.editor.collect_ids.clear();
         self.batch.removal = None;

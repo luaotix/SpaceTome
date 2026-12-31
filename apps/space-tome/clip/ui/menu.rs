@@ -137,8 +137,11 @@ impl State {
                 }
             }
             Label(id) => {
+                if self.fixed_label(id) {
+                    return Vec::new();
+                }
                 rows.push(Row::new(
-                    "重命名分组",
+                    "编辑分组",
                     "\u{e70f}",
                     Command::Task(Prompt::Label(id)),
                 ));
@@ -271,7 +274,9 @@ impl State {
                         rows.push(Row::op("导出图片", "\u{e896}", Op::Export));
                     }
                     rows.push(Row::op("内容预览", "\u{e890}", Op::Preview).key("F3"));
-                    rows.push(Row::op("只看此来源", "\u{e721}", Op::FilterSource));
+                    if self.can_filter_source(e) {
+                        rows.push(Row::op("只看此来源", "\u{e721}", Op::FilterSource));
+                    }
                     rows.push(
                         Row::op(
                             if e.star {

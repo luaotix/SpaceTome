@@ -215,6 +215,7 @@ impl Archive {
                     }
                     Edit::Label(id, name) => result = collection::label(&t, id, &name)?,
                     Edit::DropLabel(id) => {
+                        collection::ensure_custom(&t, id)?;
                         t.execute("DELETE FROM favorite_labels WHERE id=?", [id])?;
                     }
                     Edit::Tag(id, key, on) => {

@@ -140,15 +140,15 @@ impl State {
     }
     pub(super) fn shelf(&mut self, s: Shelf) {
         let nav = match &s {
-            Shelf::Label(k) => {
-                self.history
-                    .page
-                    .labels
-                    .iter()
-                    .position(|v| v.0 == *k)
-                    .unwrap_or(0)
-                    + layout::LABEL_START
-            }
+            // A just-created group isn't in the old page yet. Start at
+            // zero so Listed can reveal its real row even in a short window.
+            Shelf::Label(k) => self
+                .history
+                .page
+                .labels
+                .iter()
+                .position(|v| v.0 == *k)
+                .map_or(0, |i| i + layout::LABEL_START),
             Shelf::Favorites => 9,
             Shelf::Important => 10,
             Shelf::Untagged => 11,
@@ -241,7 +241,10 @@ impl State {
             }
             // History updates can refresh sidebar counts but must never
             // overwrite the search term or selected glyph.
-            Notice::Listed(q, page, _) if self.picker.is_some() && q == self.history.query => {
+            Notice::Listed(q, page, _, badges)
+                if self.picker.is_some() && q == self.history.query =>
+            {
+                self.history.badges = badges;
                 self.restore_position(&page);
                 self.cards.reset(&page.items);
                 self.history.thumbs.clear();
@@ -274,7 +277,8 @@ impl State {
                 self.history.row = 0;
                 self.choose(0);
             }
-            Notice::Listed(q, page, thumbs) if q == self.history.query => {
+            Notice::Listed(q, page, thumbs, badges) if q == self.history.query => {
+                self.history.badges = badges;
                 self.history.loaded = true;
                 self.history.load_failed = false;
                 if page.items.is_empty() && q.offset > 0 {

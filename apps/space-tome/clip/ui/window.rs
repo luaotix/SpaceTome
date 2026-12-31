@@ -244,6 +244,20 @@ impl State {
         }
         self.invalidate();
     }
+    pub(super) fn clear_label_note(&mut self) {
+        if !self.status.is_empty()
+            && matches!(
+                self.editor.prompt,
+                Some(Prompt::Label(_) | Prompt::CollectNew)
+            )
+        {
+            unsafe {
+                KillTimer(self.hwnd(), STATUS);
+            }
+            self.status.clear();
+            self.invalidate();
+        }
+    }
     pub(super) fn save_geometry(&mut self, frame: bool) {
         let mut prefs = crate::clip::settings();
         if frame {
@@ -484,7 +498,13 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 18 => s.history.query.offset as isize,
                 19 => s.history.row as isize,
                 59 => s.lens.zooming() as isize,
-                20..=58 => {
+                67 => !s.status.is_empty() as isize,
+                60 => s.menu.as_ref().is_some_and(|m| {
+                    m.rows
+                        .iter()
+                        .any(|r| matches!(r.command, menu::Command::Run(Op::FilterSource)))
+                }) as isize,
+                20..=58 | 61..=66 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -531,6 +551,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (56, Op::Bind(_))
                                     | (57, Op::Section(Section::Slots))
                                     | (58, Op::Section(Section::General))
+                                    | (61, Op::Badge(Some(_)))
+                                    | (62, Op::Badge(None))
+                                    | (63, Op::CopyText)
+                                    | (64, Op::Variants)
+                                    | (65, Op::Use)
+                                    | (66, Op::DraftTag(_))
                             )
                         })
                         .nth(l as usize);
@@ -684,6 +710,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             SetTextColor(dc, rgb(palette.ink));
             SetBkColor(dc, color);
             return typography::edit_brush(color);
+        }
+        WM_COMMAND if (w & 65535) == FIELD && w >> 16 == EN_CHANGE as usize => {
+            with(|s| {
+                if s.controls.field == l {
+                    s.clear_label_note();
+                }
+            });
+            return 0;
         }
         WM_COMMAND if (w & 65535) == SEARCH && w >> 16 == EN_KILLFOCUS as usize => {
             PostMessageW(h, REDRAW, 0, 0);

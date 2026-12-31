@@ -133,18 +133,42 @@ impl State {
                 c.rect(B(at, cy - 10, 3, 20), TEAL, 2);
             }
             let shade = if selected || hot { TEAL } else { MUTED };
-            let mark = if matches!(op, Op::Important | Op::Favorites) {
+            let mark = if op == Op::Important {
                 AMBER
             } else if heading {
                 TEAL
             } else {
                 shade
             };
-            c.nav_mark(cx, cy, op, mark);
+            match op {
+                Op::Favorites => c.drawer(cx, cy, 11),
+                Op::Label(_) => {
+                    let bg = if selected {
+                        SELECT
+                    } else if hot {
+                        HOVER
+                    } else {
+                        BAR
+                    };
+                    c.label_badge(
+                        B(cx - 12, cy - 12, 22, 22),
+                        self.badge_at(i - layout::LABEL_START),
+                        bg,
+                    );
+                }
+                _ => c.nav_mark(cx, cy, op, mark),
+            }
             if tiny {
                 continue;
             }
-            let left = cx + if compact { 13 } else { 15 };
+            let left = cx
+                + if matches!(op, Op::Label(_)) {
+                    17
+                } else if compact {
+                    13
+                } else {
+                    15
+                };
             let mut right = x + w - if compact { 4 } else { 6 };
             if op == Op::Favorites {
                 let add = B(x + w - 27, y + 4, 26, 26);

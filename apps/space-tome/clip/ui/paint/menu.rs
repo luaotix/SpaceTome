@@ -1,5 +1,5 @@
 use super::*;
-use crate::clip::ui::menu::{Actions, KindOfMenu};
+use crate::clip::ui::menu::{Actions, Command, KindOfMenu};
 
 impl State {
     pub(super) fn action_list(&self, c: &mut Canvas, m: &Actions) {
@@ -47,7 +47,28 @@ impl State {
                 INK
             };
             let tint = if ink == INK { MUTED } else { ink };
-            c.icon(B(x + 13, ry, 32, line), row.icon, 15, tint);
+            match row.command {
+                Command::Tag(key)
+                | Command::Run(Op::Label(key))
+                | Command::Task(Prompt::Label(key)) => {
+                    if let Some(i) = self.history.page.labels.iter().position(|v| v.0 == key) {
+                        let surface = if active {
+                            SELECT
+                        } else if row.checked {
+                            LIGHT
+                        } else {
+                            WHITE
+                        };
+                        c.label_badge(
+                            B(x + 18, ry + line / 2 - 11, 20, 20),
+                            self.badge_at(i),
+                            surface,
+                        );
+                    }
+                }
+                Command::Run(Op::Groups | Op::Favorites) => c.drawer(x + 29, ry + line / 2, 10),
+                _ => c.icon(B(x + 13, ry, 32, line), row.icon, 15, tint),
+            }
             // Keep long key names readable with the largest UI font. Short
             // hints leave space for labels such as “移出当前分组”.
             let hint_width = if row.hint.chars().count() > 8 {

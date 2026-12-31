@@ -17,10 +17,11 @@ impl Painter<'_> {
         let radius = (edge * if drawer { 0.216 } else { 0.20 }).max(if drawer { 6. } else { 5. });
         let x = (px.right as f32 - edge * 0.105).round();
         let y = (px.bottom as f32 - edge * 0.13).round();
+        if drawer {
+            return view::wenxia::drawer(g, self.p, x, y, radius, Some(surface));
+        }
         let width = (radius * 0.135).max(1.);
-        let (fill, ink) = if self.p.dark && drawer {
-            (self.p.strong, self.p.on_accent())
-        } else if self.p.dark {
+        let (fill, ink) = if self.p.dark {
             (
                 art::blend(self.p.on_accent(), 0x09576c, 0.48),
                 art::blend(self.p.strong, 0xffffff, 0.34),
@@ -36,28 +37,6 @@ impl Painter<'_> {
             };
             disk(radius + width * 1.15, surface);
             disk(radius, fill);
-            if drawer {
-                let bar = |color, half: f32, top: f32, bottom: f32| {
-                    gp::GdipSetSolidFillColor(brush, 0xff000000 | color);
-                    let w = (radius * half).round();
-                    gp::GdipFillRectangle(
-                        ctx,
-                        brush,
-                        x - w - 0.5,
-                        y + top - 0.5,
-                        w * 2.,
-                        bottom - top,
-                    );
-                };
-                let h = (radius * 0.16).max(1.);
-                let mid = (radius * 0.30).round();
-                let top = (radius * 0.60).round();
-                bar(ink, 0.40, -top, -top + h);
-                bar(ink, 0.56, -mid, -mid + h);
-                bar(ink, 0.68, 0., top);
-                bar(fill, 0.18, h, 2. * h);
-                return;
-            }
             let r = radius * 0.77;
             gp::GdipSetPenWidth(pen, width);
             gp::GdipSetPenColor(pen, 0xff000000 | ink);

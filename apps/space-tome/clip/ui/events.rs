@@ -40,13 +40,11 @@ impl State {
             Op::Card(id, action) => {
                 use super::actions::CardOp::*;
                 Content::new(match action {
-                    Star => {
-                        if self.item().is_some_and(|e| e.id == id && e.star) {
-                            "管理文匣分组"
-                        } else {
-                            "收藏到文匣"
-                        }
-                    }
+                    Star => match self.history.page.items.iter().find(|e| e.id == id) {
+                        Some(e) if e.important => "已标为「收藏」，点击管理文匣分组",
+                        Some(e) if e.star => "已加入文匣，点击管理分组",
+                        _ => "收藏到文匣",
+                    },
                     Copy => "复制",
                     Paste => "粘贴",
                     Delete => self.remove_text().0,
@@ -92,7 +90,13 @@ impl State {
                 "常驻窗口，切换应用时保留"
             })
             .keys(crate::shortcuts::pin_binding().label()),
-            Op::Label(id) => Content::new(self.label_name(id)).detail("右键重命名或移除分组"),
+            Op::Label(id) => Content::new(self.label_name(id)).detail(if self.fixed_label(id) {
+                "内置分组，拖入内容即可收藏"
+            } else {
+                "右键编辑图标、分组名或移除分组"
+            }),
+            Op::Badge(Some(i)) => Content::new(space_core::snippets::ICONS[i].1),
+            Op::Badge(None) => Content::new("按分组名称自动选择图标"),
             Op::EditPhrase => Content::new("编辑短语").keys("Ctrl + E"),
             Op::NewPhrase => Content::new("新建文匣短语").keys("Ctrl + N"),
             Op::NewLabel => Content::new("新建文匣分组").keys("Ctrl + Shift + N"),
@@ -498,6 +502,19 @@ impl State {
                 return true;
             }
             return false;
+        }
+        if vk == VK_TAB
+            && !ctrl
+            && matches!(
+                self.editor.prompt,
+                Some(Prompt::Label(_) | Prompt::CollectNew)
+            )
+        {
+            let count = space_core::snippets::ICONS.len() + 1;
+            let at = self.editor.badge.map_or(0, |b| b.icon + 1);
+            let next = (at + if shift { count - 1 } else { 1 }) % count;
+            self.run(Op::Badge(next.checked_sub(1)));
+            return true;
         }
         if self.editor.prompt.is_some() {
             if vk == VK_RETURN {

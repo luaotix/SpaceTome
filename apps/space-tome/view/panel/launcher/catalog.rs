@@ -137,11 +137,7 @@ pub(super) fn snippet_tags(
         .enumerate()
         .filter(|(_, t)| t.id != 0 && !t.name.trim().is_empty())
         .map(|(i, tag)| {
-            let badge = badges
-                .get(&tag.id)
-                .copied()
-                .filter(|b| b.valid())
-                .unwrap_or_else(|| Badge::automatic(i, &tag.name));
+            let badge = crate::view::wenxia::resolve(badges, tag.id, i, &tag.name);
             Arc::new(py.make(
                 &tag.name,
                 &tag.key(),

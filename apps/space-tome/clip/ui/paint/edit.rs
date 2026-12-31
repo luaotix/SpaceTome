@@ -8,6 +8,7 @@ impl State {
         let title;
         let subtitle;
         let (name, desc, second, ok, icon) = match p {
+            Prompt::Label(_) | Prompt::CollectNew => return self.label_editor(c, b, p),
             Prompt::Face(op, i, choice) => {
                 let Some(picker) = self.picker.as_ref() else {
                     return;
@@ -41,17 +42,6 @@ impl State {
                     icon,
                 )
             }
-            Prompt::Label(id) => (
-                if id == 0 {
-                    "新建文匣分组"
-                } else {
-                    "重命名分组"
-                },
-                "在主面板搜索分组名可以直接进入文匣。",
-                "",
-                "保存",
-                "\u{e8ec}",
-            ),
             Prompt::RemoveLabel(id) => {
                 subtitle = format!("「{}」", self.label_name(id));
                 (
@@ -68,13 +58,6 @@ impl State {
                 "已配置的剪藏快捷键也会随之生效。",
                 "开始记录",
                 "\u{e77f}",
-            ),
-            Prompt::CollectNew => (
-                "新建分组并收藏",
-                "保存后，所选内容将一起加入新分组。",
-                "",
-                "收藏",
-                "\u{f12b}",
             ),
             Prompt::Delete => {
                 let (action, detail) = self.remove_text();

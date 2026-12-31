@@ -65,6 +65,28 @@ fn snippets_refresh_pin_alias_and_removal() {
     s.index.refresh_tags(&root, &s.cfg);
     assert_eq!(current(&s), Badge { color: 5, icon: 8 });
     assert_eq!(s.index.resolve(&s.cfg.pins)[0].name, "B");
+    let picked = Badge { color: 2, icon: 3 };
+    let styles = crate::view::wenxia::save(&root, 34, Some(picked)).unwrap();
+    assert_eq!(styles[&91], Badge { color: 7, icon: 9 });
+    s.index.refresh_tags(&root, &s.cfg);
+    assert_eq!(current(&s), picked);
+    let data = std::fs::read(&style).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(value["keys"], serde_json::json!({}));
+    assert!(crate::view::wenxia::save(
+        &root,
+        34,
+        Some(Badge {
+            color: 9,
+            icon: space_core::snippets::ICONS.len()
+        })
+    )
+    .is_err());
+    assert_eq!(std::fs::read(&style).unwrap(), data);
+    crate::view::wenxia::save(&root, 34, None).unwrap();
+    s.index.refresh_tags(&root, &s.cfg);
+    assert_eq!(current(&s), Badge { color: 1, icon: 0 });
+
     std::fs::write(&path, &catalog).unwrap();
     for bad in [
         br#"{"badges":{"34":{"color":0,"icon":99}}}"#.as_slice(),
@@ -77,6 +99,8 @@ fn snippets_refresh_pin_alias_and_removal() {
         assert_eq!(std::fs::read(&style).unwrap(), bad);
         assert_eq!(std::fs::read(&path).unwrap(), catalog);
     }
+    assert!(crate::view::wenxia::save(&root, 34, Some(picked)).is_err());
+    assert_eq!(std::fs::read(&style).unwrap(), b"broken");
     let clip = root.join(space_core::clip::LABEL_INDEX);
     let valid = br#"[{"id":34,"name":"Clip","count":4}]"#;
     std::fs::write(&clip, [b"\xef\xbb\xbf".as_slice(), valid].concat()).unwrap();
@@ -127,13 +151,9 @@ impl Index {
     // Read only catalog and visual metadata on reveal. No access to the
     // document library, and no filesystem work while typing or drawing.
     pub(super) fn refresh_tags(&mut self, root: &Path, cfg: &Config) {
-        use space_core::snippets::{Badge, Tag, INDEX, STYLE};
+        use space_core::snippets::{Tag, INDEX};
         if root.as_os_str().is_empty() {
             return;
-        }
-        #[derive(Default, serde::Deserialize)]
-        struct TagStyle {
-            badges: std::collections::BTreeMap<u32, Badge>,
         }
         let read = |file: &str| space_storage::config::read(&root.join(file));
         // Disappearance is not a deletion. Once the new catalog has been
@@ -165,15 +185,7 @@ impl Index {
         let badges = if tags.is_empty() {
             Default::default()
         } else {
-            read(STYLE)
-                .ok()
-                .flatten()
-                .and_then(|bytes| {
-                    serde_json::from_slice::<TagStyle>(space_storage::config::json_bytes(&bytes))
-                        .ok()
-                })
-                .unwrap_or_default()
-                .badges
+            crate::view::wenxia::load(root)
         };
         if self.tag_index != tags || self.tag_badges != badges {
             self.tags = catalog::snippet_tags(&tags, &badges);

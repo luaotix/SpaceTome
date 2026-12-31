@@ -1981,7 +1981,9 @@ def exercise():
         index=work/"Profile/Config/SpaceClipTags.json"
         wait(index.exists,"publish tag-only index")
         catalog=json.loads(index.read_bytes())
-        assert [(e["name"],e["id"],e["count"]) for e in catalog]==[(tags[0],17,1),(tags[1],91,1)]
+        assert [(e["name"],e["count"]) for e in catalog[:3]]==[("提示词",0),("通用",0),("网址",0)]
+        assert [(e["name"],e["id"],e["count"]) for e in catalog[3:]]==[(tags[0],17,1),(tags[1],91,1)]
+        assert len({e["id"] for e in catalog if e["id"]})==5
         assert all(set(t)=={"name","id","count"} for t in catalog)
         key(0x71,h)
         wait(lambda:visible(edit) and text(edit)==body(tags[1]),"edit imported phrase in host")

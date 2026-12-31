@@ -82,6 +82,7 @@ pub(super) enum Op {
     Mark,
     NewPhrase,
     EditPhrase,
+    Badge(Option<usize>),
     DraftTag(u32),
     TagPage(isize),
     Select(i64),
@@ -124,6 +125,7 @@ impl Op {
             self,
             Op::Cancel
                 | Op::Ok
+                | Op::Badge(_)
                 | Op::DraftTag(_)
                 | Op::TagPage(_)
                 | Op::Pin
@@ -234,7 +236,22 @@ impl State {
         true
     }
     pub(super) fn update(&mut self, edit: Edit) {
-        self.submit(Job::Update(edit));
+        self.submit(Job::Update(edit, None));
+    }
+    pub(super) fn can_filter_source(&self, entry: &Entry) -> bool {
+        !self.history.query.shelf.collection() && !entry.source.is_empty()
+    }
+    fn filter_source(&mut self, id: i64) {
+        if let Some(e) = self
+            .history
+            .page
+            .items
+            .iter()
+            .find(|e| e.id == id && self.can_filter_source(e))
+        {
+            self.history.query.source = Some(e.source.clone());
+            self.reset();
+        }
     }
     pub(super) fn run(&mut self, op: Op) {
         self.cancel_insert();
@@ -261,6 +278,17 @@ impl State {
             Op::Mark => {
                 if let Some(e) = self.item() {
                     self.update(Edit::Mark(e.id, !e.important));
+                }
+            }
+            Op::Badge(icon) => {
+                if matches!(
+                    self.editor.prompt,
+                    Some(Prompt::Label(_) | Prompt::CollectNew)
+                ) {
+                    self.editor.badge = icon.and_then(space_core::snippets::Badge::choice);
+                    unsafe {
+                        SetFocus(self.controls.field);
+                    }
                 }
             }
             Op::DraftTag(key) => {
@@ -389,14 +417,7 @@ impl State {
                     return;
                 }
                 if card == CardOp::Source {
-                    self.history.query.source = self
-                        .history
-                        .page
-                        .items
-                        .iter()
-                        .find(|e| e.id == id)
-                        .map(|e| e.source.clone());
-                    self.reset();
+                    self.filter_source(id);
                     return;
                 }
                 if card == CardOp::Expand {
@@ -448,10 +469,7 @@ impl State {
                 self.history.query.source = None;
                 self.reset();
             }
-            Op::FilterSource => {
-                self.history.query.source = self.item().map(|e| e.source.clone());
-                self.reset();
-            }
+            Op::FilterSource => self.filter_source(self.history.selected),
             Op::Slots => self.shelf(Shelf::Slots),
             Op::Tools(tab) => self.open_picker(tab),
             Op::Category(i) => self.choose_category(i),
@@ -587,6 +605,8 @@ mod tests {
             Op::Minimize,
             Op::Maximize,
             Op::Hide,
+            Op::Badge(None),
+            Op::Badge(Some(1)),
             Op::DraftTag(1),
             Op::TagPage(-1),
         ] {

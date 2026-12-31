@@ -53,6 +53,9 @@ pub(super) fn phrase_frame(B(x, y, w, h): B) -> B {
 pub(super) fn scope_frame(B(x, y, w, h): B) -> B {
     B(x + 14, y + 74, w - 28, h - 128)
 }
+pub(super) fn label_frame(B(x, y, w, _): B) -> B {
+    B(x, y + 43, w, 45)
+}
 pub(super) fn task_frame(B(x, y, w, _): B) -> B {
     B(x, y + 119, w, 47)
 }
@@ -130,6 +133,9 @@ impl State {
     }
     pub(super) fn editor_box(&self, a: i32, b: i32) -> B {
         match self.editor.prompt {
+            Some(Prompt::Label(_) | Prompt::CollectNew) => {
+                inset(label_frame(self.label_box(b)), 13, 7)
+            }
             Some(Prompt::Phrase(_)) => inset(phrase_frame(self.phrase_box(a)), 14, 14),
             Some(Prompt::Apps | Prompt::Exclude) => inset(
                 scope_frame(self.scope_card(a, self.editor.prompt == Some(Prompt::Exclude))),
@@ -141,6 +147,11 @@ impl State {
     }
     pub(super) fn phrase_box(&self, a: i32) -> B {
         B(a + 6, 82, self.w - a - 12, self.h - 134)
+    }
+    pub(super) fn label_box(&self, b: i32) -> B {
+        let w = (self.w - b - 48).min(552);
+        let h = (self.h - 120).min(320);
+        B(b + (self.w - b - w) / 2, 76 + (self.h - 120 - h) / 5, w, h)
     }
     pub(super) fn task_box(&self, b: i32) -> B {
         B(b + 27, 97, self.w - b - 54, self.h - 155)

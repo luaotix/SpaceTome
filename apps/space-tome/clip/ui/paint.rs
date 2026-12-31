@@ -80,7 +80,12 @@ impl State {
             self.preferences(&mut c, a, &prefs);
         } else if let Some(Prompt::Phrase(_)) = self.editor.prompt {
             self.phrase_view(&mut c, self.phrase_box(a));
-        } else if let Some(p @ Prompt::Face(..)) = self.editor.prompt {
+        } else if let Some(p) = self
+            .editor
+            .prompt
+            .filter(|p| !matches!(p, Prompt::ClearRecent(_)))
+        {
+            // The sidebar can open a group editor without leaving a character tab.
             self.task(&mut c, b, p);
         } else if let Some(p) = &self.picker {
             self.palette(&mut c, a, p);
@@ -88,13 +93,9 @@ impl State {
                 self.recent_confirmation(&mut c, a, tab);
             }
         } else {
-            if let Some(p) = self.editor.prompt {
-                self.task(&mut c, b, p);
-            } else {
-                self.list(&mut c, a, prefs.recording);
-                if self.multiple() {
-                    self.batch_view(&mut c, a);
-                }
+            self.list(&mut c, a, prefs.recording);
+            if self.multiple() {
+                self.batch_view(&mut c, a);
             }
         }
         c.rect(B(a, h - FOOTER, w - a, FOOTER), LIGHT, 0);
@@ -106,6 +107,7 @@ impl State {
         } else if let Some(p) = self.editor.prompt {
             match p {
                 Prompt::Phrase(_) => "Ctrl + S 或 Ctrl + Enter  保存     Esc  取消",
+                Prompt::Label(_) | Prompt::CollectNew => "Tab 切换图标    Enter 保存    Esc 取消",
                 p if p.has_field() => "Enter  保存     Esc  取消",
                 _ => "Enter  确认     Esc  取消",
             }
@@ -195,6 +197,7 @@ impl State {
                 Some(Prompt::Phrase(0)) => "新建文匣短语",
                 Some(Prompt::Phrase(_)) => "编辑短语",
                 Some(Prompt::Face(..)) => "颜文字",
+                Some(Prompt::Label(_) | Prompt::CollectNew) => "文匣",
                 Some(Prompt::ClearRecent(tab)) => tab.title(),
                 Some(Prompt::Start) => "剪藏设置",
                 _ if self.history.query.shelf.collection() => "文匣",

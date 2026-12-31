@@ -4,6 +4,7 @@ pub(crate) mod notice;
 pub(crate) mod panel;
 pub(crate) mod picker;
 pub(crate) mod typeface;
+pub(crate) mod wenxia;
 use crate::native::wide;
 use space_core::engine::{Binding, Modes};
 use std::{cell::RefCell, collections::HashMap, mem::zeroed};

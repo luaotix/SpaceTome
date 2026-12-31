@@ -242,6 +242,49 @@ impl Canvas {
         self.hits.push((b, op));
         self.hot == Some(op)
     }
+    pub(super) fn drawer(&self, x: i32, y: i32, radius: i32) {
+        if self.dc == 0 {
+            return;
+        }
+        if let Some(g) = unsafe { Graphics::new(self.dc) } {
+            let k = self.s as f32;
+            view::wenxia::drawer(
+                &g,
+                self.palette,
+                (x as f32 * k).round(),
+                (y as f32 * k).round(),
+                radius as f32 * k,
+                None,
+            );
+        }
+    }
+
+    pub(super) fn label_badge(&mut self, b: B, badge: space_core::snippets::Badge, surface: u32) {
+        if self.dc == 0 {
+            return;
+        }
+        let (ink, tile) = view::wenxia::colors(self.palette, badge);
+        self.rect(b, tile, b.2 / 4);
+        self.icon(
+            B(b.0 - 1, b.1 - 1, b.2, b.3),
+            badge.glyph(),
+            (b.2 * 3 + 2) / 5,
+            ink,
+        );
+        if let Some(g) = unsafe { Graphics::new(self.dc) } {
+            let r = b.rect(self.s);
+            let edge = (r.right - r.left) as f32;
+            view::wenxia::drawer(
+                &g,
+                self.palette,
+                (r.right as f32 - edge * 0.105).round(),
+                (r.bottom as f32 - edge * 0.13).round(),
+                (edge * 0.245).max(5.5),
+                Some(self.tone(surface)),
+            );
+        }
+    }
+
     pub(super) fn window_pin(&mut self, b: B, pinned: bool) {
         let hot = self.hit(b, Op::Pin);
         if self.dc == 0 {

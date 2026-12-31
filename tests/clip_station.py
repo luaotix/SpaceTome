@@ -242,15 +242,20 @@ def exercise():
     library = profile / 'Data/SpaceNotes/Snippets.json'
     recent = Section(profile,'SpaceClipRecent.json')
     rows = [
-        {"text": "雾散了，湖边的灯塔渐渐露出轮廓。\r\n船刚靠岸。", "tags": ["写作", "片段"], "star": True},
+        {"text": "雾散了，湖边的灯塔渐渐露出轮廓。\r\n船刚靠岸。", "tags": ["写作", "网址"], "star": True},
         {"text": "小满过后，山野变成了深深浅浅的绿。", "tags": ["写作"], "star": False},
-        {"text": "稍后联系，祝一切顺利。", "tags": ["常用回复"], "star": False},
+        {"text": "稍后联系，祝一切顺利。", "tags": ["通用"], "star": False},
         {"text": "雨夜的车站", "tags": [], "star": False},
     ]
-    saved = json.dumps(dict(rows=rows,tags=["写作","常用回复","片段"],tag_ids=[91,27,63],
+    saved = json.dumps(dict(rows=rows,tags=["写作","通用","网址"],tag_ids=[91,27,63],
                             paper=None,text_px=27),ensure_ascii=False).encode("utf8")
     library.parent.mkdir(parents=True,exist_ok=True)
     library.write_bytes(saved)
+    badge_file = Section(profile,"SpaceNotes/SnippetStyle.json")
+    badge_path = profile / "Config" / badge_file.key
+    badge_path.parent.mkdir(parents=True,exist_ok=True)
+    initial_badges = json.dumps(dict(labels=20,body=26,keys={},badges={"91":dict(color=2,icon=5)})).encode()
+    badge_path.write_bytes(initial_badges)
     # Exercise the full clipboard workflow with a light module pinned to a
     # dark host, including nested menus, editor selections and confirmations.
     appearance = profile / 'Config/SpaceTome/theme.json'
@@ -452,6 +457,16 @@ def exercise():
         def key(vk, **kwargs):
             post_key(view, vk, **kwargs)
 
+        def rail_top():
+            # User groups can extend past the bottom and opening a new one
+            # reveals it. Scroll only the main rail, by screen coordinates.
+            p = w.POINT(12,80)
+            _check(_api(u,"ClientToScreen",w.BOOL,w.HWND,c.POINTER(w.POINT))(view,c.byref(p)))
+            for _ in range(12):
+                if metric(view,30):
+                    return
+                send(view,0x20a,120<<16,(p.x&0xffff)|((p.y&0xffff)<<16))
+            raise AssertionError("could not scroll to history")
         def size(h,px):
             actual = edit_font(h)[:2]
             assert actual == ("Segoe UI",int(px*s+.5)), (actual,px,s)
@@ -469,6 +484,12 @@ def exercise():
         snap('clip-popup.png')
         tool(0)
         snap('clip-emoji.png')
+        hit(25)
+        hit(61,14)
+        assert metric(view,50)
+        key(27,target=get_child(view,503))
+        ready("emoji","category")
+        assert badge_file.read_bytes()==initial_badges
         def drag_categories(to):
             origin=point_for(view,43)
             end=round((metric(view,1)+to)*s)+(origin&0xffff0000)
@@ -506,14 +527,68 @@ def exercise():
         tool(2)
         wait(lambda: selected()==rows[0]['text'].replace('\r\n','\n'),'saved phrase preview')
         snap('clip-phrases.png')
+        def no_source():
+            assert not metric(view,36) and not metric(view,12)
+            hit(20,right=True)
+            assert metric(view,6) and not metric(view,60)
+            key(27)
+        no_source()
+        # The old library had two of the built-in groups. Their IDs, contents
+        # and the saved artwork of the custom group survive first launch.
+        def indexed():
+            return json.loads(tag_index.read_bytes())
+        def styles():
+            return json.loads(badge_file.read_bytes())
+        assert [g["name"] for g in indexed()]==["提示词","通用","网址","写作"]
+        assert [g["id"] for g in indexed()[1:]]==[27,63,91]
+        assert [g["count"] for g in indexed()]==[0,1,1,2]
+        for fixed in range(3):
+            hit(21,fixed,right=True)
+            assert not metric(view,6)
+        def edit_group(index):
+            hit(21,index,right=True)
+            hit(22)
+            wait(lambda:metric(view,61,14) and metric(view,62),"choose group icon")
+        edit_group(3)
+        hit(61,13)
+        key(27,target=get_child(view,503))
+        assert badge_file.read_bytes()==initial_badges
+        print("PASS fixed Wenxia groups adopt matching IDs and links, cancel leaves icon settings intact")
+        # Toggling the star changes the sort tier, while the item's stored
+        # position within that tier and both memberships must survive.
+        def favorite_state():
+            return query("SELECT item,position,important FROM favorite_meta ORDER BY position DESC")
+        before_fav=favorite_state()
+        links=query("SELECT * FROM favorite_links ORDER BY item,label")
+        assert before_fav[0][-1]==1
+        for enabled in (False,True):
+            hit(20,right=True)
+            assert not metric(view,60)
+            if not enabled:
+                snap("clip-collection-menu.png")
+            hit(22,4)
+            assert metric(view,6) and not metric(view,60)
+            if not enabled:
+                snap("clip-label-icons.png")
+            hit(22,1)
+            wait(lambda:favorite_state()[0][-1]==enabled,"toggle star only")
+            assert query("SELECT * FROM favorite_links ORDER BY item,label")==links
+            assert [r[:2] for r in favorite_state()]==[r[:2] for r in before_fav]
+            wait(lambda:selected()==rows[0]["text"].replace("\r\n","\n"),"favorite order")
+        assert favorite_state()==before_fav
+        print("PASS toggle favorite star without changing stored positions or the two groups")
         copy_tool(rows[0]['text'])
         hit(29)
         wait(lambda: selected()==rows[3]['text'],'untagged phrase')
+        no_source()
         hit(28)
         wait(lambda: selected()==rows[0]['text'].replace('\r\n','\n'),'starred phrase')
-        hit(21)
+        no_source()
+        hit(21,3)
         search('小满 写作')
         wait(lambda:selected()==rows[1]['text'],'label and phrase selection')
+        no_source()
+        print("PASS no source command or interactive source on all four Wenxia scopes")
         copy_tool(rows[1]['text'])
         assert library.read_bytes()==saved and json.loads(recent.read_bytes())==state
         assert not config.exists() and count()==0
@@ -683,14 +758,40 @@ def exercise():
         hit(22)
         wait(lambda:query("select count(*) from items where starred=1 and recent>0")[0][0]==1,'favorite')
         hit(25)
+        editor=get_child(view,503)
+        field(503,"网址")
+        key(13,target=editor)
+        assert visible(editor) and len(indexed())==4 and metric(view,67)
+        # Model a user edit. WM_SETTEXT on a multiline control skips EN_CHANGE.
+        send(editor,0xb1,0,-1)
+        replacement=c.create_unicode_buffer("写作素材")
+        send(editor,0xc2,1,c.addressof(replacement))
+        assert not metric(view,67), "duplicate-name warning should clear while typing"
+        hit(61,10)
+        snap("clip-badge-editor.png")
+        key(13,target=editor)
+        wait(lambda:not visible(editor) and len(indexed())==5 and metric(view,21,4),"new group with icon")
+        group_key=indexed()[4]["id"]
+        custom=json.loads(initial_badges)
+        custom["badges"][str(group_key)]=dict(color=8,icon=10)
+        assert styles()==custom
+        edit_group(4)
+        field(503,"临时素材")
+        hit(50)
+        wait(lambda:not visible(editor) and indexed()[4]["name"]=="临时素材","renamed group")
+        assert indexed()[4]["id"]==group_key and styles()==custom
+        edit_group(4)
         field(503,"写作素材")
-        key(13,target=get_child(view,503))
-        wait(lambda:query("select count(*) from favorite_labels where name='写作素材'")==[(1,)],'group')
+        hit(62)
+        key(13,target=editor)
+        wait(lambda:not visible(editor) and indexed()[4]["name"]=="写作素材","restore automatic choice")
+        assert styles()==json.loads(initial_badges)
+        print("PASS group icon picked during creation, retained across rename and reset without affecting other styles")
         hit(30)
         wait(lambda:metric(view,8)==8,"history after group creation")
         before=board.seq()
         send(view,0x201,1,point_for(view,20))
-        destination=point_for(view,21,3)
+        destination=point_for(view,21,4)
         send(view,0x200,1,destination)
         send(view,0x202,0,destination)
         wait(lambda:query("select count(*) from favorite_links f join favorite_labels l on l.id=f.label where l.name='写作素材'")==[(1,)],'internal drop into collection')
@@ -790,12 +891,43 @@ def exercise():
         fit(470,600)
         assert metric(view,1)==52 and prefs()['sidebar']==148
         snap("clip-narrow.png")
+        def rail():
+            # Compare screen pixels, not just logical width. The old picker
+            # fitted the whole window to 760x560, moving both hit targets.
+            return metric(view,1), metric(view,7), point_for(view,35)&0xffff
+        for tw,th in [(564,480),(524,466),(460,460),(760,480)]:
+            fit(tw,th)
+            main_rail=rail()
+            for i,tab in enumerate(("emoji","symbols","kaomoji")):
+                hit(31,i)
+                ready(tab,"category")
+                assert rail()==main_rail,(tw,th,tab,main_rail,rail())
+                assert point_for(view,43)&0xffff < point_for(view,45)&0xffff
+                if tw==564 and tab=="emoji":
+                    glyph_search(tab,"👍")
+                    snap("clip-tools-narrow.png")
+                    assert point_for(view,43)&0xffff < point_for(view,64)&0xffff < point_for(view,65)&0xffff
+                    hit(64)
+                    ready(tab,"variants")
+                    key(27)
+                if tw==460 and tab=="kaomoji":
+                    snap("clip-tools-icons.png")
+                    hit(48)
+                    wait(lambda:visible(get_child(view,503)), "narrow kaomoji editor")
+                    assert (metric(view,1),metric(view,7))==main_rail[:2]
+                    key(27,target=get_child(view,503))
+                    ready(tab,"category")
+            hit(30)
+            wait(lambda:metric(view,0),"history after tools")
+            assert rail()==main_rail
         fit(960,762)
+        print("PASS same physical sidebar and divider across history, emoji, symbols and kaomoji at four widths")
         assert metric(view,1)==148
         print("PASS sidebar dragging, icon snap, double-click reset and automatic narrow mode")
         wait(lambda:metric(view,10)==8,'one copy per format set')
         previous=board.seq()
         hit(20,right=True)
+        assert metric(view,60), "history must still support source filtering"
         snap("clip-context.png")
         key(0x24)
         for _ in range(6): key(0x28)
@@ -1123,7 +1255,7 @@ def exercise():
         phrase="  要保留的空格。\r\n行二 😀  "
         field(503,phrase)
         size(editor,19)
-        click(a+110,height-160)
+        hit(66,3)
         snap("clip-editor.png")
         key(83,ctrl=True,target=editor)
         wait(lambda:not visible(editor) and selected()==phrase.replace('\r\n','\n'),'new multi-line favorite')
@@ -1135,17 +1267,21 @@ def exercise():
         field(503,updated)
         key(13,ctrl=True,target=editor)
         wait(lambda:not visible(editor) and selected()==updated.replace('\r\n','\n'),'edit favorite')
+        assert not metric(view,36), "collected application sources are read-only in Wenxia"
         snap('clip-collection.png')
         assert not find("SpaceNotes.Snippets",None)
         assert library.read_bytes()==saved
-        assert len(json.loads(tag_index.read_bytes()))==4
+        assert len(indexed())==5
         # Create a label and a phrase from its page, then remove this phrase.
         # The original library, favorite count and unrelated history must survive.
         key(78,ctrl=True,shift=True)
         wait(lambda:visible(editor),'new label')
         field(503,"例句")
+        key(9,target=editor)
         key(13,target=editor)
-        wait(lambda:not visible(editor) and len(json.loads(tag_index.read_bytes()))==5,'new label indexed')
+        wait(lambda:not visible(editor) and len(indexed())==6,'new label indexed')
+        saved_group=indexed()[5]["id"]
+        assert styles()["badges"][str(saved_group)]==dict(color=9,icon=0)
         key(78,ctrl=True)
         wait(lambda:visible(editor),'new phrase in label')
         field(503,'仅在例句中')
@@ -1164,6 +1300,7 @@ def exercise():
         wait(lambda:query('select count(*) from favorite_meta')==[(6,)],'only new phrase removed')
         assert count()==6 and library.read_bytes()==saved
         print('PASS editable collection, tags, old file only imported once and untouched')
+        rail_top()
         hit(30)
         wait(lambda:bool(metric(view,0)) or count()==6,'history after collection')
         hit(23)
@@ -1328,6 +1465,9 @@ def exercise():
         wait(lambda:metric(view,10)==long_count,'restore footer from daily aggregates')
         assert activity()==stats
         print('PASS matching footer and daily rollups, no content, no changes on preview, disabled interval or restart')
+        assert indexed()[5]["id"]==saved_group and styles()["badges"][str(saved_group)]==dict(color=9,icon=0)
+        assert [g["name"] for g in indexed()]==["提示词","通用","网址","写作","写作素材","例句"]
+        print('PASS keyboard-selected group icon and stable labels survive restart')
         print('PASS size limits, independent font sizes and shortcuts persist across host restart')
         # Real clipboard listener and pagination. The last two rows of the
         # selection are on different query pages, even at a large font size.
@@ -1461,12 +1601,15 @@ def exercise():
         editor=get_child(view,503)
         wait(lambda:visible(editor),'new group from selection')
         field(503,'旅途摘录')
+        hit(61,13)
         key(13,target=editor)
         wait(lambda:query("""select count(distinct f.item) from favorite_labels l
             join favorite_links f on f.label=l.id join items i on i.id=f.item
             where l.name='旅途摘录' and i.starred=1 and i.title in ('远山行记 51','远山行记 50')""")==[(2,)],
             'collect both marked cards into new group')
-        print('PASS new group and batch collection from one destination menu')
+        wait(lambda:not visible(editor),"wait for icon and collection")
+        assert styles()["badges"][str(indexed()[-1]["id"])]==dict(color=7,icon=13)
+        print('PASS new group, chosen icon and batch collection from one destination menu')
         # The summary has no write actions. Only applying the cleanup draft
         # may create a setting, never clicking a former backup switch.
         send(view,0x6,0,0)

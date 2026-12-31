@@ -145,6 +145,14 @@ impl State {
             }
             for (op, icon) in ops {
                 right -= 28;
+                if op == CardOp::Star && e.star && !e.important {
+                    let b = B(right, y + 3, 27, 27);
+                    if c.hit(b, Op::Card(id, op)) {
+                        c.rect(b, SELECT, 7);
+                    }
+                    c.drawer(right + 13, y + 16, 9);
+                    continue;
+                }
                 c.glyph(
                     B(right, y + 3, 27, 27),
                     Op::Card(id, op),
@@ -161,12 +169,11 @@ impl State {
         } else {
             if e.star {
                 right -= 24;
-                c.icon(
-                    B(right, y + 4, 24, 24),
-                    if e.important { "\u{e840}" } else { "\u{e735}" },
-                    14,
-                    AMBER,
-                );
+                if e.important {
+                    c.icon(B(right, y + 4, 24, 24), "\u{e735}", 15, AMBER);
+                } else {
+                    c.drawer(right + 12, y + 16, 9);
+                }
             }
             if let Some(&pos) = e.slots.first() {
                 let (label, width) = match e.slots.as_slice() {
@@ -222,7 +229,9 @@ impl State {
             })
             .sum::<i32>();
         let space = right - left;
-        let show_source = space >= 188 && !e.source.is_empty();
+        let show_source = space >= 188
+            && !e.source.is_empty()
+            && !(e.manual && self.history.query.shelf.collection());
         let width = (units * self.style.size(12) / 10 + 8).min(space - 60);
         c.text(
             B(
@@ -239,10 +248,17 @@ impl State {
         if show_source {
             let sx = left + width;
             let r = B(sx, y + 4, (right - sx - 4).min(165), 25);
-            if c.hit(r, Op::Card(id, CardOp::Source)) {
+            let filter = self.can_filter_source(e);
+            if filter && c.hit(r, Op::Card(id, CardOp::Source)) {
                 c.rect(r, SELECT, 6);
             }
-            c.text(B(sx + 4, y + 3, r.2 - 6, 27), &e.source, 12, TEAL, false);
+            c.text(
+                B(sx + 4, y + 3, r.2 - 6, 27),
+                &e.source,
+                12,
+                if filter { TEAL } else { MUTED },
+                false,
+            );
         }
         let mut content = B(x + 14, y + 33, w - 28, h - 43);
         if cards::caption(e) {

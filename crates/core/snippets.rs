@@ -74,7 +74,9 @@ pub const COLORS: [u32; 10] = [
     0x345eb2, 0x087660, 0x8042a6, 0xb34d20, 0x076b91, 0xaa3960, 0x556d26, 0x5246ac, 0x936011,
     0x52657b,
 ];
-pub const ICONS: [(&str, &str); 10] = [
+// Stored icon indices are append-only. Each new choice includes a matching
+// color so creating a group stays a single decision.
+pub const ICONS: [(&str, &str); 15] = [
     ("\u{e8ec}", "标签"),
     ("\u{e8bd}", "提示词"),
     ("\u{e80f}", "通用"),
@@ -85,14 +87,34 @@ pub const ICONS: [(&str, &str); 10] = [
     ("\u{e715}", "邮件"),
     ("\u{e943}", "代码"),
     ("\u{e787}", "日历"),
+    ("\u{ea80}", "灵感"),
+    ("\u{e82d}", "资料"),
+    ("\u{e930}", "待办"),
+    ("\u{e821}", "工作"),
+    ("\u{e77b}", "人物"),
 ];
+
+pub const BUILTINS: [(&str, usize); 3] = [("提示词", 1), ("通用", 2), ("网址", 4)];
+
+pub fn builtin(name: &str) -> Option<usize> {
+    BUILTINS
+        .iter()
+        .find_map(|&(n, icon)| (n == name).then_some(icon))
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Badge {
     pub color: usize,
     pub icon: usize,
 }
 impl Badge {
+    pub fn choice(icon: usize) -> Option<Self> {
+        const TINTS: [usize; ICONS.len()] = [9, 0, 1, 3, 4, 5, 7, 2, 6, 3, 8, 0, 1, 7, 5];
+        TINTS.get(icon).map(|&color| Self { color, icon })
+    }
     pub fn automatic(i: usize, name: &str) -> Self {
+        if let Some(b) = builtin(name).and_then(Self::choice) {
+            return b;
+        }
         let icon = match name {
             s if s.contains("提示词") || s.contains("回复") => 1,
             "通用" | "常用" => 2,
@@ -103,7 +125,7 @@ impl Badge {
             "邮件" | "邮箱" => 7,
             "代码" => 8,
             "日期" | "日历" => 9,
-            _ => 0,
+            _ => ICONS.iter().position(|entry| entry.1 == name).unwrap_or(0),
         };
         Self { color: i % 8, icon }
     }

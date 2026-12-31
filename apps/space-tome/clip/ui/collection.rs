@@ -14,6 +14,13 @@ impl State {
             self.update(Edit::Collect(ids, shelf));
         }
     }
+    pub(super) fn badge_at(&self, index: usize) -> space_core::snippets::Badge {
+        let (id, name, _) = &self.history.page.labels[index];
+        view::wenxia::resolve(&self.history.badges, *id, index, name)
+    }
+    pub(super) fn fixed_label(&self, id: u32) -> bool {
+        space_core::snippets::builtin(self.label_name(id)).is_some()
+    }
     pub(super) fn label_name(&self, id: u32) -> &str {
         self.history
             .page
@@ -89,7 +96,7 @@ impl State {
     }
     pub(super) fn save_dialog(&mut self, edit: Edit) {
         if !self.editor.writing {
-            self.editor.writing = self.submit(Job::Update(edit));
+            self.editor.writing = self.submit(Job::Update(edit, self.editor.badge));
             if self.editor.writing {
                 unsafe {
                     EnableWindow(self.controls.field, 0);

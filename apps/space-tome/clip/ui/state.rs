@@ -36,6 +36,7 @@ pub(super) struct History {
     pub(super) position: Option<resume::ListPosition>,
     pub(super) today: Option<[i64; 2]>,
     pub(super) page: Page,
+    pub(super) badges: std::sync::Arc<view::wenxia::Badges>,
     pub(super) thumbs: Vec<(i64, Pixels)>,
     pub(super) selected: i64,
     pub(super) focus_saved: i64,
@@ -53,6 +54,7 @@ pub(super) struct History {
 pub(super) struct Editor {
     pub(super) prompt: Option<Prompt>,
     pub(super) writing: bool,
+    pub(super) badge: Option<space_core::snippets::Badge>,
     pub(super) collect_ids: Vec<i64>,
     pub(super) draft_labels: Vec<u32>,
     pub(super) label_page: usize,

@@ -54,7 +54,7 @@ pub(super) enum Job {
     Transfer(Query, Vec<i64>, Method, bool),
     Dragged(Vec<i64>, Option<Scratch>, Option<i64>),
     Selection(Query, Option<(i64, i64)>, u64),
-    Update(Edit),
+    Update(Edit, Option<space_core::snippets::Badge>),
     Action(Action, u32),
     LoadTools(Tab),
     ClearRecent(Tab),
@@ -95,7 +95,12 @@ pub(super) enum Notice {
     Exported(usize),
     Saved(i64),
     SaveFailed(&'static str),
-    Listed(Query, Page, Vec<(i64, Pixels)>),
+    Listed(
+        Query,
+        Page,
+        Vec<(i64, Pixels)>,
+        Arc<crate::view::wenxia::Badges>,
+    ),
     ListFailed(Query),
     Detail(Entry, Option<Pixels>, Option<super::rich::Document>),
     Card(i64, u64, Option<Pixels>, Option<super::rich::Document>),
@@ -268,6 +273,7 @@ struct Writer {
     pending: TransientClipboardFilter,
     leases: Vec<Scratch>,
     book: activity::Book,
+    badges: Option<Arc<crate::view::wenxia::Badges>>,
 }
 async fn exchange(
     root: &std::path::Path,
@@ -369,6 +375,12 @@ impl Writer {
     fn flush(&mut self, now: Instant) {
         let items = self.pending.take_ready(now);
         self.commit(items);
+    }
+    fn save_badge(&mut self, key: u32, badge: Option<space_core::snippets::Badge>) -> Output<()> {
+        if self.badges.as_ref().and_then(|m| m.get(&key)).copied() != badge {
+            self.badges = Some(Arc::new(crate::view::wenxia::save(&self.root, key, badge)?));
+        }
+        Ok(())
     }
     fn action(&mut self, action: Action, expected: u32) -> Output<()> {
         match action {
@@ -674,7 +686,17 @@ impl Writer {
                     .filter_map(|(id, bytes)| Some((id.parse().ok()?, Pixels::thumbnail(bytes)?)))
                     .collect();
                 if request == self.q.list.load(Ordering::Relaxed) {
-                    self.q.post.notify(Notice::Listed(query, page, images));
+                    // Read the shared style once, on the first listing with
+                    // labels. Searches and redraws only share a map.
+                    if self.badges.is_none() && !page.labels.is_empty() {
+                        self.badges = Some(Arc::new(crate::view::wenxia::load(&self.root)));
+                    }
+                    self.q.post.notify(Notice::Listed(
+                        query,
+                        page,
+                        images,
+                        self.badges.clone().unwrap_or_default(),
+                    ));
                     self.summary();
                 }
             }
@@ -795,7 +817,12 @@ impl Writer {
                     tools::remember(&self.root, tab, Some(&value)),
                 ));
             }
-            Job::Update(edit) => {
+            Job::Update(edit, badge) => {
+                let label = match edit {
+                    Edit::Label(..) | Edit::CollectNew(..) => Some(0),
+                    Edit::DropLabel(id) => Some(id),
+                    _ => None,
+                };
                 let dialog = matches!(
                     edit,
                     Edit::Phrase { .. }
@@ -809,7 +836,18 @@ impl Writer {
                 );
                 match self.request(Command::Update(edit), vec![]) {
                     Ok((Reply::Saved(id), _)) if dialog => {
+                        // The database decides the stable ID. Never edit the
+                        // shared appearance on cancel or a failed transaction.
+                        let style = label.map(|removed| {
+                            let key = if removed == 0 { id as u32 } else { removed };
+                            self.save_badge(key, if removed == 0 { badge } else { None })
+                        });
                         self.q.post.notify(Notice::Saved(id));
+                        if matches!(style, Some(Err(_))) {
+                            self.q
+                                .post
+                                .notify(Notice::Status("分组操作已完成，图标设置未能保存"));
+                        }
                     }
                     Ok(_) => {
                         self.q.post.notify(Notice::Changed);
@@ -841,6 +879,7 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         pending: TransientClipboardFilter::new(None),
         leases: vec![],
         book: Default::default(),
+        badges: None,
     };
     loop {
         if writer.book.deadline.is_some_and(|t| t <= Instant::now()) {
