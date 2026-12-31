@@ -182,12 +182,17 @@ fn luminance(c: u32) -> f64 {
     0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
 }
 
-fn distinct(a: u32, b: u32) -> bool {
+/// WCAG relative contrast for two opaque sRGB colors, including user content.
+pub fn contrast_ratio(a: u32, b: u32) -> f64 {
     let (x, y) = (luminance(a), luminance(b));
-    x.max(y) + 0.05 >= 3. * (x.min(y) + 0.05)
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-fn contrast_pole(paper: u32) -> u32 {
+fn distinct(a: u32, b: u32) -> bool {
+    contrast_ratio(a, b) >= 3.
+}
+
+pub fn contrast_pole(paper: u32) -> u32 {
     if luminance(paper) > 0.179 {
         0
     } else {

@@ -1,6 +1,8 @@
 //! A bounded clipboard reader shared by the list, magnifier and multi-paste.
 //! Only text and simple visual attributes leave these parsers. No original
 //! markup, objects, font names, resource URLs or executable data are emitted.
+mod color;
+pub use color::{samples, Color};
 mod html;
 mod rtf;
 
@@ -13,8 +15,8 @@ pub struct Style {
     pub italic: bool,
     pub underline: bool,
     pub link: bool,
-    pub ink: Option<u32>,
-    pub fill: Option<u32>,
+    pub ink: Option<Color>,
+    pub fill: Option<Color>,
 }
 
 #[derive(Debug, Default)]
@@ -101,11 +103,11 @@ impl Document {
             if s.underline || s.link {
                 out.push_str("text-decoration:underline;");
             }
-            if let Some(c) = s.ink.or(s.link.then_some(0x1966ad)) {
-                let _ = write!(out, "color:#{c:06x};");
+            if let Some(c) = s.ink.or(s.link.then_some(Color::solid(0x1966ad))) {
+                let _ = write!(out, "color:{c};");
             }
             if let Some(c) = s.fill {
-                let _ = write!(out, "background-color:#{c:06x};");
+                let _ = write!(out, "background-color:{c};");
             }
             out.push_str("\">");
             escape(&self.text[a..b], out);
@@ -167,8 +169,8 @@ mod tests {
         let d = Document::read(&vec![("HTML Format".into(), data.clone())], 1024).unwrap();
         assert_eq!(d.text.trim(), "中文&字\nhere\n• 1");
         assert!(d.spans[0].1.bold);
-        assert_eq!(d.spans[0].1.fill, Some(0xffeeaa));
-        assert_eq!(d.spans[0].1.ink, Some(0x140b1e));
+        assert_eq!(d.spans[0].1.fill, Some(Color::solid(0xffeeaa)));
+        assert_eq!(d.spans[0].1.ink, Some(Color::solid(0x140b1e)));
         let mut safe = String::new();
         d.append_html(&mut safe);
         assert!(!safe.contains("bad"));
@@ -187,11 +189,23 @@ mod tests {
         );
     }
     #[test]
+    fn translucent_html_keeps_the_tint_in_display_and_batch_output() {
+        let raw = r#"<p style="background-color:rgba(0,0,0,0.03);color:rgb(22,28,32)">A<span style="background-color:transparent">B</span></p>"#;
+        let parts = vec![("HTML Format".into(), clipboard_html(raw))];
+        let d = Document::read(&parts, 64).unwrap();
+        assert_eq!(d.text.trim(), "AB");
+        assert_eq!(d.spans[0].1.fill.unwrap().on(0xffffff), 0xf7f7f7);
+        let mut safe = String::new();
+        d.append_html(&mut safe);
+        assert!(safe.contains("background-color:#00000008;"));
+        assert_eq!(parts[0].1, clipboard_html(raw));
+    }
+    #[test]
     fn rtf_does_not_leak_destinations() {
         let data=br"{\rtf1\ansi{\fonttbl{\f0 BAD;}}{\colortbl;\red191\green0\blue1;}{\b\cf1 \u20013?\u25991?}\par A{\*\generator bad;}\u-10179?\u-8704?}".to_vec();
         let d = Document::read(&vec![("Rich Text Format".into(), data)], 128).unwrap();
         assert_eq!(d.text, "中文\nA😀");
         assert!(d.spans[0].1.bold);
-        assert_eq!(d.spans[0].1.ink, Some(0xbf0001));
+        assert_eq!(d.spans[0].1.ink, Some(Color::solid(0xbf0001)));
     }
 }

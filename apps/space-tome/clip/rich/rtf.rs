@@ -150,9 +150,19 @@ pub(super) fn parse(bytes: &[u8], limit: usize) -> Document {
                     b"ul" => g.style.underline = arg != 0,
                     b"ulnone" => g.style.underline = false,
                     b"plain" => g.style = Style::default(),
-                    b"cf" => g.style.ink = palette.get(arg as usize).copied().flatten(),
+                    b"cf" => {
+                        g.style.ink = palette
+                            .get(arg as usize)
+                            .copied()
+                            .flatten()
+                            .map(super::Color::solid)
+                    }
                     b"highlight" | b"cb" => {
-                        g.style.fill = palette.get(arg as usize).copied().flatten()
+                        g.style.fill = palette
+                            .get(arg as usize)
+                            .copied()
+                            .flatten()
+                            .map(super::Color::solid)
                     }
                     b"line" | b"par" | b"row" => doc.push('\n', g.style, limit),
                     b"tab" | b"cell" => doc.push('\t', g.style, limit),

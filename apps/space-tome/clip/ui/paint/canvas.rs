@@ -285,14 +285,20 @@ impl Canvas {
             }
         }
     }
-    pub(super) fn flow(&self, b: B, faces: &flow::Faces, text: &flow::Flow, skip: usize) {
+    pub(super) fn flow(
+        &self,
+        b: B,
+        faces: &flow::Faces,
+        text: &flow::Flow,
+        skip: usize,
+        paper: u32,
+    ) {
         if self.dc == 0 {
             return;
         }
         let saved = self.clip(b);
         let r = b.rect(self.s);
-        let dark =
-            |v: u32| ((v >> 16) & 255) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114 < 125000;
+        let paper = self.tone(paper);
         unsafe {
             for (i, line) in text.lines.iter().skip(skip).enumerate() {
                 let y = r.top + (i as f64 * text.height as f64 * self.s).round() as i32;
@@ -302,14 +308,19 @@ impl Canvas {
                 for run in line {
                     let s = run.style;
                     let x = r.left + run.x;
-                    let color = s
-                        .ink
-                        .unwrap_or_else(|| self.tone(if s.link { LINK } else { INK }));
-                    let mut ink = color;
-                    if let Some(fill) = s.fill {
-                        if s.ink.is_none() && dark(color) == dark(fill) {
-                            ink = if dark(fill) { 0xffffff } else { 0x18202c };
-                        }
+                    if let Some(color) = run.sample {
+                        self.sample(
+                            x,
+                            y,
+                            run.width,
+                            (text.height as f64 * self.s).round() as i32,
+                            color,
+                        );
+                        continue;
+                    }
+                    let fallback = self.tone(if s.link { LINK } else { INK });
+                    let (ink, background) = super::content::colors(s, fallback, paper);
+                    if let Some(fill) = background {
                         let brush = Object::solid(rgb(fill));
                         FillRect(
                             self.dc,
@@ -321,8 +332,6 @@ impl Canvas {
                             },
                             brush.raw(),
                         );
-                    } else if s.ink.is_some() && dark(color) == dark(self.palette.card) {
-                        ink = self.tone(if s.link { LINK } else { INK });
                     }
                     let _font = Selection::select(self.dc, faces.font(s));
                     SetBkMode(self.dc, TRANSPARENT as i32);

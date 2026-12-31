@@ -297,9 +297,8 @@ impl State {
             );
             c.center(B(right, y + 5, 26, 23), &e.rank.to_string(), 12, TEAL, true);
         }
-        let (glyph, color, _) = category(e.kind);
-        right -= 27;
-        c.icon(B(right, y + 4, 27, 25), glyph, 14, color);
+        right -= 30;
+        c.kind(B(right + 3, y + 5, 23, 23), e.kind);
         if hot && !self.multiple() {
             let mut ops = vec![
                 (CardOp::More, "\u{e712}"),
@@ -454,7 +453,13 @@ impl State {
             _ => {
                 if let Some(lines) = self.cards.flows.get(&id) {
                     if let Some(faces) = faces {
-                        c.flow(content, faces, lines, 0);
+                        c.flow(
+                            content,
+                            faces,
+                            lines,
+                            0,
+                            if checked { SELECT } else { WHITE },
+                        );
                     }
                     more = lines.more;
                 }

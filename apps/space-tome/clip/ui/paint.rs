@@ -1,6 +1,7 @@
 //! Two-column clipboard, using the same colors as other SpaceTome tools.
 mod canvas;
 mod collection;
+mod content;
 mod edit;
 mod history;
 mod menu;
@@ -42,15 +43,6 @@ fn bytes(n: i64) -> String {
         format!("{:.1} MiB", n as f64 / 1048576.)
     } else {
         format!("{:.2} GiB", n as f64 / 1073741824.)
-    }
-}
-fn category(k: Kind) -> (&'static str, u32, u32) {
-    match k {
-        Kind::Files => ("\u{f12b}", AMBER, SELECT),
-        Kind::Text => ("\u{e8e4}", TEAL, SELECT),
-        Kind::Rich => ("\u{e8d3}", AMBER, SELECT),
-        Kind::Link => ("\u{e71b}", LINK, SELECT),
-        Kind::Image => ("\u{eb9f}", TEAL, SELECT),
     }
 }
 impl State {

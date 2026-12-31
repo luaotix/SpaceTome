@@ -16,7 +16,10 @@ impl State {
         let mut c = Canvas::new(dc, self.s, self.style.clone(), theme(), None);
         c.rect(B(0, 0, w + 2, h + 2), RIM, 0);
         c.rect(B(1, 1, w - 2, h - 2), WHITE, 0);
-        c.icon(B(13, 6, 25, 31), category(entry.kind).0, 17, TEAL);
+        c.kind(
+            B(13, 10, 23, 23),
+            if lens.plain { Kind::Text } else { entry.kind },
+        );
         c.text(
             B(43, 6, w - 60, 31),
             &format!(
@@ -64,6 +67,7 @@ impl State {
                 &f,
                 &lens.flow,
                 lens.scroll,
+                WHITE,
             );
             let total = lens.flow.lines.len();
             if total > n {

@@ -1,7 +1,7 @@
 //! Pre-measure each visible paragraph with the same GDI faces as the painter.
 //! Positions are device pixels relative to the text origin. No clipboard I/O.
 use super::*;
-use crate::clip::rich::{Document, Style};
+use crate::clip::rich::{samples, Color, Document, Style};
 use space_platform::gdi::{Selection, WindowDc};
 
 pub(super) struct Run {
@@ -9,6 +9,7 @@ pub(super) struct Run {
     pub text: Vec<u16>,
     pub width: i32,
     pub style: Style,
+    pub sample: Option<Color>,
 }
 #[derive(Default)]
 pub(super) struct Flow {
@@ -64,6 +65,7 @@ pub(super) struct Typesetter {
     dc: WindowDc,
     pub faces: Faces,
     max_width: i32,
+    chip_width: i32,
     limit: usize,
 }
 impl Typesetter {
@@ -85,6 +87,7 @@ impl Typesetter {
         }
         Self {
             dc,
+            chip_width: (faces.height as f64 * 1.55 * s.s).round() as i32,
             faces,
             max_width: ((width.max(24) as f64 * s.s).floor() as i32).max(1),
             limit: limit.max(1),
@@ -103,6 +106,8 @@ impl Typesetter {
             link,
             ..Default::default()
         };
+        // Do not decorate URL fragments or alter the original text for copy.
+        let mut chips = samples(if link { "" } else { s }).peekable();
         let mut pos = 0;
         let mut x = 0;
         let needles = term
@@ -139,11 +144,23 @@ impl Typesetter {
             if mark < marks.len() {
                 end = end.min(marks[mark].0);
             }
+            if let Some(&(at, color)) = chips.peek() {
+                if at == pos {
+                    chips.next();
+                    if !style.link && !self.sample(color, &mut x, &mut flow) {
+                        flow.more = true;
+                        return flow;
+                    }
+                }
+            }
+            if let Some(&(at, _)) = chips.peek() {
+                end = end.min(at);
+            }
             let mut run = style;
             if pos < end_mark {
                 end = end.min(end_mark);
-                run.ink = Some(0x442600);
-                run.fill = Some(0xffdc85);
+                run.ink = Some(Color::solid(0x442600));
+                run.fill = Some(Color::solid(0xffdc85));
             }
             let text = &s[pos..end];
             for piece in text.split_inclusive('\n') {
@@ -177,6 +194,25 @@ impl Typesetter {
             }
         }
         flow
+    }
+    fn sample(&self, color: Color, x: &mut i32, flow: &mut Flow) -> bool {
+        let width = self.chip_width.min(self.max_width / 3);
+        if *x > 0 && *x + width * 3 > self.max_width {
+            if flow.lines.len() >= self.limit {
+                return false;
+            }
+            flow.lines.push(vec![]);
+            *x = 0;
+        }
+        flow.lines.last_mut().unwrap().push(Run {
+            x: *x,
+            text: vec![],
+            width,
+            style: Style::default(),
+            sample: Some(color),
+        });
+        *x += width;
+        true
     }
     fn line(&self, text: &str, style: Style, x: &mut i32, flow: &mut Flow) -> bool {
         let dc = self.dc.raw();
@@ -236,6 +272,7 @@ impl Typesetter {
                         text: tail[..n].to_vec(),
                         width,
                         style,
+                        sample: None,
                     });
                     *x += width;
                     tail = &tail[n..];
