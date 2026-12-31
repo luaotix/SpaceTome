@@ -54,29 +54,58 @@ impl Default for Cleanup {
     }
 }
 
+/// Image and text budgets have different lower bounds. The order is also
+/// the row order in the launcher and in Policy::limits().
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CleanupKind {
+    Image,
+    Text,
+}
+impl CleanupKind {
+    pub const ALL: [Self; 2] = [Self::Image, Self::Text];
+
+    fn choices(self, field: Capacity) -> &'static [u32] {
+        let (values, min_image) = match field {
+            Capacity::Limit => (Cleanup::LIMITS, 256),
+            Capacity::Amount => (Cleanup::AMOUNTS, Cleanup::MIN_IMAGE_AMOUNT),
+        };
+        match self {
+            Self::Text => values,
+            Self::Image => &values[values.partition_point(|&v| v < min_image)..],
+        }
+    }
+}
+
 impl Cleanup {
+    const MIN_IMAGE_AMOUNT: u32 = 128;
     const LIMITS: &[u32] = &[
-        256, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 32768,
+        2, 4, 8, 16, 32, 64, 128, 256, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288,
+        16384, 32768,
     ];
     const AMOUNTS: &[u32] = &[
-        128, 150, 200, 256, 300, 400, 512, 768, 1024, 1536, 2048, 4096, 8192,
+        1, 2, 4, 8, 16, 32, 64, 128, 150, 200, 256, 300, 400, 512, 768, 1024, 1536, 2048, 4096,
+        8192,
     ];
-
-    fn valid(self) -> bool {
-        Self::LIMITS.contains(&self.limit_mib)
-            && Self::AMOUNTS.contains(&self.amount_mib)
+    fn valid(self, kind: CleanupKind) -> bool {
+        kind.choices(Capacity::Limit).contains(&self.limit_mib)
+            && kind.choices(Capacity::Amount).contains(&self.amount_mib)
             && self.amount_mib <= self.limit_mib / 2
     }
     fn is_default(&self) -> bool {
         *self == Self::default()
     }
-    /// Each batch must fit the largest supported entry without splitting
-    /// it. Leave at least as much space for the newer half of the history.
-    pub fn step(mut self, which: Capacity, increase: bool) -> Self {
+
+    /// Only the new, opt-in text amounts can be smaller than one entry.
+    pub fn small_text_batch(self) -> bool {
+        self.enabled && self.amount_mib < Self::MIN_IMAGE_AMOUNT
+    }
+
+    pub fn step(mut self, kind: CleanupKind, which: Capacity, increase: bool) -> Self {
+        let choices = kind.choices(which);
         let half = self.limit_mib / 2;
-        let (choices, value) = match which {
-            Capacity::Limit => (Self::LIMITS, &mut self.limit_mib),
-            Capacity::Amount => (Self::AMOUNTS, &mut self.amount_mib),
+        let value = match which {
+            Capacity::Limit => &mut self.limit_mib,
+            Capacity::Amount => &mut self.amount_mib,
         };
         let next = if increase {
             choices.iter().find(|&&n| n > *value)
@@ -89,14 +118,19 @@ impl Cleanup {
             }
         }
         if self.amount_mib > self.limit_mib / 2 {
-            self.amount_mib = Self::AMOUNTS
+            self.amount_mib = kind
+                .choices(Capacity::Amount)
                 .iter()
                 .copied()
                 .rev()
                 .find(|&n| n <= self.limit_mib / 2)
-                .unwrap_or(Self::AMOUNTS[0]);
+                .expect("each limit admits at least one batch");
         }
         self
+    }
+
+    fn valid_pair([image, text]: [Self; 2]) -> bool {
+        image.valid(CleanupKind::Image) && text.valid(CleanupKind::Text)
     }
 }
 
@@ -159,7 +193,7 @@ impl Policy {
         };
         let mut policy: Self = serde_json::from_slice(raw)?;
         policy.legacy_slots = None;
-        if !policy.limits().iter().all(|v| v.valid()) {
+        if !Cleanup::valid_pair(policy.limits()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "剪藏清理容量无效，已停止自动清理",
@@ -186,7 +220,7 @@ impl Policy {
         ]
     }
     pub fn set_limits(self, root: &Path, limits: [Cleanup; 2]) -> io::Result<Self> {
-        if !limits.iter().all(|v| v.valid()) {
+        if !Cleanup::valid_pair(limits) {
             return Err(io::Error::other("剪藏清理容量无效"));
         }
         let mut next = Self {
@@ -227,12 +261,16 @@ mod tests {
         let first = initial.set_limits(
             &root,
             [
-                initial.cleanup.step(Capacity::Amount, true),
+                initial
+                    .cleanup
+                    .step(CleanupKind::Image, Capacity::Amount, true),
                 initial.limits()[1],
             ],
         )?;
         assert!(!first.history && first.wenxia);
-        let cleanup = initial.cleanup.step(Capacity::Limit, true);
+        let cleanup = initial
+            .cleanup
+            .step(CleanupKind::Image, Capacity::Limit, true);
         assert!(initial
             .set_limits(&root, [cleanup, initial.limits()[1]])
             .is_err());
@@ -253,16 +291,69 @@ mod tests {
     }
 
     #[test]
+    fn small_text_presets_are_independent_and_round_trip() -> io::Result<()> {
+        use CleanupKind::{Image, Text};
+        let root = crate::test_output::root().join(space_platform::random_id()?);
+        std::fs::create_dir_all(root.join("Config/SpaceTome"))?;
+        bundle::consolidate(&root)?;
+        let policy = Policy::load(&root)?;
+        let [image, mut text] = policy.limits();
+        assert_eq!((text.limit_mib, text.amount_mib), (512, 128));
+        for limit in [256, 128, 64, 32, 16, 8, 4, 2, 2] {
+            text = text.step(Text, Capacity::Limit, false);
+            assert_eq!((text.limit_mib, text.amount_mib), (limit, limit / 2));
+            assert!(text.valid(Text));
+            assert_eq!(text.step(Text, Capacity::Amount, true), text);
+            assert_eq!(text.valid(Image), limit >= 256);
+        }
+        assert!(text.small_text_batch());
+        let saved = policy.set_limits(&root, [image, text])?;
+        assert_eq!(Policy::load(&root)?.limits(), [image, text]);
+        for invalid in [
+            [text, text],
+            [
+                image,
+                Cleanup {
+                    limit_mib: 1,
+                    ..text
+                },
+            ],
+            [
+                image,
+                Cleanup {
+                    amount_mib: 2,
+                    ..text
+                },
+            ],
+            [
+                image,
+                Cleanup {
+                    amount_mib: 0,
+                    ..text
+                },
+            ],
+        ] {
+            assert!(saved.set_limits(&root, invalid).is_err());
+            assert_eq!(Policy::load(&root)?, saved);
+        }
+        text.enabled = false;
+        assert!(!text.small_text_batch());
+        saved.set_limits(&root, [image, text])?;
+        assert_eq!(Policy::load(&root)?.limits(), [image, text]);
+        Ok(())
+    }
+
+    #[test]
     fn budget_choices_always_separate_the_thresholds() {
         let mut choice = Cleanup::default();
         assert_eq!((choice.limit_mib, choice.amount_mib), (1024, 200));
         for dir in [true, false] {
             for _ in 0..Cleanup::LIMITS.len() {
-                choice = choice.step(Capacity::Limit, dir);
+                choice = choice.step(CleanupKind::Image, Capacity::Limit, dir);
                 for inc in [false, true] {
                     for _ in 0..Cleanup::AMOUNTS.len() {
-                        choice = choice.step(Capacity::Amount, inc);
-                        assert!(choice.valid());
+                        choice = choice.step(CleanupKind::Image, Capacity::Amount, inc);
+                        assert!(choice.valid(CleanupKind::Image));
                         assert!(
                             choice.amount_mib as usize * 1024 * 1024
                                 > space_core::clip::MAX_CONTENT + space_core::clip::MAX_THUMB

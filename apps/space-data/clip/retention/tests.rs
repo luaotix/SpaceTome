@@ -88,6 +88,51 @@ fn one_unit_short_keeps_the_next_two_unit_image_and_all_newer_items() -> Result<
 }
 
 #[test]
+fn small_text_batch_only_takes_an_oversized_item_alone_and_keeps_the_newest() -> Result<()> {
+    let mut a = new()?;
+    let limits = Cleanup {
+        enabled: true,
+        limit_mib: 2,
+        amount_mib: 1,
+    };
+    let text = Allowance::for_budget(Class::Text, limits);
+    assert!(text.single_large_text);
+    assert!(!Allowance::for_budget(Class::Image, limits).single_large_text);
+    assert!(!Allowance::for_budget(Class::Text, Policy::default().limits()[1]).single_large_text);
+    let run = |a: &mut Archive| {
+        drain_with(
+            &mut a.db,
+            Class::Text,
+            2 * MIB,
+            text,
+            &mut None,
+            || Ok(true),
+            ordinary_bytes,
+        )
+    };
+    let kept = add(&mut a, 1, 32)?;
+    Archive::assign(&a.db, 255, kept)?;
+    let small = add(&mut a, 2, 8192)?;
+    let large = add(&mut a, 3, 3 * MIB as usize)?;
+    let other = add(&mut a, 4, 8192)?;
+    assert_eq!(run(&mut a)?, 1);
+    assert_eq!(ids(&a.db)?, [kept, large, other]);
+    assert!(a.pick(space_core::clip::Pick::Id(small))?.is_none());
+    assert_eq!(run(&mut a)?, 1);
+    assert_eq!(ids(&a.db)?, [kept, other]);
+    let newest = add(&mut a, 5, 2 * MIB as usize)?;
+    assert_eq!(run(&mut a)?, 1);
+    assert_eq!(run(&mut a)?, 0);
+    assert_eq!(ids(&a.db)?, [kept, newest]);
+    let next = add(&mut a, 6, 72)?;
+    assert_eq!(run(&mut a)?, 1);
+    assert_eq!(ids(&a.db)?, [kept, next]);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 72);
+    assert!(!a.db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+    Ok(())
+}
+
+#[test]
 fn new_copies_between_slices_do_not_expand_the_allowance() -> Result<()> {
     let mut a = new()?;
     for k in 1..=200 {

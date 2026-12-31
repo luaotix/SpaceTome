@@ -358,7 +358,7 @@ impl State {
                 Ok(policy)
             }
             Op::Budget(i, which, increase) => {
-                draft[i] = draft[i].step(which, increase);
+                draft[i] = draft[i].step(CleanupKind::ALL[i], which, increase);
                 draft[i].enabled = true;
                 Ok(policy)
             }

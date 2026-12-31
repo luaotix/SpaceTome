@@ -100,7 +100,11 @@ impl Painter<'_> {
         self.c.surface(Box2(257, 603, 592, 1), p.line, 0);
         self.label(
             Box2(256, 605, 380, 44),
-            "文字含富文本、链接和文件路径",
+            if draft[1].small_text_batch() {
+                "超出清理量的旧文字单独清理，保留最新一条"
+            } else {
+                "文字含富文本、链接和文件路径"
+            },
             13,
             p.soft,
         );
@@ -112,7 +116,7 @@ impl Painter<'_> {
         }
         self.label(
             Box2(242, 652, 625, 27),
-            "超限后永久删除整条记录，文匣、固定位置和已分组的内容始终保留。",
+            "超限后永久删除整条记录，文匣和独立存储中的内容始终保留。",
             13,
             p.soft,
         );
@@ -133,7 +137,7 @@ impl Painter<'_> {
         );
         for (dx, key, increase) in [(1, "−", false), (141, "+", true)] {
             let r = Box2(x + dx, y + 1, 34, 32);
-            if edit.step(which, increase) == edit {
+            if edit.step(CleanupKind::ALL[i], which, increase) == edit {
                 self.center(r, key, 14, p.rim);
             } else {
                 self.button(r, key, Op::Budget(i, which, increase));

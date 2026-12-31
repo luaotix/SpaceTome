@@ -1,8 +1,8 @@
 //! One host-owned popup for quick launch, dashboard and settings. It lives on
 //! Frame's STA. The existing tray, input engine and service own their actions.
 use space_storage::protection::{
-    Capacity, Cleanup, Policy as BackupPolicy, Scope as BackupScope, CLEANUP_IDLE_SECONDS,
-    PERSONAL_MINUTES, STATS_MINUTES,
+    Capacity, Cleanup, CleanupKind, Policy as BackupPolicy, Scope as BackupScope,
+    CLEANUP_IDLE_SECONDS, PERSONAL_MINUTES, STATS_MINUTES,
 };
 mod actions;
 mod catalog;

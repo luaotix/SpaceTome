@@ -1418,6 +1418,26 @@ def exercise():
         press(792,627)
         press(794,627)
         wait(lambda:policy_value()=={},'apply the default capacity with no per-module choices')
+        # Text goes down to 2 MiB / 1 MiB, images stop at 256 MiB / 128 MiB.
+        for _ in range(9):
+            press(349,580)
+        for _ in range(4):
+            press(349,532)
+        press(596,580)
+        assert policy_value()=={}
+        snapshot(panel,work,5,'profile-text-minimum.png','Host')
+        press(794,627)
+        minimum=dict(cleanup=dict(enabled=True,limit_mib=256,amount_mib=128),
+                     text_cleanup=dict(enabled=True,limit_mib=2,amount_mib=1))
+        wait(lambda:policy_value()==minimum,'independent image and text minimum')
+        press(488,580)
+        press(735,580)
+        press(692,627)
+        assert policy_value()==minimum
+        press(792,627)
+        press(794,627)
+        wait(lambda:policy_value()=={},'restore default without rewriting backup choices')
+        print('PASS independent minimum image 256/128 and text 2/1 MiB, cancel and restore')
         assert prefs()==persisted
         # A reveal aimed at a stale foreground must not focus the clipboard.
         _check(post(host,0x8000+322,423,0))

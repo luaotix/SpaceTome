@@ -6,7 +6,7 @@ use anyhow::{ensure, Context, Result};
 use rusqlite::{Connection, TransactionBehavior};
 use space_storage::{
     bundle,
-    protection::{Cleanup, Policy},
+    protection::{Cleanup, CleanupKind as Class, Policy},
 };
 use std::{
     path::{Path, PathBuf},
@@ -214,9 +214,8 @@ impl Maintenance {
             if !limit.enabled {
                 continue;
             }
-            let class = if i == 0 { Class::Image } else { Class::Text };
+            let class = Class::ALL[i];
             let high = u64::from(limit.limit_mib) * MIB;
-            let amount = u64::from(limit.amount_mib) * MIB;
             let mut running = state.draining[i].map(|(_, plan)| plan);
             if usage[i] < high && running.is_none() {
                 continue;
@@ -226,7 +225,7 @@ impl Maintenance {
                 db,
                 class,
                 high,
-                amount,
+                Allowance::for_budget(class, limit),
                 &mut running,
                 || Ok(!interrupted()),
                 |db, _| Ok(budget::totals(db)?[i]),
@@ -270,33 +269,41 @@ impl Maintenance {
 fn revision(db: &Connection) -> Result<i64> {
     Ok(db.query_row("PRAGMA data_version", [], |r| r.get(0))?)
 }
-#[derive(Clone, Copy)]
-enum Class {
-    Image,
-    Text,
+fn filter(class: Class) -> &'static str {
+    match class {
+        Class::Image => "kind=3",
+        Class::Text => "kind IN (0,1,2)",
+    }
 }
-impl Class {
-    fn filter(self) -> &'static str {
-        match self {
-            Self::Image => "kind=3",
-            Self::Text => "kind IN (0,1,2)",
+
+#[derive(Clone, Copy)]
+struct Allowance {
+    bytes: u64,
+    single_large_text: bool,
+}
+impl Allowance {
+    fn for_budget(class: Class, limit: Cleanup) -> Self {
+        Self {
+            bytes: u64::from(limit.amount_mib) * MIB,
+            single_large_text: class == Class::Text && limit.small_text_batch(),
         }
     }
 }
+
 #[cfg(test)]
 fn ordinary_bytes(db: &Connection, class: Class) -> Result<u64> {
     Ok(db.query_row(
         &format!(
             "SELECT coalesce(sum(bytes+length(thumb)),0) FROM items WHERE {ORDINARY} AND {}",
-            class.filter()
+            filter(class)
         ),
         [],
         |r| r.get(0),
     )?)
 }
 
-// The allowance is a hard ceiling for a sweep. Take only a chronological
-// prefix of whole items, never a newer, smaller item past one that cannot fit.
+// Strict byte-budget cases. Never skip an older item to fit a newer,
+// smaller item. Small text batches also exercise the standalone rule below.
 #[cfg(test)]
 fn drain(
     db: &mut Connection,
@@ -306,18 +313,30 @@ fn drain(
     active: &mut Option<Sweep>,
     proceed: impl FnMut() -> Result<bool>,
 ) -> Result<usize> {
-    drain_with(db, class, high, amount, active, proceed, ordinary_bytes)
+    drain_with(
+        db,
+        class,
+        high,
+        Allowance {
+            bytes: amount,
+            single_large_text: false,
+        },
+        active,
+        proceed,
+        ordinary_bytes,
+    )
 }
 
 fn drain_with(
     db: &mut Connection,
     class: Class,
     high: u64,
-    amount: u64,
+    allowance: Allowance,
     active: &mut Option<Sweep>,
     mut proceed: impl FnMut() -> Result<bool>,
     measure: impl Fn(&Connection, Class) -> Result<u64>,
 ) -> Result<usize> {
+    let amount = allowance.bytes;
     ensure!(amount > 0 && amount < high);
     let mut removed = 0;
     let mut measured = None;
@@ -347,7 +366,8 @@ fn drain_with(
         if revision(&tx)? != version {
             continue;
         }
-        let batch = oldest(&tx, class, room)?;
+        let standalone = allowance.single_large_text && room == amount && total >= high;
+        let batch = oldest(&tx, class, room, standalone)?;
         if batch.is_empty() {
             *active = None;
             break;
@@ -367,7 +387,7 @@ fn drain_with(
         total = total.checked_sub(freed).context("剪藏容量异常")?;
         tx.commit()?;
         removed += batch.len();
-        sweep.remaining -= freed;
+        sweep.remaining = sweep.remaining.saturating_sub(freed);
         if sweep.remaining == 0 || total <= sweep.floor {
             *active = None;
             break;
@@ -377,11 +397,11 @@ fn drain_with(
     Ok(removed)
 }
 
-fn oldest(db: &Connection, class: Class, needed: u64) -> Result<Vec<(i64, u64)>> {
+fn oldest(db: &Connection, class: Class, needed: u64, standalone: bool) -> Result<Vec<(i64, u64)>> {
     let mut q = db.prepare_cached(&format!(
         "SELECT id,bytes+length(thumb) FROM items WHERE {ORDINARY} AND {}
          ORDER BY recent ASC,id ASC LIMIT 128",
-        class.filter()
+        filter(class)
     ))?;
     let mut rows = q.query([])?;
     let mut batch = Vec::new();
@@ -390,6 +410,11 @@ fn oldest(db: &Connection, class: Class, needed: u64) -> Result<Vec<(i64, u64)>>
         let (id, size): (i64, u64) = (row.get(0)?, row.get(1)?);
         ensure!(size > 0, "剪藏内容大小无效");
         if size > needed - freed {
+            // A large HTML payload could otherwise block every future sweep.
+            // Only as the entire batch, and never the latest ordinary text.
+            if standalone && batch.is_empty() && rows.next()?.is_some() {
+                batch.push((id, size));
+            }
             break;
         }
         batch.push((id, size));
