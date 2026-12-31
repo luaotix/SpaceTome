@@ -26,10 +26,11 @@ pub(crate) fn host_scope(id: u8) -> Scope {
 }
 
 // Indices are the on-disk SpaceClip key positions, never statistics IDs.
-pub(crate) const REVEALS: [(usize, u16); 3] = [
+pub(crate) const REVEALS: [(usize, u16); 4] = [
     (0, commands::CLIP),
     (9, commands::CLIP_EMOJI),
     (10, commands::CLIP_SYMBOLS),
+    (11, commands::CLIP_KAOMOJI),
 ];
 pub(crate) fn clip_scope(index: usize) -> Scope {
     if REVEALS.iter().any(|&(i, _)| i == index) {

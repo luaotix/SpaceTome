@@ -22,13 +22,25 @@ impl State {
         let page = &self.history.page;
         let q = &self.history.query;
         let active = self.picker.as_ref().map(|p| p.tab);
-        let b = B(if tiny { 9 } else { 16 }, 13, 34, 34);
+        let compact = a < 150;
+        let b = B(if compact { 9 } else { 14 }, 13, 34, 34);
         c.rect(b, PRIMARY, 10);
         c.icon(b, "\u{e77f}", 19, ON_PRIMARY);
         c.hit(b, Op::Collapse);
         if !tiny {
-            c.text(B(60, 7, a - 91, 46), "剪藏", 20, INK, true);
-            c.glyph(B(a - 39, 15, 28, 30), Op::Collapse, "\u{e89f}", MUTED);
+            let start = b.0 + 40;
+            let collapse = a >= 132;
+            c.fit(
+                B(start, 7, a - start - if collapse { 36 } else { 6 }, 46),
+                "剪藏",
+                20,
+                INK,
+                true,
+                DT_LEFT,
+            );
+            if collapse {
+                c.glyph(B(a - 34, 15, 28, 30), Op::Collapse, "\u{e89f}", MUTED);
+            }
         }
         for i in self.history.group_row
             ..self
@@ -49,11 +61,12 @@ impl State {
                 ),
                 6 => (Op::Tools(Tab::Emoji), "表情", "\u{e899}", None),
                 7 => (Op::Tools(Tab::Symbols), "符号", "Ω", None),
-                8 => (Op::Favorites, "文匣", "\u{e734}", Some(page.stars)),
-                9 => (Op::Important, "重点收藏", "\u{e735}", Some(page.important)),
-                10 => (Op::Untagged, "未分类", "\u{e8ec}", Some(page.untagged)),
+                8 => (Op::Tools(Tab::Kaomoji), "颜文字", "^_^", None),
+                9 => (Op::Favorites, "文匣", "\u{e734}", Some(page.stars)),
+                10 => (Op::Important, "收藏", "\u{e735}", Some(page.important)),
+                11 => (Op::Untagged, "未分类", "\u{e8ec}", Some(page.untagged)),
                 _ => {
-                    let (key, name, n) = &page.labels[i - 11];
+                    let (key, name, n) = &page.labels[i - layout::LABEL_START];
                     (Op::Label(*key), name.as_str(), "\u{f12b}", Some(*n))
                 }
             };
@@ -77,16 +90,18 @@ impl State {
             };
             let row = self.group_box(i - self.history.group_row);
             let B(x, y, w, h) = row;
-            if matches!(i, 5 | 8) && i != self.history.group_row {
+            if matches!(i, 5 | 9) && i != self.history.group_row {
                 c.rect(B(x + 9, y - 2, w - 18, 1), RULE, 0);
             }
             let hot = c.hit(row, op);
             if selected || hot {
                 c.rect(row, if selected { SELECT } else { HOVER }, 8);
             }
-            let major = matches!(i, 0 | 5 | 6 | 7 | 8);
+            let major = matches!(i, 0 | 5..=9);
             let icon_x = if tiny {
                 x + (w - 26) / 2
+            } else if compact {
+                x + if major { 0 } else { 6 }
             } else if major {
                 x + 6
             } else {
@@ -99,7 +114,9 @@ impl State {
             } else {
                 MUTED
             };
-            if i == 7 {
+            if i == 8 {
+                c.fit(B(icon_x - 1, y, 28, h), icon, 12, shade, true, DT_CENTER);
+            } else if i == 7 {
                 c.center(B(icon_x, y, 26, h), icon, 17, shade, false);
             } else {
                 c.icon(
@@ -110,16 +127,24 @@ impl State {
                 );
             }
             if !tiny {
-                let left = icon_x + 29;
-                let mut right = x + w - 8;
-                if i == 8 {
+                let left = icon_x
+                    + if i == 8 {
+                        30
+                    } else if compact {
+                        26
+                    } else {
+                        29
+                    };
+                let mut right = x + w - if compact { 4 } else { 8 };
+                if i == 9 {
                     c.glyph(B(right - 22, y + 4, 26, 26), Op::NewLabel, "\u{e710}", TEAL);
                     right -= 23;
                 }
                 if let Some(count) = count {
                     let digits = count.to_string();
                     let cw = (digits.len() as i32 * (self.style.ui / 2 + 2) + 4).min(w / 3);
-                    if right - left > cw + 40 {
+                    let need = title.chars().count().min(5) as i32 * 13 + 3;
+                    if right - left >= cw + 4 + need {
                         c.label(
                             B(right - cw, y, cw, h),
                             &digits,
@@ -131,12 +156,13 @@ impl State {
                         right -= cw + 4;
                     }
                 }
-                c.text(
+                c.fit(
                     B(left, y, right - left, h),
                     title,
                     if major { 14 } else { 13 },
                     if selected { TEAL } else { INK },
-                    selected || i == 8,
+                    selected || i == 9,
+                    DT_LEFT,
                 );
             }
         }
@@ -149,8 +175,16 @@ impl State {
             let add = B(11, h - 46, a - 22, 35);
             let hot = c.hit(add, Op::NewPhrase);
             c.border(add, if hot { HOVER } else { WHITE }, RULE, 8);
-            c.icon(B(19, h - 46, 26, 35), "\u{e710}", 13, TEAL);
-            c.text(B(50, h - 46, a - 66, 35), "新建短语", 13, TEAL, true);
+            let x = if compact { 14 } else { 19 };
+            c.icon(B(x, h - 46, 23, 35), "\u{e710}", 13, TEAL);
+            c.fit(
+                B(x + 25, h - 46, a - x - 40, 35),
+                "新建短语",
+                13,
+                TEAL,
+                true,
+                DT_CENTER,
+            );
         }
     }
 
@@ -273,10 +307,10 @@ impl State {
                 (CardOp::Copy, "\u{e8c8}"),
                 (CardOp::Star, if e.star { "\u{e735}" } else { "\u{e734}" }),
             ];
-            if w >= 446 {
+            if e.manual && w >= 446 {
                 ops.push((CardOp::Edit, "\u{e70f}"));
             }
-            if w >= 510 {
+            if w >= (if e.manual { 510 } else { 446 }) {
                 ops.push((CardOp::Delete, "\u{e74d}"));
             }
             for (op, icon) in ops {
@@ -470,7 +504,7 @@ impl State {
         for (op, icon) in [
             (Op::Unselect, "\u{e711}"),
             (Op::More, "\u{e712}"),
-            (Op::Groups, "\u{f12b}"),
+            (Op::Groups, "\u{e734}"),
             (Op::Copy, "\u{e8c8}"),
             (Op::Delete, "\u{e74d}"),
         ] {
@@ -501,17 +535,29 @@ impl State {
         } else if !prefs.statistics {
             "剪贴板统计已关闭".into()
         } else if let Some([copy, paste]) = self.history.today {
-            format!("今日复制 {copy}   粘贴 {paste}")
+            if room >= 433 {
+                format!("剪贴板统计 · 今日复制 {copy}  粘贴 {paste}")
+            } else {
+                format!("今日复制 {copy}  粘贴 {paste}")
+            }
         } else {
             "剪贴板统计".into()
         };
-        let width = (room * 55 / 100).clamp(165, 270);
+        let width = (room * 58 / 100).clamp(165, 304);
         let r = B(a + 8, y + 4, width, 30);
         if c.hit(r, Op::Report) {
             c.rect(r, SELECT, 7);
         }
         c.icon(B(a + 12, y, 21, FOOTER), "\u{e9d2}", 14, TEAL);
-        c.text(B(a + 38, y, width - 32, FOOTER), &stats, 12, TEAL, false);
+        c.fit(
+            B(a + 38, y, width - 48, FOOTER),
+            &stats,
+            12,
+            TEAL,
+            false,
+            DT_LEFT,
+        );
+        c.icon(B(a + width - 16, y, 20, FOOTER), "\u{e76c}", 11, TEAL);
         let n = if p.total > PAGE {
             format!(
                 "{} / {} 页",

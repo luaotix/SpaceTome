@@ -25,6 +25,7 @@ impl State {
         let prefs = super::super::settings();
         let content = match op {
             Op::Select(_) => return,
+            Op::CategoryDivider => Content::new("拖动调整分类栏宽度").detail("双击恢复默认宽度"),
             Op::Divider => Content::new("拖动调整侧栏宽度").detail("双击恢复默认宽度"),
             Op::Report => {
                 Content::new("在迹录中查看剪贴板统计").detail("包含可识别的快捷键粘贴估算")
@@ -39,19 +40,27 @@ impl State {
             Op::Card(id, action) => {
                 use super::actions::CardOp::*;
                 Content::new(match action {
-                    Star => "收藏或移出文匣",
+                    Star => {
+                        if self.item().is_some_and(|e| e.id == id && e.star) {
+                            "管理文匣分组"
+                        } else {
+                            "收藏到文匣"
+                        }
+                    }
                     Copy => "复制",
                     Paste => "粘贴",
                     Delete => self.remove_text().0,
                     Source => "只看此来源",
                     Preview => "完整预览",
                     More => "更多操作",
-                    Edit => "编辑文字或标题",
+                    Edit => "编辑短语",
                     Expand if self.cards.expanded == id => "收起内容",
                     Expand => "展开更多行",
                 })
             }
             Op::Tab(n) => Content::new(["历史记录", "文字", "图片", "链接", "文件"][n as usize]),
+            Op::Face(op) => Content::new(op.label()),
+            Op::FaceMenu => Content::new("管理分组和颜文字"),
             Op::Cell(i) => {
                 let Some(p) = self.picker.as_ref() else {
                     return;
@@ -60,11 +69,16 @@ impl State {
                     return;
                 };
                 let Some(item) = p.glyph(choice) else { return };
-                Content::new(item.name).detail(if p.can_expand(choice) {
-                    "单击输入，右键选择肤色"
+                if p.tab == Tab::Kaomoji {
+                    Content::new(p.value(choice).unwrap_or_default())
+                        .detail("单击输入，右键复制或删除")
                 } else {
-                    "单击输入，右键选中后可复制"
-                })
+                    Content::new(item.name).detail(if p.can_expand(choice) {
+                        "单击输入，右键选择肤色"
+                    } else {
+                        "单击输入，右键选中后可复制"
+                    })
+                }
             }
             Op::Category(i) => {
                 let Some(p) = self.picker.as_ref().filter(|p| i < p.groups()) else {
@@ -82,8 +96,7 @@ impl State {
             Op::EditPhrase => Content::new("编辑短语").keys("Ctrl + E"),
             Op::NewPhrase => Content::new("新建文匣短语").keys("Ctrl + N"),
             Op::NewLabel => Content::new("新建文匣分组").keys("Ctrl + Shift + N"),
-            Op::Tags => Content::new("添加或移除文匣分组"),
-            Op::Mark => Content::new("切换重点收藏"),
+            Op::Mark => Content::new("切换收藏标记"),
             Op::Export => Content::new("将选中的图片导出到文件夹"),
             Op::Unselect => Content::new("取消多选").keys("Esc"),
             Op::Variants => Content::new("选择肤色").keys("Space"),
@@ -100,12 +113,11 @@ impl State {
             } else {
                 "收藏到文匣"
             }),
-            Op::Groups => Content::new("加入或移出分组"),
+            Op::Groups => Content::new("收藏到文匣"),
             Op::More => Content::new("独立存储与更多操作"),
             Op::Delete => Content::new(self.remove_text().0)
                 .keys("Delete")
                 .detail(self.remove_text().1),
-            Op::Rename => Content::new("修改标题"),
             Op::Up => Content::new("上一页"),
             Op::Down => Content::new("下一页"),
             Op::Prefs => Content::new("剪藏设置")
@@ -127,6 +139,7 @@ impl State {
             }
             Op::History | Op::Tools(_) | Op::Favorites => {
                 let (name, key) = match op {
+                    Op::Tools(Tab::Kaomoji) => (Tab::Kaomoji.title(), String::new()),
                     Op::Tools(tab) => (
                         tab.title(),
                         prefs
@@ -216,9 +229,9 @@ impl State {
         if self.busy || self.editor.writing {
             return;
         }
-        if self.splitting {
+        if let Some(divider) = self.splitting {
             if msg == WM_LBUTTONUP || (msg == WM_MOUSEMOVE && flags & 1 == 0) {
-                self.splitting = false;
+                self.splitting = None;
                 unsafe {
                     if GetCapture() == self.hwnd() {
                         ReleaseCapture();
@@ -227,6 +240,15 @@ impl State {
                 self.layout();
                 self.save_geometry(false);
             } else if msg == WM_MOUSEMOVE {
+                if divider == Op::CategoryDivider {
+                    let a = self.sides().0;
+                    let value = Grid::category(a, self.w, x - a);
+                    if value != self.category_width {
+                        self.category_width = value;
+                        self.layout();
+                    }
+                    return;
+                }
                 let value = layout::sidebar(self.w, x);
                 if value != self.sidebar {
                     self.sidebar = value;
@@ -301,8 +323,12 @@ impl State {
         }
         let Some(op) = hit else { return };
         match msg {
-            WM_LBUTTONDBLCLK if op == Op::Divider => {
-                self.sidebar = layout::DEFAULT_NAV;
+            WM_LBUTTONDBLCLK if matches!(op, Op::Divider | Op::CategoryDivider) => {
+                if op == Op::Divider {
+                    self.sidebar = layout::DEFAULT_NAV;
+                } else {
+                    self.category_width = layout::DEFAULT_CATEGORY;
+                }
                 self.layout();
                 self.save_geometry(false);
             }
@@ -314,8 +340,8 @@ impl State {
                     self.run(Op::Paste);
                 }
             }
-            WM_LBUTTONDOWN if op == Op::Divider => {
-                self.splitting = true;
+            WM_LBUTTONDOWN if matches!(op, Op::Divider | Op::CategoryDivider) => {
+                self.splitting = Some(op);
                 unsafe {
                     SetCapture(self.hwnd());
                 }
@@ -336,6 +362,15 @@ impl State {
                         SetFocus(self.hwnd());
                     }
                     self.pick_cell(i, true);
+                    if self.picker.as_ref().is_some_and(|p| p.book.is_some()) {
+                        self.open_menu(menu::KindOfMenu::FaceCell, (x, y), None);
+                    }
+                }
+                Op::Category(i)
+                    if i > 0 && self.picker.as_ref().is_some_and(|p| p.book.is_some()) =>
+                {
+                    self.choose_category(i);
+                    self.open_menu(menu::KindOfMenu::FaceGroup, (x, y), None);
                 }
                 Op::Label(id) => self.open_menu(menu::KindOfMenu::Label(id), (x, y), None),
                 Op::Favorites => self.open_menu(menu::KindOfMenu::Collection, (x, y), None),
@@ -377,7 +412,9 @@ impl State {
                 .min(self.nav_count().saturating_sub(self.group_rows()));
         } else if self.picker.is_some() {
             self.picker_scroll(
-                x < ((self.sides().0 + 140) as f64 * self.s) as i32,
+                x < ((self.sides().0 + Grid::category(self.sides().0, self.w, self.category_width))
+                    as f64
+                    * self.s) as i32,
                 step,
                 false,
             );
@@ -497,11 +534,9 @@ impl State {
                 self.run(if shift { Op::NewLabel } else { Op::NewPhrase });
             }
             69 if ctrl && !self.multiple() => self.run(Op::EditPhrase),
-            VK_F2 if !self.multiple() => self.run(if self.item().is_some_and(|e| e.manual) {
-                Op::EditPhrase
-            } else {
-                Op::Rename
-            }),
+            VK_F2 if !self.multiple() && self.item().is_some_and(|e| e.manual) => {
+                self.run(Op::EditPhrase)
+            }
             70 if ctrl => self.run(Op::Focus),
             67 if ctrl && hwnd == self.hwnd() => self.run(Op::Copy),
             VK_RETURN => self.run(if ctrl { Op::PastePlain } else { Op::Paste }),

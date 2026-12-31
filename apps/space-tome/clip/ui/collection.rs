@@ -2,7 +2,7 @@
 use super::*;
 impl State {
     pub(super) fn nav_count(&self) -> usize {
-        self.history.page.labels.len() + 11
+        self.history.page.labels.len() + layout::LABEL_START
     }
     pub(super) fn collect_to(&mut self, shelf: Shelf) {
         if self.batch.pending.is_some() {
@@ -125,6 +125,11 @@ impl State {
                 }
                 self.note("短语已保存");
             }
+            Some(Prompt::CollectNew) => {
+                self.clear_marks();
+                self.refresh();
+                self.note("已收藏到新分组");
+            }
             Some(Prompt::Label(0)) => {
                 self.shelf(Shelf::Label(id as u32));
                 self.note("已新建文匣分组");
@@ -149,7 +154,7 @@ impl State {
             .map_or(&self.history.query.shelf, |r| &r.0)
         {
             Shelf::Slots => ("清空独立位置", "只清空关联位置，历史记录和文匣内容保留"),
-            Shelf::Important => ("取消重点收藏", "保留文匣内容、分组和历史记录"),
+            Shelf::Important => ("取消收藏", "保留文匣内容、分组和历史记录"),
             Shelf::Group(_) | Shelf::Label(_) => {
                 ("移出当前分组", "仅移出此分组，保留历史记录和文匣内容")
             }

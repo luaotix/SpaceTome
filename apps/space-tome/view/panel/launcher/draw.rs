@@ -273,9 +273,10 @@ impl Painter<'_> {
                     catalog::CLIP_KEYS => ("keys", self.p.strong),
                     catalog::SNIPPET_PREFS => ("drawer", self.p.strong),
                     catalog::PICK_COLOR | catalog::COLOR_STUDIO => ("palette", self.p.active()),
-                    catalog::CLIP | catalog::CLIP_EMOJI | catalog::CLIP_SYMBOLS => {
-                        ("drawer", self.p.strong)
-                    }
+                    catalog::CLIP
+                    | catalog::CLIP_EMOJI
+                    | catalog::CLIP_SYMBOLS
+                    | catalog::CLIP_KAOMOJI => ("drawer", self.p.strong),
                     catalog::MIXER => ("mix", self.p.strong),
                     view::APP_NETWORK | view::APP_HISTORY | catalog::TRAFFIC | catalog::ADAPTER => {
                         ("network", self.p.strong)
@@ -286,6 +287,7 @@ impl Painter<'_> {
                     catalog::STORAGE => ("database", self.p.strong),
                     catalog::HOTKEY | catalog::KEY_MODES => ("keys", self.p.blue),
                     catalog::WRITING => ("pen", self.p.blue),
+                    catalog::CLIP_STATS => ("drawer", self.p.blue),
                     catalog::SOUND_HISTORY => ("mix", self.p.blue),
                     view::APPEARANCE => ("palette", self.p.strong),
                     view::KEY_VIEW => ("bars", self.p.blue),

@@ -113,7 +113,49 @@ impl Canvas {
         } else {
             self.style.size(size)
         };
-        let key = (size, bold, symbol, digits);
+        self.paint_label(b, text, (size, bold, symbol, digits), color, align);
+    }
+    // Only compact controls reduce the chosen UI size. Measure the actual
+    // face at this DPI; never shrink list text or the user's editor font.
+    pub(super) fn fit(&mut self, b: B, text: &str, size: i32, color: u32, bold: bool, align: u32) {
+        if self.dc == 0 || b.2 <= 0 || text.is_empty() {
+            return;
+        }
+        let mut px = self.style.size(size);
+        let rect = b.rect(self.s);
+        let units = wide(text);
+        while px > 12 {
+            let font = self
+                .fonts
+                .entry((px, bold, false, false))
+                .or_insert_with(|| self.style.font(self.s, px, bold, false));
+            let mut measured: SIZE = unsafe { zeroed() };
+            unsafe {
+                let _selected = Selection::select(self.dc, font.raw());
+                if GetTextExtentPoint32W(
+                    self.dc,
+                    units.as_ptr(),
+                    (units.len() - 1) as i32,
+                    &mut measured,
+                ) == 0
+                    || measured.cx <= rect.right - rect.left - 2
+                {
+                    break;
+                }
+            }
+            px -= 1;
+        }
+        self.paint_label(b, text, (px, bold, false, false), color, align);
+    }
+    fn paint_label(
+        &mut self,
+        b: B,
+        text: &str,
+        key: (i32, bool, bool, bool),
+        color: u32,
+        align: u32,
+    ) {
+        let (size, bold, symbol, digits) = key;
         let s = self.s;
         unsafe {
             let font = self.fonts.entry(key).or_insert_with(|| {

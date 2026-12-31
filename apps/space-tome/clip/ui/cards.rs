@@ -20,42 +20,12 @@ pub(super) const FRAME: i32 = 47;
 pub(super) const ACTIONS: i32 = 25;
 pub(super) const TITLE: i32 = 24;
 
-/// A renamed record or a picture copied as a file needs its own heading.
+/// Only photos copied from a file need a separate filename.
 /// The default title already occurs in the content or in the measurements.
 pub(super) fn caption(e: &Entry) -> bool {
-    if e.title.is_empty() || e.manual {
-        return false;
-    }
-    match e.kind {
-        Kind::Image => e.title != format!("图片  {} × {}", e.width, e.height),
-        Kind::Files => {
-            let head = e
-                .body
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or_default();
-            let name: String = head.chars().take(150).collect();
-            if e.paths > 1 {
-                e.title != format!("{} 项 · {name}", e.paths)
-            } else {
-                e.title != name
-            }
-        }
-        _ => {
-            !e.body.is_empty()
-                && !e.title.chars().eq(e
-                    .body
-                    .lines()
-                    .map(str::trim)
-                    .find(|s| !s.is_empty())
-                    .unwrap_or_default()
-                    .chars()
-                    .take(150))
-        }
-    }
+    e.kind == Kind::Image
+        && !e.title.is_empty()
+        && e.title != format!("图片  {} × {}", e.width, e.height)
 }
 impl Deck {
     pub fn rows(&self, start: usize, h: i32) -> usize {
@@ -221,7 +191,7 @@ impl State {
         self.request_card();
     }
     pub(super) fn request_card(&mut self) {
-        if !self.list_view() || self.splitting {
+        if !self.list_view() || self.splitting.is_some() {
             return;
         }
         let ids = self

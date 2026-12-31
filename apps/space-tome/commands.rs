@@ -29,6 +29,8 @@ pub(crate) const CLIP: u16 = 423;
 pub(crate) const CLIP_EMOJI: u16 = 424;
 pub(crate) const CLIP_SYMBOLS: u16 = 425;
 pub(crate) const CLIP_KEYS: u16 = 426;
+pub(crate) const CLIP_KAOMOJI: u16 = 427;
+pub(crate) const CLIP_STATS: u16 = 428;
 pub(crate) const PICK_COLOR: u16 = 55;
 
 pub(crate) const GLOBALS: [u8; 13] = [
@@ -153,9 +155,9 @@ commands![
         "我的收藏 收藏 剪藏 wenxia wx 短语 常用语 snippets",
     ),
     (NEW_SNIPPET, "snippets.new", "新建短语", "文匣 剪藏 添加短语 新建收藏短语"),
-    (FAVORITES, "snippets.favorites", "重点收藏", "文匣收藏 收藏短语 星标短语"),
+    (FAVORITES, "snippets.favorites", "收藏", "重点收藏 文匣收藏 收藏短语 星标短语"),
     (SNIPPET_PREFS, "snippets.settings", "剪藏设置", "文匣设置 短语设置 剪藏字号 剪藏字体 剪藏应用范围"),
-    (CLIP_KEYS, "clip.keys", "剪藏快捷键", "文匣快捷键 表情快捷键 符号快捷键 历史粘贴 独立存储快捷键"),
+    (CLIP_KEYS, "clip.keys", "剪藏快捷键", "文匣快捷键 表情快捷键 符号快捷键 颜文字快捷键 历史粘贴 独立存储快捷键"),
     (WORD, "word", "按词移动", "切换 按词移动 键控"),
     (EXPAND, "expand", "概览", "今日概览 主面板 展开 数据面板"),
     (THIRD, "candidate", "右空格第三候选", "切换 第三候选 键控"),
@@ -174,6 +176,8 @@ commands![
     ),
     (CLIP_EMOJI, "clip.emoji", "表情", "emoji 表情输入 表情符号"),
     (CLIP_SYMBOLS, "clip.symbols", "符号", "symbol 特殊符号 标点 数学符号"),
+    (CLIP_KAOMOJI, "clip.kaomoji", "颜文字", "kaomoji 文字符号 文字表情 颜表情"),
+    (CLIP_STATS,"clip.stats","剪贴板统计","剪藏统计 剪贴板活动 复制粘贴 来源去向 迹录 clipboard"),
 ];
 
 /// Real commands are independent of which gesture (if any) invokes them.

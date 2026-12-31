@@ -4,7 +4,9 @@ use super::{Op, Prompt, State, B};
 
 pub(super) const FOOTER: i32 = 38;
 pub(super) const ICONS: i32 = 52;
-pub(super) const DEFAULT_NAV: i32 = 176;
+pub(super) const DEFAULT_NAV: i32 = 148;
+pub(super) const LABEL_START: usize = 12;
+pub(super) const DEFAULT_CATEGORY: i32 = 156;
 pub(super) const LIST_TOP: i32 = 69;
 const GROUP_TOP: i32 = 61;
 const GROUP_HEIGHT: i32 = 37;
@@ -16,10 +18,10 @@ pub(super) fn scale(width: i32, height: i32, dpi: u32) -> f64 {
         .max(0.45)
 }
 pub(super) fn sidebar(width: i32, desired: i32) -> i32 {
-    if desired < 106 || width < 565 {
+    if desired < 106 || width < 524 {
         ICONS
     } else {
-        desired.clamp(140, 320).min(width - 412)
+        desired.clamp(112, 320).min(width - 412)
     }
 }
 pub(super) struct HistoryLayout {
@@ -176,6 +178,8 @@ mod tests {
         assert_eq!(sidebar(760, 176), 176);
         assert_eq!(sidebar(460, 320), 52);
         assert_eq!(sidebar(760, 91), 52);
+        assert_eq!(sidebar(524, 176), 112);
+        assert_eq!(sidebar(760, 109), 112);
         assert_eq!(sidebar(1200, 555), 320);
         for w in [460, 570, 760, 1460] {
             for desired in [52, 176, 320] {

@@ -11,6 +11,7 @@ mod cards;
 mod collection;
 mod edit;
 mod events;
+mod faces;
 mod flow;
 mod handoff;
 mod history;
@@ -26,6 +27,7 @@ mod window;
 
 use super::{
     catalog::Tab,
+    kaomoji::{self, Manage},
     media::Pixels,
     native::{self, Output, Target},
     settings::{self, Key},

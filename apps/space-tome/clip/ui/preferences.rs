@@ -23,7 +23,7 @@ impl Section {
     }
     pub fn rows(self) -> &'static [usize] {
         match self {
-            Self::Keys => &[0, 9, 10, 1, 2],
+            Self::Keys => &[0, 9, 10, 11, 1, 2],
             Self::Slots => &[3, 4, 5, 6, 7, 8],
             _ => &[],
         }

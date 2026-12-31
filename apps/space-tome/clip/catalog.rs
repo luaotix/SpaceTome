@@ -1,6 +1,6 @@
 //! QcClip categories and CLDR names, prepared offline by scripts/clip-catalog.cjs.
 //! Keep glyph sequences intact (including VS16, ZWJ and skin modifiers).
-use std::sync::OnceLock;
+use std::{borrow::Cow, sync::OnceLock};
 
 pub const EMOJI: &[&str] = &[
     "表情与情感",
@@ -29,12 +29,14 @@ pub const SYMBOLS: &[&str] = &[
 pub enum Tab {
     Emoji,
     Symbols,
+    Kaomoji,
 }
 
+#[derive(Clone)]
 pub struct Item {
     pub category: usize,
     pub name: &'static str,
-    pub glyphs: Vec<&'static str>,
+    pub glyphs: Vec<Cow<'static, str>>,
     pub tile: usize,
     search: String,
 }
@@ -43,19 +45,28 @@ impl Tab {
         match self {
             Self::Emoji => "表情",
             Self::Symbols => "符号",
+            Self::Kaomoji => "颜文字",
         }
     }
     pub fn categories(self) -> &'static [&'static str] {
         match self {
             Self::Emoji => EMOJI,
             Self::Symbols => SYMBOLS,
+            Self::Kaomoji => &[
+                "开心", "喜欢", "招呼", "加油", "安慰", "难过", "生气", "惊讶", "疑惑", "无奈",
+                "动物", "日常",
+            ],
         }
     }
     pub fn items(self) -> &'static [Item] {
         static FACES: OnceLock<Vec<Item>> = OnceLock::new();
+        static KAOMOJI: OnceLock<Vec<Item>> = OnceLock::new();
         static SIGNS: OnceLock<Vec<Item>> = OnceLock::new();
         match self {
             Self::Emoji => FACES.get_or_init(|| self.parse(include_str!("catalog/emoji.tsv"))),
+            Self::Kaomoji => {
+                KAOMOJI.get_or_init(|| self.parse(include_str!("catalog/kaomoji.tsv")))
+            }
             Self::Symbols => SIGNS.get_or_init(|| self.parse(include_str!("catalog/symbols.tsv"))),
         }
     }
@@ -67,7 +78,7 @@ impl Tab {
                 let category = words.next()?.parse::<usize>().ok()?;
                 let name = words.next()?;
                 let terms = words.next()?;
-                let glyphs: Vec<_> = words.collect();
+                let glyphs: Vec<_> = words.map(Cow::Borrowed).collect();
                 let cp = glyphs.first()?.chars().next()?;
                 let group = self.categories().get(category)?;
                 let search = format!("{name} {terms} {group} u+{:04x}", cp as u32).to_lowercase();
@@ -84,8 +95,14 @@ impl Tab {
             .collect()
     }
     pub fn find(self, glyph: &str) -> Option<Choice> {
-        self.items().iter().enumerate().find_map(|(index, item)| {
-            let variant = item.glyphs.iter().position(|&g| g == glyph)?;
+        Choice::find(self.items(), glyph)
+    }
+}
+
+impl Choice {
+    pub fn find(items: &[Item], glyph: &str) -> Option<Self> {
+        items.iter().enumerate().find_map(|(index, item)| {
+            let variant = item.glyphs.iter().position(|g| g == glyph)?;
             Some(Choice { index, variant })
         })
     }
@@ -102,6 +119,22 @@ impl Choice {
     }
 }
 impl Item {
+    pub fn custom(category: usize, group: &str, face: &str) -> Self {
+        Self {
+            category,
+            name: "自定义颜文字",
+            glyphs: vec![Cow::Owned(face.to_owned())],
+            tile: 0,
+            search: format!("自定义 {group} {face}").to_lowercase(),
+        }
+    }
+    pub fn in_group(&self, group: &str) -> Self {
+        let mut item = self.clone();
+        item.search.push(' ');
+        item.search.push_str(&group.to_lowercase());
+        item
+    }
+
     pub fn matches(&self, words: &[&str]) -> bool {
         words
             .iter()
@@ -146,13 +179,17 @@ mod tests {
     #[test]
     fn catalog_and_embedded_tiles_match() {
         let mut tile = 0;
-        for (tab, count) in [(Tab::Emoji, 1644), (Tab::Symbols, 2128)] {
+        for (tab, count) in [
+            (Tab::Emoji, 1644),
+            (Tab::Symbols, 2128),
+            (Tab::Kaomoji, 164),
+        ] {
             let mut seen = std::collections::HashSet::new();
             assert_eq!(tab.items().len(), count);
             for item in tab.items() {
                 assert!(!item.name.is_empty());
                 assert!(item.category < tab.categories().len());
-                for &glyph in &item.glyphs {
+                for glyph in &item.glyphs {
                     assert!(!glyph.is_empty() && !glyph.contains(char::is_control));
                     assert!(seen.insert(glyph));
                     if tab == Tab::Emoji {

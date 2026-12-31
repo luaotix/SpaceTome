@@ -6,6 +6,9 @@ use crate::clip::{
 
 pub(super) struct Picker {
     pub tab: Tab,
+    pub book: Option<kaomoji::Book>,
+    pub order: Vec<usize>,
+    faces: Option<Vec<Item>>,
     pub term: String,
     pub group: usize,
     pub nav: usize,
@@ -28,14 +31,17 @@ pub(super) struct Grid {
     pub nav_rows: usize,
 }
 impl Grid {
-    pub fn new(_tab: Tab, a: i32, w: i32, h: i32) -> Self {
-        let left = a + 158;
+    pub fn category(a: i32, w: i32, desired: i32) -> i32 {
+        desired.clamp(112, (w - a - 314).clamp(112, 280))
+    }
+    pub fn new(tab: Tab, a: i32, w: i32, h: i32, category_width: i32) -> Self {
+        let left = a + Self::category(a, w, category_width) + 18;
         let available = w - left - 20;
         let width = available;
-        let columns = (width / 49).clamp(1, 26) as usize;
+        let columns = (width / if tab == Tab::Kaomoji { 136 } else { 49 }).clamp(1, 26) as usize;
         let rows = ((h - 249) / 48).clamp(1, 24) as usize;
         let height = ((h - 249) / rows as i32).min(55);
-        let nav_rows = ((h - 98) / 39).max(1) as usize;
+        let nav_rows = ((h - 129 - if tab == Tab::Kaomoji { 42 } else { 0 }) / 39).max(1) as usize;
         Self {
             left,
             width,
@@ -64,6 +70,9 @@ impl Picker {
     pub fn new(tab: Tab) -> Self {
         let mut p = Self {
             tab,
+            book: None,
+            order: (0..=tab.categories().len()).collect(),
+            faces: None,
             term: String::new(),
             group: 1,
             nav: 0,
@@ -101,13 +110,15 @@ impl Picker {
         }
     }
     pub fn groups(&self) -> usize {
-        1 + self.tab.categories().len()
+        self.order.len()
     }
     pub fn group_name(&self, i: usize) -> &str {
         if i == 0 {
             "最近使用"
         } else {
-            self.tab.categories()[i - 1]
+            self.book
+                .as_ref()
+                .map_or_else(|| self.tab.categories()[i - 1], |b| b.name(i - 1))
         }
     }
     pub fn title(&self) -> &str {
@@ -125,11 +136,48 @@ impl Picker {
     pub fn active(&self) -> Option<Choice> {
         self.results.get(self.selected).copied()
     }
-    pub fn glyph(&self, choice: Choice) -> Option<&'static Item> {
-        self.tab.items().get(choice.index)
+    pub fn set_book(&mut self, book: kaomoji::Book) {
+        let recent: Vec<String> = self
+            .recent
+            .iter()
+            .filter_map(|&c| self.value(c).map(str::to_string))
+            .collect();
+        // Keep the TSV numbers stable while giving the user's own groups
+        // first place below Recently Used, including after reopening.
+        let builtins = Tab::Kaomoji.categories().len();
+        self.order = std::iter::once(0)
+            .chain((builtins + 1..=book.count()).rev())
+            .chain(1..=builtins)
+            .collect();
+        self.faces = Some(book.items());
+        if self.book.is_none() {
+            self.group = self
+                .order
+                .iter()
+                .skip(1)
+                .copied()
+                .find(|&g| self.items().iter().any(|i| i.category + 1 == g))
+                .unwrap_or(1);
+        }
+        self.book = Some(book);
+        self.group = self.group.min(self.groups() - 1);
+        self.recent = recent.iter().filter_map(|v| self.find(v)).collect();
+        self.filter();
+    }
+    fn items(&self) -> &[Item] {
+        self.faces.as_deref().unwrap_or_else(|| self.tab.items())
+    }
+    fn find(&self, text: &str) -> Option<Choice> {
+        Choice::find(self.items(), text)
+    }
+    pub fn glyph(&self, choice: Choice) -> Option<&Item> {
+        self.items().get(choice.index)
     }
     pub fn value(&self, choice: Choice) -> Option<&str> {
-        self.glyph(choice)?.glyphs.get(choice.variant).copied()
+        self.glyph(choice)?
+            .glyphs
+            .get(choice.variant)
+            .map(|s| s.as_ref())
     }
     pub fn can_expand(&self, c: Choice) -> bool {
         self.variants.is_none() && self.glyph(c).is_some_and(|g| g.glyphs.len() > 1)
@@ -165,16 +213,15 @@ impl Picker {
         let term = self.term.trim().to_lowercase();
         let words: Vec<_> = term.split_whitespace().collect();
         self.results = if let Some(index) = self.variants {
-            (0..self.tab.items()[index].glyphs.len())
+            (0..self.items()[index].glyphs.len())
                 .map(|variant| Choice { index, variant })
                 .collect()
         } else if words.is_empty() && self.group == 0 {
             self.recent.clone()
-        } else if let Some(exact) = self.tab.find(self.term.trim()) {
+        } else if let Some(exact) = self.find(self.term.trim()) {
             vec![exact]
         } else {
-            self.tab
-                .items()
+            self.items()
                 .iter()
                 .enumerate()
                 .filter(|(_, g)| {
@@ -193,7 +240,7 @@ impl Picker {
         self.error = None;
         match data {
             Ok(list) => {
-                self.recent = list.iter().filter_map(|v| self.tab.find(v)).collect();
+                self.recent = list.iter().filter_map(|v| self.find(v)).collect();
                 if self.group == 0 && !self.searching() && self.variants.is_none() {
                     let current = self.active();
                     self.filter();
@@ -257,7 +304,14 @@ impl State {
         if self.picker.is_none() {
             self.search_now();
         }
-        self.picker = Some(Picker::new(tab));
+        let mut picker = Picker::new(tab);
+        if tab == Tab::Kaomoji {
+            match kaomoji::Book::read(super::super::settings().kaomoji.as_deref()) {
+                Ok(book) => picker.set_book(book),
+                Err(e) => self.note(e),
+            }
+        }
+        self.picker = Some(picker);
         unsafe {
             KillTimer(self.hwnd(), DEBOUNCE);
             SetWindowTextW(self.controls.search, w!(""));
@@ -349,7 +403,7 @@ impl State {
         let Some(p) = self.picker.as_mut() else {
             return;
         };
-        let grid = Grid::new(p.tab, a, self.w, self.h);
+        let grid = Grid::new(p.tab, a, self.w, self.h, self.category_width);
         if nav && p.groups() > grid.nav_rows {
             p.nav = p
                 .nav
@@ -362,6 +416,20 @@ impl State {
         self.sync_picker();
     }
     pub(super) fn picker_key(&mut self, vk: u16, hwnd: HWND, ctrl: bool) -> bool {
+        if self.picker.as_ref().is_some_and(|p| p.book.is_some()) {
+            let shift = unsafe { GetKeyState(VK_SHIFT as i32) < 0 };
+            match vk {
+                78 if ctrl => self.run(Op::Face(if shift { Manage::New } else { Manage::Add })),
+                VK_DELETE if hwnd == self.hwnd() => self.run(Op::Face(Manage::Delete)),
+                VK_F2 => self.run(Op::Face(Manage::Rename)),
+                VK_APPS | VK_F10 if vk == VK_APPS || shift => self.run(Op::FaceMenu),
+                _ => return self.picker_text_key(vk, hwnd, ctrl),
+            }
+            return true;
+        }
+        self.picker_text_key(vk, hwnd, ctrl)
+    }
+    fn picker_text_key(&mut self, vk: u16, hwnd: HWND, ctrl: bool) -> bool {
         if vk == 70 && ctrl {
             self.run(Op::Focus);
             return true;
@@ -402,7 +470,7 @@ impl State {
         let Some(p) = self.picker.as_mut() else {
             return false;
         };
-        let grid = Grid::new(p.tab, a, self.w, self.h);
+        let grid = Grid::new(p.tab, a, self.w, self.h, self.category_width);
         let columns = grid.columns;
         let n = p.selected;
         let next = match vk {
@@ -429,6 +497,8 @@ mod tests {
     #[test]
     fn search_looks_across_categories_and_keeps_sequences() {
         for (tab, term, want) in [
+            (Tab::Kaomoji, "掀桌", "(╯°□°)╯︵ ┻━┻"),
+            (Tab::Kaomoji, "猫咪", "(=^･ω･^=)"),
             (Tab::Emoji, "笑哭", "😂"),
             (Tab::Emoji, "doge", "🐶"),
             (Tab::Emoji, "🫱🏻‍🫲🏾", "🫱🏻‍🫲🏾"),
@@ -494,7 +564,7 @@ mod tests {
                 (1240, 832, 196),
                 (2560, 1440, 196),
             ] {
-                let grid = Grid::new(p.tab, a, w, h);
+                let grid = Grid::new(p.tab, a, w, h, layout::DEFAULT_CATEGORY);
                 p.focus(0, grid);
                 let mut visited = 0;
                 loop {
@@ -511,7 +581,7 @@ mod tests {
                 let b = grid.cell(grid.capacity() - 1);
                 assert!(b.0 + b.2 <= w - 16 && b.1 + b.3 <= h - 111);
                 p.focus(n, grid);
-                p.align(Grid::new(p.tab, 164, 878, 574));
+                p.align(Grid::new(p.tab, 164, 878, 574, layout::DEFAULT_CATEGORY));
                 assert_eq!(p.selected, n - 1);
             }
         }

@@ -51,6 +51,7 @@ pub(super) enum Op {
     Favorites,
     Slots,
     Divider,
+    CategoryDivider,
     Collapse,
     CollectionMenu,
     Card(i64, CardOp),
@@ -58,6 +59,7 @@ pub(super) enum Op {
     Preview,
     FilterSource,
     Collect,
+    CollectFavorite,
     Tab(u8),
     Tools(Tab),
     Category(usize),
@@ -68,12 +70,13 @@ pub(super) enum Op {
     Use,
     CopyText,
     ClearRecent,
+    FaceMenu,
+    Face(Manage),
     Important,
     Untagged,
     Label(u32),
     NewLabel,
     Mark,
-    Tags,
     NewPhrase,
     EditPhrase,
     DraftTag(u32),
@@ -85,7 +88,6 @@ pub(super) enum Op {
     Groups,
     More,
     Delete,
-    Rename,
     Copy,
     Paste,
     PastePlain,
@@ -104,6 +106,7 @@ impl Op {
         match id {
             CLIP_EMOJI => Self::Tools(Tab::Emoji),
             CLIP_SYMBOLS => Self::Tools(Tab::Symbols),
+            CLIP_KAOMOJI => Self::Tools(Tab::Kaomoji),
             SNIPPETS | NEW_SNIPPET => label.map_or(Self::Favorites, Self::Label),
             FAVORITES => Self::Important,
             SNIPPET_PREFS => Self::Prefs,
@@ -313,7 +316,7 @@ impl State {
                 if prefs.recording {
                     prefs.recording = false;
                     if self.apply(prefs) {
-                        self.note("已暂停记录，表情和符号仍可用");
+                        self.note("已暂停记录，表情、符号和颜文字仍可用");
                     }
                 } else {
                     self.prompt(Prompt::Start);
@@ -391,36 +394,37 @@ impl State {
                     self.layout();
                     return;
                 }
-                if card == CardOp::More {
+                if matches!(card, CardOp::More | CardOp::Star) {
                     let anchor = self
                         .hits
                         .iter()
                         .find(|v| v.1 == op)
                         .map_or(self.selection_anchor(), |(b, _)| (b.0 + b.2, b.1 + b.3));
                     self.select_key(id, false, false);
-                    self.open_menu(menu::KindOfMenu::Item, anchor, None);
+                    self.open_menu(
+                        if card == CardOp::Star {
+                            menu::KindOfMenu::Groups
+                        } else {
+                            menu::KindOfMenu::Item
+                        },
+                        anchor,
+                        None,
+                    );
                     return;
                 }
                 self.select_key(id, false, false);
                 self.run(match card {
                     CardOp::Preview => Op::Preview,
-                    CardOp::Star => Op::Star,
                     CardOp::Copy => Op::Copy,
                     CardOp::Paste => Op::Paste,
-                    CardOp::Edit
-                        if self
-                            .item()
-                            .is_some_and(|e| !matches!(e.kind, Kind::Image | Kind::Files)) =>
-                    {
-                        Op::EditPhrase
-                    }
-                    CardOp::Edit => Op::Rename,
+                    CardOp::Edit if self.item().is_some_and(|e| e.manual) => Op::EditPhrase,
                     CardOp::Delete => Op::Delete,
                     _ => return,
                 });
             }
             Op::Preview => self.preview_item(self.history.selected, true),
             Op::Collect => self.collect_to(Shelf::Favorites),
+            Op::CollectFavorite => self.collect_to(Shelf::Important),
             Op::ClearSource => {
                 self.history.query.source = None;
                 self.reset();
@@ -445,6 +449,8 @@ impl State {
                 }
             }
             Op::Use | Op::CopyText => self.tool_action(op == Op::CopyText),
+            Op::FaceMenu => self.menu_from_button(op),
+            Op::Face(action) => self.face_prompt(action),
             Op::ClearRecent => {
                 if let Some(p) = &self.picker {
                     self.prompt(Prompt::ClearRecent(p.tab));
@@ -468,12 +474,9 @@ impl State {
             }
             Op::Up => self.turn(false),
             Op::Down => self.turn(true),
-            Op::Tags | Op::Groups | Op::More | Op::SlotList => self.menu_from_button(op),
+            Op::Groups | Op::More | Op::SlotList => self.menu_from_button(op),
             Op::Delete if self.batch.pending.is_some() => self.note("正在选择，请稍后再试"),
             Op::Delete if !self.ids().is_empty() => self.prompt(Prompt::Delete),
-            Op::Rename if self.history.selected > 0 => {
-                self.prompt(Prompt::Rename(self.history.selected))
-            }
             Op::Select(id) => self.choose(id),
             Op::Star => {
                 if let Some(e) = self.item() {
@@ -556,6 +559,7 @@ mod tests {
         assert!(Op::entry(CLIP_KEYS, None) == Op::Section(Section::Keys));
         assert!(Op::entry(CLIP_EMOJI, None) == Op::Tools(Tab::Emoji));
         assert!(Op::entry(CLIP_SYMBOLS, None) == Op::Tools(Tab::Symbols));
+        assert!(Op::entry(CLIP_KAOMOJI, None) == Op::Tools(Tab::Kaomoji));
     }
     #[test]
     fn prompt_protects_the_underlying_list() {

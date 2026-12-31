@@ -6,7 +6,7 @@ pub const UI_SIZE: i32 = 16;
 pub const READING_SIZE: i32 = 19;
 pub const UI_RANGE: std::ops::RangeInclusive<i32> = 14..=20;
 pub const READING_RANGE: std::ops::RangeInclusive<i32> = 14..=32;
-pub const KEY_LABELS: [&str; 11] = [
+pub const KEY_LABELS: [&str; 12] = [
     "打开剪藏",
     "历史前十条",
     "纯文本粘贴",
@@ -18,6 +18,7 @@ pub const KEY_LABELS: [&str; 11] = [
     "存入 3",
     "打开表情",
     "打开符号",
+    "打开颜文字",
 ];
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Key {
@@ -90,9 +91,17 @@ fn held(down: impl Fn(u16) -> bool) -> u8 {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
+    // Only load user faces when the picker opens. Cloning the settings for
+    // a hotkey or a paint should not copy the whole library.
+    #[serde(
+        with = "super::kaomoji::prefs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub kaomoji: Option<std::sync::Arc<serde_json::Value>>,
     pub recording: bool,
     pub statistics: bool,
     pub sidebar: i32,
+    pub category_width: i32,
     pub window_size: [i32; 2],
     pub position: Option<[i32; 2]>,
     pub lines: usize,
@@ -104,6 +113,8 @@ pub struct Settings {
     pub keys: [Key; 9],
     // Keep the original nine entries in place for existing JSON files.
     pub panels: [Key; 2],
+    // Extending either fixed array would invalidate older configurations.
+    pub kaomoji_key: Key,
     pub excluded: String,
     pub number_apps: String,
     pub only: bool,
@@ -113,9 +124,11 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            kaomoji: None,
             recording: false,
             statistics: true,
-            sidebar: 176,
+            sidebar: 148,
+            category_width: 156,
             window_size: [760, 720],
             position: None,
             lines: 8,
@@ -134,7 +147,8 @@ impl Default for Settings {
                 Key { mods: 3, vk: 53 },
                 Key { mods: 3, vk: 54 },
             ],
-            panels: [Key { mods: 0, vk: 0 }; 2],
+            panels: [Key::OFF; 2],
+            kaomoji_key: Key::OFF,
             excluded: "1Password, KeePass, KeePassXC, Bitwarden, Enpass".into(),
             number_apps: "chrome, msedge, firefox, Code, WindowsTerminal".into(),
             only: false,
@@ -163,24 +177,35 @@ fn contains(names: &str, app: &str) -> bool {
 }
 impl Settings {
     fn bindings(&self) -> impl Iterator<Item = (usize, &Key)> {
-        self.keys.iter().chain(self.panels.iter()).enumerate()
+        self.keys
+            .iter()
+            .chain(&self.panels)
+            .chain(std::iter::once(&self.kaomoji_key))
+            .enumerate()
     }
     pub fn key(&self, index: usize) -> Key {
-        if index < self.keys.len() {
+        if index == 11 {
+            self.kaomoji_key
+        } else if index < self.keys.len() {
             self.keys[index]
         } else {
             self.panels[index - 9]
         }
     }
     pub fn set_key(&mut self, index: usize, key: Key) {
-        if index < 9 {
+        if index == 11 {
+            self.kaomoji_key = key
+        } else if index < 9 {
             self.keys[index] = key
         } else {
             self.panels[index - 9] = key
         }
     }
     pub fn active(&self) -> bool {
-        self.hotkeys && (self.recording || self.panels.iter().any(|k| k.mods != 0))
+        self.hotkeys
+            && (self.recording
+                || self.kaomoji_key.mods != 0
+                || self.panels.iter().any(|k| k.mods != 0))
     }
     pub(super) fn occupied(&self, i: usize) -> Option<&'static str> {
         let key = self.key(i);
@@ -277,6 +302,7 @@ impl Settings {
         s.hover_ms = s.hover_ms.min(2000);
         s.preview = s.preview.min(2);
         s.sidebar = s.sidebar.clamp(52, 320);
+        s.category_width = s.category_width.clamp(112, 280);
         s.window_size[0] = s.window_size[0].clamp(460, 7680);
         s.window_size[1] = s.window_size[1].clamp(420, 4320);
         s.validate()?;
@@ -298,11 +324,27 @@ mod tests {
     #[test]
     fn old_keys_and_direct_panels() {
         let mut data = serde_json::to_value(Settings::default()).unwrap();
-        for field in ["panels", "ui_size", "reading_size"] {
+        for field in ["panels", "kaomoji_key", "ui_size", "reading_size"] {
             data.as_object_mut().unwrap().remove(field);
         }
         let mut cfg: Settings = serde_json::from_value(data).unwrap();
         assert_eq!(cfg.key(9).mods, 0);
+        assert_eq!(cfg.key(11), Key::OFF);
+        let face = Key { mods: 3, vk: 76 };
+        cfg.set_key(11, face);
+        assert!(cfg.active());
+        assert_eq!(cfg.lookup(face, "notepad"), Some(11));
+        assert_eq!(cfg.open_binding(face), Some(crate::commands::CLIP_KAOMOJI));
+        assert_eq!(cfg.conflict(9, face), Some(11));
+        assert_eq!(
+            serde_json::to_value(&cfg).unwrap()["panels"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        cfg.set_key(11, Key::OFF);
+        assert!(!cfg.active());
         assert_eq!((cfg.ui_size, cfg.reading_size), (16, 19));
         assert_eq!(cfg.key(1).chord(true).label(), "Ctrl + 数字");
         assert_eq!(cfg.key(0).chord(false).label(), "Alt + V");

@@ -8,6 +8,39 @@ impl State {
         let title;
         let subtitle;
         let (name, desc, second, ok, icon) = match p {
+            Prompt::Face(op, i, choice) => {
+                let Some(picker) = self.picker.as_ref() else {
+                    return;
+                };
+                let group = picker.group_name(i + 1);
+                subtitle = match op {
+                    Manage::New => "输入分组名称，最多 24 个字符。".to_owned(),
+                    Manage::Rename => format!("为「{group}」重新命名，最多 24 个字符。"),
+                    Manage::Remove => format!("删除空分组「{group}」？"),
+                    Manage::Add => format!("添加到「{group}」，请输入一行颜文字，最多 64 个字符。"),
+                    Manage::Delete => format!("从「{group}」删除这个颜文字？"),
+                    Manage::Restore => {
+                        "恢复所有已删除的内置颜文字，保留自建分组和添加的内容。".to_owned()
+                    }
+                };
+                let (ok, icon) = match op {
+                    Manage::Delete | Manage::Remove => ("删除", "\u{e74d}"),
+                    Manage::Restore => ("恢复", "\u{e777}"),
+                    Manage::Add => ("添加", "\u{e710}"),
+                    _ => ("保存", "\u{e8ec}"),
+                };
+                (
+                    op.label(),
+                    subtitle.as_str(),
+                    if op == Manage::Delete {
+                        choice.and_then(|c| picker.value(c)).unwrap_or_default()
+                    } else {
+                        ""
+                    },
+                    ok,
+                    icon,
+                )
+            }
             Prompt::Label(id) => (
                 if id == 0 {
                     "新建文匣分组"
@@ -36,12 +69,12 @@ impl State {
                 "开始记录",
                 "\u{e77f}",
             ),
-            Prompt::Rename(_) => (
-                "修改标题",
-                "只修改显示名称，原文和粘贴内容保持不变。",
+            Prompt::CollectNew => (
+                "新建分组并收藏",
+                "保存后，所选内容将一起加入新分组。",
                 "",
-                "保存",
-                "\u{e70f}",
+                "收藏",
+                "\u{f12b}",
             ),
             Prompt::Delete => {
                 let (action, detail) = self.remove_text();
@@ -73,7 +106,10 @@ impl State {
         };
         let danger = matches!(
             p,
-            Prompt::RemoveLabel(_) | Prompt::Delete | Prompt::Slot(..)
+            Prompt::Face(Manage::Delete | Manage::Remove, ..)
+                | Prompt::RemoveLabel(_)
+                | Prompt::Delete
+                | Prompt::Slot(..)
         );
         c.icon(B(x, y, 29, 40), icon, 19, if danger { ALERT } else { TEAL });
         c.text(B(x + 37, y, w - 37, 40), name, 19, INK, true);
@@ -97,18 +133,16 @@ impl State {
     pub(super) fn recent_confirmation(&self, c: &mut Canvas, a: i32, tab: Tab) {
         let w = self.w;
         let y = self.h - 112;
-        c.rect(B(a + 140, y, w - a - 140, 70), WHITE, 0);
-        c.rect(B(a + 141, y, w - a - 141, 1), RULE, 0);
-        c.text(
-            B(a + 155, y, w - a - 367, 68),
-            if tab == Tab::Emoji {
-                "清空最近使用的表情？"
-            } else {
-                "清空最近使用的符号？"
-            },
+        let left = a + Grid::category(a, w, self.category_width);
+        c.rect(B(left, y, w - left, 70), WHITE, 0);
+        c.rect(B(left + 1, y, w - left - 1, 1), RULE, 0);
+        c.fit(
+            B(left + 9, y, w - left - 217, 68),
+            &format!("清空最近{}？", tab.title()),
             14,
             INK,
             true,
+            DT_LEFT,
         );
         c.button(B(w - 204, y + 16, 82, 37), Op::Cancel, "取消", false);
         c.button(B(w - 111, y + 16, 88, 37), Op::Ok, "清空", true);

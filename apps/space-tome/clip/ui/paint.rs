@@ -87,6 +87,8 @@ impl State {
             self.preferences(&mut c, a, &prefs);
         } else if let Some(Prompt::Phrase(_)) = self.editor.prompt {
             self.phrase_view(&mut c, self.phrase_box(a));
+        } else if let Some(p @ Prompt::Face(..)) = self.editor.prompt {
+            self.task(&mut c, b, p);
         } else if let Some(p) = &self.picker {
             self.palette(&mut c, a, p);
             if let Some(Prompt::ClearRecent(tab)) = self.editor.prompt {
@@ -128,6 +130,7 @@ impl State {
                     "单击输入     右键选中或选择肤色     Ctrl + C  复制"
                 }
                 Tab::Emoji => "单击输入     Ctrl + C  复制     Esc  返回",
+                Tab::Kaomoji => "单击输入     右键管理     Ctrl + N  添加颜文字",
                 Tab::Symbols => "单击输入     右键选中     Ctrl + C  复制",
             }
         } else if self.history.load_failed {
@@ -163,7 +166,7 @@ impl State {
             );
         }
         if self.editor.prompt.is_none() && !self.settings {
-            if c.hit(B(a - 4, 6, 9, h - 12), Op::Divider) || self.splitting {
+            if c.hit(B(a - 4, 6, 9, h - 12), Op::Divider) || self.splitting == Some(Op::Divider) {
                 c.rect(B(a - 2, 6, 3, h - 12), TEAL, 1);
             }
             c.rect(B(a - 2, h / 2 - 15, 3, 30), RIM, 2);
@@ -195,6 +198,7 @@ impl State {
             let title = match self.editor.prompt {
                 Some(Prompt::Phrase(0)) => "新建文匣短语",
                 Some(Prompt::Phrase(_)) => "编辑短语",
+                Some(Prompt::Face(..)) => "颜文字",
                 Some(Prompt::ClearRecent(tab)) => tab.title(),
                 Some(Prompt::Start) => "剪藏设置",
                 _ if self.history.query.shelf.collection() => "文匣",
@@ -220,6 +224,7 @@ impl State {
             if self.term().is_empty() && unsafe { GetFocus() } != self.controls.search {
                 let text = match self.picker.as_ref().map(|p| p.tab) {
                     Some(Tab::Emoji) => "搜索表情或关键词",
+                    Some(Tab::Kaomoji) => "搜索颜文字、心情或动作",
                     Some(Tab::Symbols) => "搜索符号、名称或编码",
                     None if self.history.query.shelf.collection() => "搜索文匣、分组或来源",
                     None => "搜索内容、来源或分组",

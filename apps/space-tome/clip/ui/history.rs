@@ -135,11 +135,11 @@ impl State {
                     .iter()
                     .position(|v| v.0 == *k)
                     .unwrap_or(0)
-                    + 11
+                    + layout::LABEL_START
             }
-            Shelf::Favorites => 8,
-            Shelf::Important => 9,
-            Shelf::Untagged => 10,
+            Shelf::Favorites => 9,
+            Shelf::Important => 10,
+            Shelf::Untagged => 11,
             Shelf::Slots => 5,
             _ => 0,
         };
@@ -282,8 +282,11 @@ impl State {
                 self.reflow();
                 if let Shelf::Label(key) = q.shelf {
                     if let Some(i) = self.history.page.labels.iter().position(|v| v.0 == key) {
-                        if self.history.group_row == 0 && i + 11 >= self.group_rows() {
-                            self.history.group_row = i + 12 - self.group_rows();
+                        if self.history.group_row == 0
+                            && i + layout::LABEL_START >= self.group_rows()
+                        {
+                            self.history.group_row =
+                                i + layout::LABEL_START + 1 - self.group_rows();
                         }
                     } else if !self.history.page.import_failed {
                         self.shelf(Shelf::Favorites);

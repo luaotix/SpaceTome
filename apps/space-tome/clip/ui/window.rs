@@ -157,7 +157,8 @@ impl State {
             lens: Default::default(),
             cards: Default::default(),
             sidebar: prefs.sidebar,
-            splitting: false,
+            splitting: None,
+            category_width: prefs.category_width,
             style: Typography::read(),
             s: 0.,
             w: 0,
@@ -213,6 +214,7 @@ impl State {
             }
         }
         prefs.sidebar = self.sidebar;
+        prefs.category_width = self.category_width;
         self.apply(prefs);
     }
     pub(super) fn layout(&mut self) {
@@ -244,7 +246,7 @@ impl State {
             }
             let (a, b) = self.sides();
             if let Some(p) = self.picker.as_mut() {
-                let grid = Grid::new(p.tab, a, self.w, self.h);
+                let grid = Grid::new(p.tab, a, self.w, self.h, self.category_width);
                 p.align(grid);
             }
             self.history.group_row = self
@@ -434,7 +436,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 17 => s.item().map_or(-1, |e| e.kind as isize),
                 18 => s.history.query.offset as isize,
                 19 => s.history.row as isize,
-                20..=42 => {
+                20..=50 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -465,6 +467,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (40, Op::Card(_, actions::CardOp::Star))
                                     | (41, Op::Collapse)
                                     | (42, Op::Card(_, actions::CardOp::More))
+                                    | (43, Op::CategoryDivider)
+                                    | (44, Op::Category(_))
+                                    | (45, Op::Cell(_))
+                                    | (46, Op::FaceMenu)
+                                    | (47, Op::Face(Manage::New))
+                                    | (48, Op::Face(Manage::Add))
+                                    | (49, Op::ClearRecent)
+                                    | (50, Op::Ok)
                             )
                         })
                         .nth(l as usize);
@@ -489,6 +499,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let tab = match p.tab {
                     Tab::Emoji => 10,
                     Tab::Symbols => 20,
+                    Tab::Kaomoji => 30,
                 };
                 let blocked = s.settings
                     || s.menu.is_some()
@@ -666,7 +677,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         }
         WM_CAPTURECHANGED => {
             with(|s| {
-                s.splitting = false;
+                s.splitting = None;
                 s.end_pointer(false);
             });
         }
@@ -676,7 +687,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             return 0;
         }
         WM_SETCURSOR if (l & 65535) == HTCLIENT as isize => {
-            if with(|s| s.splitting || s.hot == Some(Op::Divider)).unwrap_or(false) {
+            if with(|s| {
+                s.splitting.is_some() || matches!(s.hot, Some(Op::Divider | Op::CategoryDivider))
+            })
+            .unwrap_or(false)
+            {
                 SetCursor(LoadCursorW(0, IDC_SIZEWE));
                 return 1;
             }

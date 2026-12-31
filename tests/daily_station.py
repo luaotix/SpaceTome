@@ -861,7 +861,39 @@ def exercise():
             command(122)
             wait(lambda:any(t["url"].endswith("#monitor-apps") for t in pages()),"application history route")
             assert [t["id"] for t in pages()] == [original["id"]], [t["title"] for t in pages()]
-            print("PASS one Jilu tab through double click, minimize, two windows, background, F6, monitor, keyboard and history")
+            # The clipboard footer and the launcher's search result must
+            # land on the same real tab, including with recording disabled.
+            from clip_station import card_click, metric
+            command(423)
+            clip=wait(lambda:find("SpaceTome.Clip",None),"clipboard for statistics")
+            owner=w.DWORD()
+            get_pid(clip,c.byref(owner))
+            assert owner.value==p.pid
+            wait(lambda:visible(clip) and metric(clip,34),"clipboard statistics footer")
+            card_click(clip,34)
+            wait(lambda:browser("剪贴板统计")==chrome,"clipboard footer to Jilu",12)
+            assert any(t["url"].endswith("#clipboard-overview") for t in pages())
+            if visible(clip): _check(post(clip,0x10,0,0))
+            wait(lambda:not visible(clip),"close clipboard before launcher search")
+            command(118)
+            wait(lambda:browser("键迹")==chrome,"leave clipboard statistics")
+            # The hotkey restores the last nested settings page. The tray
+            # and Back give the same clean search field as a fresh launch.
+            tray_click()
+            main=wait(lambda:find("SpaceTome.Launcher",None),"launcher after reload")
+            wait(lambda:visible(main) and value("View")==2,"tray overview before statistics")
+            _check(post(main,0x319,main,0x80010000))
+            query=wait(lambda:get_child(main,700),"launcher search")
+            wait(lambda:visible(query) and value("Generation") and value("Focus") and value("View")==1,"launcher home")
+            generation=value("Generation")
+            term=c.create_unicode_buffer("剪贴板统计")
+            _check(send(query,12,0,c.addressof(term)))
+            wait(lambda:value("Generation") not in (0,generation) and value("View")==0 and value("Selected")==1 and value("Matches"),"statistics search result")
+            _check(post(query,0x100,13,0))
+            _check(post(query,0x101,13,0xc0000001))
+            wait(lambda:browser("剪贴板统计")==chrome,"launcher to clipboard statistics",12)
+            assert [t["id"] for t in pages()]==[original["id"]]
+            print("PASS one Jilu tab through double click, minimize, two windows, background, F6, monitor, keyboard, clipboard footer and launcher")
             _check(post(chrome,0x10,0,0))
             wait(lambda:not browser(),"browser close")
             private_browser.wait(6)

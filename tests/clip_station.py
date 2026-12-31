@@ -118,15 +118,15 @@ def double_click(view, row):
         send(view, msg, flags, p)
 
 
-def png(width, height, scanlines):
+def png(width, height, scanlines, *, alpha=False):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     return (b"\x89PNG\r\n\x1a\n" +
-            chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0)) +
+            chunk(b"IHDR", struct.pack(">2I5B", width, height, 8, 6 if alpha else 2, 0, 0, 0)) +
             chunk(b"IDAT", zlib.compress(scanlines)) + chunk(b"IEND", b""))
 
 
-def snapshot(hwnd, work, seq, name, module="Clip"):
+def snapshot(hwnd, work, seq, name, module="Clip", *, inspect=None):
     # Only SpaceTome may paint its own child controls on the invisible station.
     time.sleep(.12)
     header = send(hwnd, 0x8000+620, seq, 0)
@@ -144,6 +144,8 @@ def snapshot(hwnd, work, seq, name, module="Clip"):
     lines = [b'\0' + rgb[i:i+width*3] for i in range(0, len(rgb), width*3)]
     if height>0:
         lines.reverse()
+    if inspect:
+        inspect(width,lines)
     dest = ARTIFACTS / 'screens'
     dest.mkdir(exist_ok=True)
     (dest/name).write_bytes(png(width,abs(height),b''.join(lines)))
@@ -357,7 +359,7 @@ def exercise():
         assert s > 0, "missing isolated probe"
         snapshot(view,work,1,"clip-default.png")
         initial_width = round(r.right/s)
-        expected = min(176, initial_width-412) if initial_width >= 565 else 52
+        expected = min(148, initial_width-412) if initial_width >= 524 else 52
         assert metric(view,1)==expected, (r.right, r.bottom, dpi, s, metric(view,1), expected)
         resize=_api(u,'SetWindowPos',w.BOOL,w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT)
         def fit(width,height):
@@ -366,7 +368,7 @@ def exercise():
         s=dpi/96
         fit(960,762)
         s=metric(view,7)/10000
-        assert metric(view,1)==176,(r.right, r.bottom, s, metric(view,1))
+        assert metric(view,1)==148,(r.right, r.bottom, s, metric(view,1))
         width, height = round(r.right/s), round(r.bottom/s)
         a = 176 if width < 1010 else 198
         print('Private window', r.right, r.bottom, s, width, height)
@@ -391,7 +393,7 @@ def exercise():
         def selected(): return card_text(view,profile)
         def hit(action,index=0,**kwargs): card_click(view,action,index,**kwargs)
         def reading(px): assert metric(view,2)==px,(metric(view,2),px)
-        left = a+158
+        left = 148+174
 
         # Private HWND probe. Nothing is published on a normal desktop.
         modes = ("closed", "loading", "load error", "busy or stale", "empty",
@@ -399,7 +401,7 @@ def exercise():
 
         def picker():
             tab, mode = divmod(send(view, 0x8000+621, 0, 0), 10)
-            return ("none", "emoji", "symbols")[tab], modes[mode]
+            return ("none", "emoji", "symbols", "kaomoji")[tab], modes[mode]
 
         def ready(tab, mode):
             observed = []
@@ -467,6 +469,12 @@ def exercise():
         snap('clip-popup.png')
         tool(0)
         snap('clip-emoji.png')
+        def drag_categories(to):
+            origin=point_for(view,43)
+            end=round((metric(view,1)+to)*s)+(origin&0xffff0000)
+            send(view,0x201,1,origin)
+            send(view,0x200,1,end)
+            send(view,0x202,0,end)
         tool(1)
         snap('clip-symbols.png')
         assert board.seq()==seed and not recent.exists() and not config.exists()
@@ -628,6 +636,8 @@ def exercise():
         send(view,0x200,0,point)
         time.sleep(.08)
         hit(40)
+        snap('clip-save-to.png')
+        hit(22)
         wait(lambda:query("select count(*) from items where starred=1 and recent>0")[0][0]==1,'favorite')
         hit(25)
         field(503,"写作素材")
@@ -679,28 +689,31 @@ def exercise():
             send(view,0x201,1,origin)
             send(view,0x200,1,end)
             send(view,0x202,0,end)
+        split(112)
+        assert metric(view,1)==112
+        snap('clip-compact.png')
         split(245)
         assert abs(metric(view,1)-245)<=1 and prefs()['sidebar']==metric(view,1)
         split(74)
         assert metric(view,1)==prefs()['sidebar']==52
         snap('clip-icons.png')
         hit(41)
-        assert metric(view,1)==176 and prefs()['sidebar']==176
+        assert metric(view,1)==148 and prefs()['sidebar']==148
         split(246)
         send(view,0x203,1,point_for(view,35))
-        assert metric(view,1)==176 and prefs()['sidebar']==176
+        assert metric(view,1)==148 and prefs()['sidebar']==148
         fit(470,600)
-        assert metric(view,1)==52 and prefs()['sidebar']==176
+        assert metric(view,1)==52 and prefs()['sidebar']==148
         snap("clip-narrow.png")
         fit(960,762)
-        assert metric(view,1)==176
+        assert metric(view,1)==148
         print("PASS sidebar dragging, icon snap, double-click reset and automatic narrow mode")
         wait(lambda:metric(view,10)==8,'one copy per format set')
         previous=board.seq()
         hit(20,right=True)
         snap("clip-context.png")
         key(0x24)
-        for _ in range(7): key(0x28)
+        for _ in range(6): key(0x28)
         key(0x27)
         snap("clip-positions.png")
         key(0x25)
@@ -890,7 +903,7 @@ def exercise():
         a=176 if width<1010 else 198
         hit(23)
         click(76,327)
-        line=min(max((height-318)//6,42),58)
+        line=min(max((height-304)//7,36),58)
         def bind(row):
             click(a+135,218+(row+.5)*line)
             plain()
@@ -914,6 +927,9 @@ def exercise():
             bind(row)
             key(vk,ctrl=True)
             wait(lambda:prefs()['panels'][row-1]=={'mods':1,'vk':vk},'save panel binding',2)
+        bind(3)
+        key(ord("L"),ctrl=True)
+        wait(lambda:prefs()['kaomoji_key']=={'mods':1,'vk':76},'save kaomoji binding',2)
         snap('clip-keys.png')
         state=prefs()
         assert state['panels']==[{'mods':1,'vk':74},{'mods':1,'vk':75}]
@@ -939,7 +955,7 @@ def exercise():
         bind(1)
         key(ord('J'),ctrl=True)
         wait(lambda:prefs()==state,'restore cleared panel binding',2)
-        prefix=254+3*line
+        prefix=254+4*line
         click(a+123,prefix+line/2)
         click(a+214,prefix+1.5*line)
         plain()
@@ -973,15 +989,16 @@ def exercise():
         ready("symbols","category")
         glyph_search("symbols", "小于等于")
         copy_tool("≤")
+        key(ord('L'),ctrl=True)
+        ready("kaomoji","category")
         assert count()==6
         print("PASS dedicated panel bindings switch inside clip after pause")
         # The launcher can also jump directly to each tool while paused.
-        for label,glyph in [("表情","😀"),("符号","，")]:
+        for label,glyph,tab in [("表情","😀","emoji"),("颜文字",None,"kaomoji"),("符号","，","symbols")]:
             _check(post(view,0x10,0,0))
             wait(lambda:not visible(view),'hide before search')
             open_result(label)
             wait(lambda:visible(view) and not visible(panel),'direct launch '+label)
-            tab = "emoji" if label == "表情" else "symbols"
             ready(tab, "category")
             # The internal tool is now first in Recents. A real change of
             # window and category must occur on release, without typing Enter.
@@ -994,8 +1011,9 @@ def exercise():
             assert send(panel, 0x8000+622, 32, 0) == 1
             wait(lambda: visible(view) and not visible(panel), "space reopens " + label)
             ready(tab, "category")
-            copy_tool(glyph)
-        print("PASS home space reopens the actual emoji and symbol views after Enter search")
+            if glyph is not None:
+                copy_tool(glyph)
+        print("PASS home space reopens the actual emoji, kaomoji and symbol views after Enter search")
         # Clear only one tab. Cancellation must be a no-op.
         click(a+60,103,queued=True)
         ready("symbols","recent")
@@ -1146,6 +1164,51 @@ def exercise():
         reading(20)
         assert prefs()['reading_size']==20 and prefs()['ui_size']==16
         print('PASS long preview, search preservation, distinct registered hotkey guard and live body size')
+        tool(0)
+        drag_categories(214)
+        assert abs(prefs()['category_width']-214)<=1 and metric(view,1)==148
+        snap('clip-emoji-wide.png')
+        send(view,0x203,1,point_for(view,43))
+        assert prefs()['category_width']==156
+        hit(31,2)
+        ready('kaomoji','category')
+        snap('clip-kaomoji.png')
+        hit(47)
+        editor=get_child(view,503)
+        wait(lambda:visible(editor),'new kaomoji group')
+        field(503,'问好')
+        key(13,target=editor)
+        ready('kaomoji','empty')
+        assert prefs()['kaomoji']['groups'][-1]['name']=='问好'
+        key(0x71)
+        wait(lambda:visible(editor),'rename kaomoji group')
+        field(503,'自定义问好')
+        key(13,target=editor)
+        ready('kaomoji','empty')
+        assert prefs()['kaomoji']['groups'][-1]['name']=='自定义问好'
+        hit(48)
+        wait(lambda:visible(editor),'add kaomoji')
+        face='( ˘ω˘ )っ♡'
+        field(503,face)
+        snap('clip-kaomoji-add.png')
+        key(13,target=editor)
+        ready('kaomoji','category')
+        assert prefs()['kaomoji']['groups'][-1]['added']==[face]
+        snap('clip-kaomoji-user.png')
+        hit(45,right=True)
+        snap('clip-kaomoji-menu.png')
+        key(27)
+        key(0x2e)
+        key(27)
+        ready('kaomoji','category')
+        tool(1)
+        hit(31,2)
+        ready('kaomoji','category')
+        glyph_search('kaomoji','自定义问好')
+        assert prefs()['kaomoji']['groups'][-1]['added']==[face]
+        hit(30)
+        wait(lambda:bool(metric(view,0)) and selected().startswith('0  山间'),'return from kaomoji')
+        print('PASS adjustable second divider and saved kaomoji addition, rename, search, cancel deletion')
         assert query("pragma quick_check")==[("ok",)]
         print('PASS search, exact HTML/RTF replay, privacy exclusion, paused capture, reopen, quick_check')
 
@@ -1158,6 +1221,7 @@ def exercise():
         persisted=prefs()
         assert persisted['ui_size']==14 and persisted['reading_size']==32
         assert persisted['panels']==state['panels']
+        assert persisted['kaomoji_key']==state['kaomoji_key']
         key(27)
         reading(32)
         _check(post(host,0x8001,108,0))
@@ -1202,6 +1266,109 @@ def exercise():
         key(0x26)
         wait(lambda:metric(view,18)==0 and selected()=='远山行记 04','go back to previous page')
         print('PASS 52-copy burst, Shift extends across variable-height pages, Ctrl+A filtered all, return to previous page')
+        hit(31,2)
+        ready('kaomoji','category')
+        glyph_search('kaomoji','自定义问好')
+        hit(45,right=True)
+        hit(22)
+        wait(lambda:json.loads(recent.read_bytes()).get('kaomoji')==[face],'custom recent')
+        assert board.read(13).startswith(utf16(face))
+        hit(44)
+        ready('kaomoji','recent')
+        hit(45,right=True)
+        hit(22,3)
+        hit(50)
+        ready('kaomoji','empty')
+        wait(lambda:not json.loads(recent.read_bytes()).get('kaomoji'),'deleted recent')
+        assert not prefs()['kaomoji']['groups'][-1].get('added')
+        hit(44,2)
+        ready('kaomoji','category')
+        key(0x2e)
+        key(13)
+        ready('kaomoji','category')
+        assert prefs()['kaomoji']['hidden']==['(^_^)']
+        hit(46)
+        key(0x23)
+        key(13)
+        key(13)
+        ready('kaomoji','category')
+        assert not prefs()['kaomoji']['hidden']
+        assert prefs()['kaomoji']['groups'][-1]['name']=='自定义问好'
+        hit(44,1,right=True)
+        hit(22,3)
+        hit(50)
+        assert len(prefs()['kaomoji']['groups'])==12
+        hit(30)
+        persisted=prefs()
+        print('PASS kaomoji survives restart, exact Unicode copy, recent deletion, preset restoration')
+        # A screenshot owner can offer PNG, HDROP and FileNameW together.
+        # Use transparent white at the edge and compare with the actual theme,
+        # not a hardcoded white background or the hidden RGB of the PNG.
+        search('')
+        wait(lambda:metric(view,8)==59,'all history after kaomoji')
+        def samples(width,lines):
+            line=lines[len(lines)//2][1:]
+            def sample(x):return tuple(line[x*3:x*3+3])
+            bg=sample(round(7*s))
+            edge=sample(width//6)
+            half=sample(width*3//10)
+            center=sample(width//2)
+            assert edge==bg and edge!=(255,255,255),(bg,edge)
+            assert center==(35,105,156),center
+            assert all(abs((a+b)/2-v)<3 for a,b,v in zip(bg,center,half)),(bg,center,half)
+        strip=bytes((255,255,255,0))*100+bytes((35,105,156,128))*80
+        center=bytes((35,105,156,255))*120
+        tail=bytes((35,105,156,128))*80+bytes((255,255,255,0))*100
+        rgba=png(480,270,(b'\0'+strip+center+tail)*270,alpha=True)
+        path=work/'screenshot-pair.png'
+        path.write_bytes(image) # Intentionally different dimensions from memory.
+        single=struct.pack('<5I',20,0,0,0,1)+utf16(str(path))+b'\0\0'
+        before=metric(view,10)
+        prior_files=query('select count(*) from items where kind=4')
+        owner_seq=board.publish({15:single,'Preferred DropEffect':struct.pack('<I',1),
+            'FileNameW':utf16(str(path)),'PNG':rgba})
+        wait(lambda:count()==60 and latest()[2:]==(480,270) and metric(view,17)==3,'single screenshot from PNG and file')
+        wait(lambda:metric(view,10)==before+1,'dual-format copy counted once')
+        assert query('select count(*) from items where kind=4')==prior_files
+        assert board.seq()==owner_seq and board.read(15).startswith(single)
+        key(0x72)
+        peek=wait(lambda:window('SpaceTome.Clip.Preview'),'transparent preview')
+        wait(lambda:visible(peek),'transparent preview visible')
+        snapshot(peek,work,2,'clip-alpha.png',inspect=samples)
+        key(27)
+        snap('clip-alpha-card.png')
+        seq=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=seq,'copy back screenshot')
+        assert board.read('PNG').startswith(rgba)
+        path.write_bytes(png(16,12,(b'\0'+b'\x22\x88\x99'*16)*12))
+        board.publish({15:single})
+        wait(lambda:count()==61 and latest()[2:]==(16,12),'single path screenshot')
+        wait(lambda:metric(view,10)==before+3,'one copy for each publication')
+        assert query('select count(*) from items where kind=4')==prior_files
+        board.publish({15:single,'Preferred DropEffect':struct.pack('<I',2),'PNG':rgba})
+        time.sleep(.45)
+        assert count()==61 and metric(view,10)==before+3
+        print('PASS transparent edges and partial alpha, one card per screenshot, raw PNG replay, cut ignored')
+        # Create a destination and collect BOTH marked cards in one action.
+        search('远山行记')
+        wait(lambda:metric(view,8)==52 and metric(view,18)==0,'batch group source')
+        mark(0)
+        mark(1,8)
+        hit(20,0,right=True)
+        hit(22,4)
+        key(0x23)
+        snap('clip-batch-save-to.png')
+        key(13)
+        editor=get_child(view,503)
+        wait(lambda:visible(editor),'new group from selection')
+        field(503,'旅途摘录')
+        key(13,target=editor)
+        wait(lambda:query("""select count(distinct f.item) from favorite_labels l
+            join favorite_links f on f.label=l.id join items i on i.id=f.item
+            where l.name='旅途摘录' and i.starred=1 and i.title in ('远山行记 51','远山行记 50')""")==[(2,)],
+            'collect both marked cards into new group')
+        print('PASS new group and batch collection from one destination menu')
         # The summary has no write actions. Only applying the cleanup draft
         # may create a setting, never clicking a former backup switch.
         send(view,0x6,0,0)

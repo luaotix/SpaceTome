@@ -10,6 +10,9 @@ pub(super) enum KindOfMenu {
     Groups,
     Label(u32),
     Collection,
+    Faces,
+    FaceCell,
+    FaceGroup,
 }
 #[derive(Clone, Copy)]
 pub(super) enum Command {
@@ -56,14 +59,12 @@ impl Row {
     pub fn destructive(&self) -> bool {
         matches!(
             self.command,
-            Command::Run(Op::Delete) | Command::Task(Prompt::RemoveLabel(_))
+            Command::Run(Op::Delete | Op::Face(Manage::Delete | Manage::Remove))
+                | Command::Task(Prompt::RemoveLabel(_))
         )
     }
     pub fn branch(&self) -> bool {
-        matches!(
-            self.command,
-            Command::Run(Op::Groups | Op::Tags | Op::SlotList)
-        )
+        matches!(self.command, Command::Run(Op::Groups | Op::SlotList))
     }
 }
 pub(super) struct Actions {
@@ -101,6 +102,39 @@ impl State {
             rows.push(Row::new("返回操作", "\u{e72b}", Command::Parent));
         }
         match kind {
+            Faces | FaceCell | FaceGroup => {
+                let Some(p) = self.picker.as_ref() else {
+                    return rows;
+                };
+                let Some(book) = p.book.as_ref() else {
+                    return rows;
+                };
+                let command =
+                    |action: Manage, icon| Row::op(action.label(), icon, Op::Face(action));
+                let group = p.group != 0 || p.active().is_some();
+                if kind == FaceCell {
+                    rows.push(Row::op("复制", "\u{e8c8}", Op::CopyText).key("Ctrl+C"));
+                    rows.push(Row::op("输入", "\u{e751}", Op::Use).key("Enter"));
+                }
+                if group {
+                    rows.push(command(Manage::Add, "\u{e710}").key("Ctrl+N"));
+                }
+                if kind != FaceGroup && p.active().is_some() {
+                    rows.push(command(Manage::Delete, "\u{e74d}").key("Del"));
+                }
+                if kind != FaceCell {
+                    rows.push(command(Manage::New, "\u{e8f4}").key("Ctrl+Shift+N").split());
+                    if group {
+                        rows.push(command(Manage::Rename, "\u{e70f}").key("F2"));
+                        if book.removable(p.face_group()) {
+                            rows.push(command(Manage::Remove, "\u{e74d}"));
+                        }
+                    }
+                    if book.restorable() {
+                        rows.push(command(Manage::Restore, "\u{e777}").split());
+                    }
+                }
+            }
             Label(id) => {
                 rows.push(Row::new(
                     "重命名分组",
@@ -120,7 +154,7 @@ impl State {
                 rows.push(Row::op("新建短语", "\u{e70f}", Op::NewPhrase).key("Ctrl + N"));
                 rows.push(Row::op("新建分组", "\u{e710}", Op::NewLabel));
                 rows.push(Row::op("全部文匣", "\u{e734}", Op::Favorites).split());
-                rows.push(Row::op("重点收藏", "\u{e735}", Op::Important));
+                rows.push(Row::op("收藏", "\u{e735}", Op::Important));
                 rows.push(Row::op("未分类", "\u{e8ec}", Op::Untagged));
                 for (id, label, _) in &self.history.page.labels {
                     rows.push(Row::op(label, "\u{f12b}", Op::Label(*id)));
@@ -134,8 +168,7 @@ impl State {
                     Row::op("反转所选顺序", "\u{e8cb}", Op::Reverse).marked(self.batch.reverse),
                 );
                 rows.push(Row::op("合并复制", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
-                rows.push(Row::op("收藏到文匣", "\u{e734}", Op::Collect).split());
-                rows.push(Row::op("加入文匣分组", "\u{f12b}", Op::Groups));
+                rows.push(Row::op("收藏到文匣", "\u{e734}", Op::Groups).split());
                 if images || !known {
                     rows.push(Row::op("导出所选图片", "\u{e896}", Op::Export));
                 }
@@ -172,14 +205,49 @@ impl State {
                         rows.push(r);
                     }
                 } else if kind == Groups {
-                    let mut add = Row::op("新建分组", "\u{e710}", Op::NewLabel);
-                    add.divider = parent.is_some();
-                    rows.push(add);
+                    let saved = !self.multiple() && e.star;
+                    if !saved {
+                        rows.push(
+                            Row::op(
+                                if self.multiple() {
+                                    "仅加入文匣"
+                                } else {
+                                    "未分类"
+                                },
+                                "\u{e734}",
+                                Op::Collect,
+                            )
+                            .split(),
+                        );
+                    }
+                    rows.push(
+                        Row::op(
+                            "收藏",
+                            "\u{e735}",
+                            if saved && e.important {
+                                Op::Mark
+                            } else {
+                                Op::CollectFavorite
+                            },
+                        )
+                        .marked(saved && e.important),
+                    );
                     for (key, name, _) in &self.history.page.labels {
                         rows.push(
                             Row::new(name, "\u{f12b}", Command::Tag(*key))
                                 .marked(!self.multiple() && e.labels.contains(key)),
                         );
+                    }
+                    rows.push(
+                        Row::new(
+                            "新建分组并收藏",
+                            "\u{e710}",
+                            Command::Task(Prompt::CollectNew),
+                        )
+                        .split(),
+                    );
+                    if saved && !fav {
+                        rows.push(Row::op("移出文匣", "\u{e77a}", Op::Star));
                     }
                 } else {
                     rows.push(Row::op("粘贴", "\u{e77f}", Op::Paste).key("Enter"));
@@ -194,35 +262,18 @@ impl State {
                     }
                     rows.push(Row::op("内容预览", "\u{e890}", Op::Preview).key("F3"));
                     rows.push(Row::op("只看此来源", "\u{e721}", Op::FilterSource));
-                    if fav {
-                        rows.push(
-                            Row::op(
-                                if e.important {
-                                    "取消重点"
-                                } else {
-                                    "设为重点"
-                                },
-                                "\u{e735}",
-                                Op::Mark,
-                            )
-                            .split(),
-                        );
-                        rows.push(Row::op("文匣分组", "\u{e8ec}", Op::Tags));
-                    } else {
-                        rows.push(
-                            Row::op(
-                                if e.star {
-                                    "取消收藏"
-                                } else {
-                                    "收藏到文匣"
-                                },
-                                "\u{e734}",
-                                Op::Star,
-                            )
-                            .split(),
-                        );
-                        rows.push(Row::op("加入文匣分组", "\u{f12b}", Op::Groups));
-                    }
+                    rows.push(
+                        Row::op(
+                            if e.star {
+                                "管理文匣分组"
+                            } else {
+                                "收藏到文匣"
+                            },
+                            "\u{e734}",
+                            Op::Groups,
+                        )
+                        .split(),
+                    );
                     rows.push(Row::op("独立存储", "\u{e8f1}", Op::SlotList));
                     if !matches!(e.kind, Kind::Image | Kind::Files) {
                         rows.push(
@@ -237,9 +288,6 @@ impl State {
                             )
                             .key("Ctrl + E"),
                         );
-                    }
-                    if !e.manual {
-                        rows.push(Row::op("修改标题", "\u{e70f}", Op::Rename).key("F2"));
                     }
                     rows.push(
                         Row::op(self.remove_text().0, "\u{e74d}", Op::Delete)
@@ -289,7 +337,8 @@ impl State {
             .find(|(_, item)| *item == op)
             .map_or((self.w - 45, 132), |(r, _)| (r.0 + r.2, r.1 + r.3 + 3));
         let kind = match op {
-            Op::Groups | Op::Tags => KindOfMenu::Groups,
+            Op::FaceMenu => KindOfMenu::Faces,
+            Op::Groups => KindOfMenu::Groups,
             Op::SlotList => KindOfMenu::Slots,
             _ if self.multiple() => KindOfMenu::Selection,
             _ => KindOfMenu::Item,
@@ -381,6 +430,21 @@ impl State {
     }
     pub(super) fn menu_key(&mut self, vk: u16) {
         let Some(m) = self.menu.as_ref() else { return };
+        if m.kind == KindOfMenu::FaceCell {
+            let op = match vk {
+                VK_DELETE => Some(Op::Face(Manage::Delete)),
+                67 if unsafe { GetKeyState(VK_CONTROL as i32) < 0 } => Some(Op::CopyText),
+                VK_RETURN if m.focus.is_none() && !matches!(self.hot, Some(Op::MenuItem(_))) => {
+                    Some(Op::Use)
+                }
+                _ => None,
+            };
+            if let Some(op) = op {
+                self.dismiss_menu();
+                self.run(op);
+                return;
+            }
+        }
         let n = m.rows.len();
         let count = m.capacity(self);
         let focus = m.focus.or_else(|| {

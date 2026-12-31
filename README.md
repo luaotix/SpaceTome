@@ -35,7 +35,7 @@ SpaceTome 最初通过扩展空格键的用途，让移动光标、编辑文字�
 | [混音 SpaceSound](docs/jilu.md#声音活动) | 应用音量控制与声音活动记录 |
 | [机况 SpaceMonitor](docs/jilu.md#机况) | 硬件监测、网络流量统计与任务栏显示 |
 | [便笺 SpaceNotes](docs/space-notes.md) | 桌面便笺与文字编辑 |
-| [剪藏](docs/space-clip.md) | 图文卡片、悬停预览、批量粘贴、文匣分组与[剪贴板统计](docs/space-clip.md#剪贴板统计) |
+| [剪藏](docs/space-clip.md) | 图文卡片、悬停预览、批量粘贴、文匣分组、自定义颜文字与[剪贴板统计](docs/space-clip.md#剪贴板统计) |
 | [窗序 SpaceLayout](docs/space-layout.md) | 窗口布局管理与自动归位 |
 | [取色 SpaceColor](docs/space-keys.md#屏幕取色) | 屏幕取色、调色与颜色收藏 |
 

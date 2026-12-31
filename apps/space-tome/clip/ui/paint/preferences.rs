@@ -119,7 +119,7 @@ impl State {
                 if prefs.recording {
                     "文字、链接、富文本和图片仅保存在本机。"
                 } else {
-                    "暂停时仍可使用历史、文匣、表情和符号。"
+                    "暂停时仍可使用历史、文匣、表情、符号和颜文字。"
                 },
                 13,
                 MUTED,
@@ -370,11 +370,16 @@ impl State {
             );
         }
         self.key_message(c, B(x + 1, 145, w - 2, 39), prefs);
-        let step = ((self.h - 318) / 6).clamp(42, 58);
         let slots = self.prefs.section == Section::Slots;
+        // Keep row positions stable when the number prefix expands.
+        let step = if slots {
+            ((self.h - 318) / 6).clamp(42, 58)
+        } else {
+            ((self.h - 304) / 7).clamp(36, 58)
+        };
         let draft = self.prefs.capture() == Some(1);
         let mut y = 186;
-        for (i, chunk) in keys.chunks(3).enumerate() {
+        for (i, chunk) in keys.chunks(if slots { 3 } else { 4 }).enumerate() {
             let title = match (slots, i == 0) {
                 (true, true) => "粘贴独立位置",
                 (true, false) => "存入独立位置",
@@ -456,7 +461,7 @@ impl State {
                 Some(1) => "点选修饰键或按组合键。1 至 9 对应前九条，0 对应第十条。",
                 Some(_) => "按下新组合键即可保存。遇到冲突时会在这里提示。",
                 None if !prefs.hotkeys => "剪藏快捷键已关闭，仍可修改键位。",
-                None if !prefs.recording => "记录已暂停，当前仅表情与符号可通过快捷键打开。",
+                None if !prefs.recording => "记录已暂停，表情、符号和颜文字快捷键仍然可用。",
                 None => "点击一行修改快捷键，也可以用方向键选择后按回车。",
             };
             c.text(r, tip, 13, MUTED, false);
@@ -482,10 +487,10 @@ impl State {
             _ => "",
         };
         let tile = B(r.0 + 9, r.1, 32, r.3);
-        if i == 10 {
-            c.center(tile, "Ω", 17, TEAL, true);
-        } else {
-            c.icon(tile, icon, 16, TEAL);
+        match i {
+            10 => c.center(tile, "Ω", 17, TEAL, true),
+            11 => c.fit(tile, "^_^", 13, TEAL, true, DT_CENTER),
+            _ => c.icon(tile, icon, 16, TEAL),
         }
         c.text(
             B(r.0 + 46, r.1, r.2 - 337, r.3),

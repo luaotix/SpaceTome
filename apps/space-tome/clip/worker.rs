@@ -57,6 +57,7 @@ pub(super) enum Job {
     Action(Action, u32),
     LoadTools(Tab),
     ClearRecent(Tab),
+    ForgetFace(String),
     ToolText(Tab, String, Option<Target>, u32),
     UsedTool(Tab, String),
     Quit,
@@ -740,6 +741,12 @@ impl Writer {
                     .post
                     .notify(Notice::Tools(tab, tools::load(&self.root, tab)));
             }
+            Job::ForgetFace(face) => {
+                self.q.post.notify(Notice::Tools(
+                    Tab::Kaomoji,
+                    tools::forget(&self.root, &face),
+                ));
+            }
             Job::ClearRecent(tab) => {
                 let data = tools::remember(&self.root, tab, None)?;
                 self.q.post.notify(Notice::Tools(tab, Ok(data)));
@@ -751,7 +758,7 @@ impl Writer {
                 ));
             }
             Job::ToolText(tab, value, target, seq) => {
-                if tab.find(&value).is_none() {
+                if !tools::valid(tab, &value) {
                     return Err("请重新选择字符");
                 }
                 native::tool_text(&self.owner, target, true, &value, seq)?;
@@ -776,6 +783,7 @@ impl Writer {
                     edit,
                     Edit::Phrase { .. }
                         | Edit::Label(..)
+                        | Edit::CollectNew(..)
                         | Edit::Create(..)
                         | Edit::Rename(..)
                         | Edit::Remove(..)

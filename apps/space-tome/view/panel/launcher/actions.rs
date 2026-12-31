@@ -232,6 +232,7 @@ impl State {
             catalog::CLIP
             | catalog::CLIP_EMOJI
             | catalog::CLIP_SYMBOLS
+            | catalog::CLIP_KAOMOJI
             | catalog::SNIPPETS
             | catalog::NEW_SNIPPET
             | catalog::FAVORITES
@@ -258,9 +259,13 @@ impl State {
             view::SYS_SETTINGS => self.perform(Op::MonitorSettings(0)),
             view::SYS_ALERTS => self.perform(Op::MonitorSettings(3)),
             view::APPEARANCE => self.perform(Op::Section(Section::Appearance)),
-            catalog::WRITING | catalog::SOUND_HISTORY | catalog::STORAGE => {
+            catalog::CLIP_STATS if self.service.is_some() && crate::clip::report() => {
+                self.auto_hide(false)
+            }
+            catalog::WRITING | catalog::SOUND_HISTORY | catalog::CLIP_STATS | catalog::STORAGE => {
                 let page = match id {
                     catalog::WRITING => service::Page::Writing,
+                    catalog::CLIP_STATS => service::Page::Clipboard,
                     catalog::STORAGE => service::Page::Storage,
                     _ => service::Page::Sound,
                 };

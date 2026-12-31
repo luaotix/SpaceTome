@@ -815,7 +815,7 @@ impl Painter<'_> {
                 self.row(
                     471,
                     "剪藏快捷键",
-                    "历史、独立存储、表情和符号",
+                    "历史、独立存储、表情、符号和颜文字",
                     Op::Command(catalog::CLIP_KEYS),
                 );
                 self.row(

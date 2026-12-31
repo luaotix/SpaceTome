@@ -2,6 +2,7 @@ mod activity;
 pub(crate) use activity::system_paste;
 mod catalog;
 mod files;
+mod kaomoji;
 mod media;
 mod native;
 mod qc;
@@ -119,6 +120,11 @@ fn send(job: Job) -> bool {
         .ok()
         .and_then(|r| r.as_ref().map(|r| r.queue.jobs.try_send(job).is_ok()))
         .unwrap_or(false)
+}
+// Follow the same flush-before-open path as the footer when a clipboard
+// worker exists. The launcher can still open historical stats if it doesn't.
+pub(crate) fn report() -> bool {
+    send(Job::Report)
 }
 fn request(q: Query) -> bool {
     let Ok(lock) = ROUTE.read() else { return false };

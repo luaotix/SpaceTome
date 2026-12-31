@@ -8,7 +8,7 @@
 
 | 窗口与入口 | 新打开时及点击外部 | Ctrl + D 和右上角按钮 | 还需调整或验证 |
 | --- | --- | --- | --- |
-| [剪藏](../apps/space-tome/clip/ui/window.rs) · 历史、文匣（空格＋F3）、表情、符号 | 工具窗，点外部收起。菜单、编辑确认和拖放有保护 | [顶栏](../apps/space-tome/clip/ui/paint.rs)保留设置、常驻，编辑确认时禁用齿轮。常驻追加三键 | 常驻使用抽屉图标。核对不切换焦点时图标的出现时机，以及与本体、调色同时显示时的分组 |
+| [剪藏](../apps/space-tome/clip/ui/window.rs) · 历史、文匣（空格＋F3）、表情、符号、颜文字 | 工具窗，点外部收起。菜单、编辑确认和拖放有保护 | [顶栏](../apps/space-tome/clip/ui/paint.rs)保留设置、常驻，编辑确认时禁用齿轮。常驻追加三键 | 常驻使用抽屉图标。核对不切换焦点时图标的出现时机，以及与本体、调色同时显示时的分组 |
 | [主面板](../apps/space-tome/view/panel/launcher/window.rs) · Shift＋空格、概览、机况、统一设置 | 工具窗，点外部收起，切页共用状态 | 只暂停收起。[首页](../apps/space-tome/view/panel/launcher/draw.rs)用 S 进入设置，图钉替换搜索标志。[设置页](../apps/space-tome/view/panel/launcher/draw/preferences.rs)临时状态已有关闭 | 补可点的常驻按钮、任务栏切换和三键，搜索工具另行排布，设置页也遵循同一规则 |
 | [混音](../apps/space-tome/view/panel/space_sound.rs) · 托盘右键、自定义唤出键 | 工具窗，点外部收起，拖动音量时保护操作 | Ctrl + D 只暂停收起，[标题](../apps/space-tome/view/panel/space_sound/paint.rs)显示图钉标记 | 保留托盘右键弹窗与原有关闭操作，不套用五键布局 |
 | [应用网络](../apps/space-tome/view/panel/network.rs) · 自定义唤出键、任务栏读数左键 | 工具窗，点外部收起 | Ctrl + D、P 和窗口图钉可暂停收起。[右上角](../apps/space-tome/view/panel/network/paint.rs)始终有设置、图钉、关闭 | 关闭移到常驻状态，补最小化、最大化和任务栏切换。保留行内图钉的排序功能 |

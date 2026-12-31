@@ -259,7 +259,7 @@ impl State {
         }
     }
     pub(super) fn gestures(&self) -> bool {
-        self.busy || self.splitting || self.batch.press.is_some()
+        self.busy || self.splitting.is_some() || self.batch.press.is_some()
     }
 }
 

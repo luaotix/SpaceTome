@@ -82,7 +82,7 @@
 | 字体、绘制与操作菜单 | [字体](../apps/space-tome/clip/ui/typography.rs)、[绘制](../apps/space-tome/clip/ui/paint.rs)、[菜单](../apps/space-tome/clip/ui/menu.rs) |
 | 搜索、翻页、刷新后重新定位和过期结果 | [历史](../apps/space-tome/clip/ui/history.rs) |
 | 编辑、校验和保存结果 | [编辑确认](../apps/space-tome/clip/ui/edit.rs)、[收藏](../apps/space-tome/clip/ui/collection.rs) |
-| 多选与拖放、表情和符号、应用范围和改键 | [多选](../apps/space-tome/clip/ui/batch.rs)、[选择器](../apps/space-tome/clip/ui/picker.rs)、[设置](../apps/space-tome/clip/ui/preferences.rs) |
+| 多选与拖放、表情、符号、颜文字、应用范围和改键 | [多选](../apps/space-tome/clip/ui/batch.rs)、[选择器](../apps/space-tome/clip/ui/picker.rs)、[颜文字管理](../apps/space-tome/clip/ui/faces.rs)、[设置](../apps/space-tome/clip/ui/preferences.rs) |
 | 复用键帽排版、维护绘制资源 | [主面板的 keycap_layout](../apps/space-tome/view/panel.rs)、[剪藏画布](../apps/space-tome/clip/ui/paint/canvas.rs)、[历史绘制](../apps/space-tome/clip/ui/paint/history.rs) |
 | 任务执行和存储 | [工作队列](../apps/space-tome/clip/worker.rs)、[剪藏库](../apps/space-data/clip.rs) |
 
@@ -96,7 +96,7 @@
 
 **常驻或收起窗口。** `pin_shortcut` 读取 SpaceTome 的常驻键，默认 Ctrl+D。点击图钉或按常驻键都执行 `Op::Pin`。主面板、剪藏、混音、应用网络和调色复用[临时窗口收起规则](../apps/space-tome/popup.rs)。全局按下、前台切换与失活都要核对本次唤出的编号，外部点击不依赖窗口先取得焦点。剪藏和调色通过 `taskbar_pin` 同步任务栏样式与收起订阅，分别使用独立的[窗口图标和分组标识](../apps/space-tome/native.rs)。剪藏由 `implicit_close` 处理菜单、常驻、编辑、拖放和窗口自身的附属界面。粘贴前先核对返回目标，临时窗口与常驻窗口通过 `return_to_target` 分别处理。
 
-**新内容到达时保留正在做的事。** 用旧页面的选中项、滚动位置和编辑状态确定是否跟随新首行，再在返回的页面中按内容编号定位。列表核对查询，详情核对条目，多选核对查询和序号，表情与符号核对页签。切到设置时保留原页面，收起窗口时清除临时选择和预览。快捷键绑定、监听开关和资料库继续由剪藏原有服务管理。
+**新内容到达时保留正在做的事。** 用旧页面的选中项、滚动位置和编辑状态确定是否跟随新首行，再在返回的页面中按内容编号定位。列表核对查询，详情核对条目，多选核对查询和序号，表情、符号与颜文字核对页签。切到设置时保留原页面，收起窗口时清除临时选择和预览。快捷键绑定、监听开关和资料库继续由剪藏原有服务管理。
 
 ## 窗序的应用
 

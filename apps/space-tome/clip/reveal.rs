@@ -64,11 +64,11 @@ impl Slot {
         );
     }
 }
-static SLOTS: [Slot; 3] = [const { Slot::new() }; 3];
+static SLOTS: [Slot; REVEALS.len()] = [const { Slot::new() }; REVEALS.len()];
 
-fn bindings(prefs: &Settings, app: &str) -> [Option<Key>; 3] {
+fn bindings(prefs: &Settings, app: &str) -> [Option<Key>; REVEALS.len()] {
     if matches!(app, "" | "unknown" | "spacetome") || prefs.excludes(app) {
-        return [None; 3];
+        return [None; REVEALS.len()];
     }
     REVEALS.map(|(i, _)| {
         let key = prefs.key(i);
@@ -81,7 +81,7 @@ pub(crate) fn control(enabled: bool) {
     if enabled {
         foreground_changed();
     } else if MAIN.get() != 0 {
-        sync(MAIN.get(), [None; 3]);
+        sync(MAIN.get(), [None; REVEALS.len()]);
     }
 }
 
@@ -94,7 +94,9 @@ pub(crate) fn foreground_changed() {
         let h = unsafe { GetForegroundWindow() };
         let prefs = super::resolved();
         let (keys, local) = crate::focus::with_app(h, |app| {
-            let keys = prefs.as_ref().map_or([None; 3], |p| bindings(p, app));
+            let keys = prefs
+                .as_ref()
+                .map_or([None; REVEALS.len()], |p| bindings(p, app));
             (keys, (app == "spacetome").then_some(h))
         });
         change_bindings(keys, local, |i, key| register(MAIN.get(), i, key));
@@ -103,7 +105,7 @@ pub(crate) fn foreground_changed() {
 
 // Release all changed bindings before acquiring any, including a two-way swap.
 // A failed registration retains the application-scoped hook path.
-fn sync(main: HWND, keys: [Option<Key>; 3]) {
+fn sync(main: HWND, keys: [Option<Key>; REVEALS.len()]) {
     change_bindings(keys, None, |i, key| register(main, i, key));
 }
 
@@ -118,7 +120,7 @@ fn register(main: HWND, i: usize, key: Option<Key>) -> bool {
 }
 
 fn change_bindings(
-    keys: [Option<Key>; 3],
+    keys: [Option<Key>; REVEALS.len()],
     local: Option<HWND>,
     mut update: impl FnMut(usize, Option<Key>) -> bool,
 ) {
@@ -231,7 +233,7 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
     prefs.set_key(0, v);
     prefs.set_key(9, e);
     let keys = bindings(&prefs, "explorer");
-    let registered = || std::array::from_fn::<_, 3, _>(|i| SLOTS[i].registered());
+    let registered = || std::array::from_fn::<_, { REVEALS.len() }, _>(|i| SLOTS[i].registered());
     let trace = || Trace::start(crate::activation::CLIP);
     let next = || unsafe {
         let mut m: MSG = std::mem::zeroed();
@@ -246,7 +248,7 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
         }
         registered
     });
-    assert_eq!(registered(), [Some(v), Some(e), None]);
+    assert_eq!(registered(), [Some(v), Some(e), None, None]);
     let early = next().unwrap();
     assert!(take_native(0, clip_msg).is_none());
     assert!(fallback(early.wParam, other).is_some());
@@ -270,15 +272,15 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
         press(main, other, e, CLIP_EMOJI, trace()),
         Some(Stroke::System)
     );
-    sync(main, [Some(e), Some(v), None]);
-    assert_eq!(registered(), [Some(e), Some(v), None]);
+    sync(main, [Some(e), Some(v), None, None]);
+    assert_eq!(registered(), [Some(e), Some(v), None, None]);
     assert!(take_native(1, emoji_msg).is_none());
     sync(main, bindings(&prefs, "keepass"));
-    assert_eq!(registered(), [None; 3]);
+    assert_eq!(registered(), [None; REVEALS.len()]);
     unsafe {
         assert_ne!(RegisterHotKey(other, 0x5444, 5, v.vk.into()), 0);
         sync(main, keys);
-        assert_eq!(registered(), [None, Some(e), None]);
+        assert_eq!(registered(), [None, Some(e), None, None]);
         assert_eq!(press(main, other, v, CLIP, trace()), Some(Stroke::Consume));
         let m = next().unwrap();
         assert_eq!(m.lParam, other);
@@ -292,9 +294,13 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
     sync(main, keys);
     assert_eq!(registered(), keys);
     assert_eq!(press(main, other, v, CLIP, trace()), Some(Stroke::System));
-    let enter_host = || change_bindings([None; 3], Some(other), |i, key| register(main, i, key));
+    let enter_host = || {
+        change_bindings([None; REVEALS.len()], Some(other), |i, key| {
+            register(main, i, key)
+        })
+    };
     enter_host();
-    assert_eq!(registered(), [None; 3]);
+    assert_eq!(registered(), [None; REVEALS.len()]);
     assert!(take_native(0, clip_msg ^ 3).is_none());
     assert!(take_native(0, clip_msg).is_some());
     assert!(take_native(0, clip_msg).is_none());
@@ -306,7 +312,7 @@ pub(crate) fn exercise_registrations(main: HWND, other: HWND) {
     assert_eq!(press(main, main, v, CLIP, trace()), Some(Stroke::Consume));
     enter_host();
     assert!(fallback(next().unwrap().wParam, main).is_none());
-    sync(main, [None; 3]);
+    sync(main, [None; REVEALS.len()]);
     println!(
         "PASS scoped clipboard reveal registrations, swap, collision, fallback and cancellation"
     );
@@ -324,19 +330,27 @@ mod tests {
         let v = prefs.key(0);
         assert_eq!((v.chord(false).mods, v.chord(false).key_code), (1, 86));
         for app in ["explorer", "spacenotes", "spacelayout"] {
-            assert_eq!(bindings(&prefs, app), [Some(v), None, None]);
+            assert_eq!(bindings(&prefs, app), [Some(v), None, None, None]);
         }
         let a = Key { mods: 3, vk: 75 };
         let b = Key { mods: 6, vk: 87 };
         prefs.set_key(9, a);
         prefs.set_key(10, b);
-        assert_eq!(bindings(&prefs, "notepad"), [Some(v), Some(a), Some(b)]);
+        let c = Key { mods: 5, vk: 76 };
+        prefs.set_key(11, c);
+        assert_eq!(
+            bindings(&prefs, "notepad"),
+            [Some(v), Some(a), Some(b), Some(c)]
+        );
         for app in ["", "spacetome", "unknown", "1password", "keepassxc"] {
-            assert_eq!(bindings(&prefs, app), [None; 3]);
+            assert_eq!(bindings(&prefs, app), [None; REVEALS.len()]);
         }
         prefs.recording = false;
-        assert_eq!(bindings(&prefs, "notepad"), [None, Some(a), Some(b)]);
+        assert_eq!(
+            bindings(&prefs, "notepad"),
+            [None, Some(a), Some(b), Some(c)]
+        );
         prefs.hotkeys = false;
-        assert_eq!(bindings(&prefs, "notepad"), [None; 3]);
+        assert_eq!(bindings(&prefs, "notepad"), [None; REVEALS.len()]);
     }
 }

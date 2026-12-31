@@ -8,9 +8,10 @@ pub(super) enum Prompt {
     Phrase(i64),
     Label(u32),
     RemoveLabel(u32),
-    Rename(i64),
+    CollectNew,
     Delete,
     ClearRecent(Tab),
+    Face(Manage, usize, Option<crate::clip::catalog::Choice>),
     Apps,
     Exclude,
     Slot(u8, i64),
@@ -19,7 +20,12 @@ impl Prompt {
     pub(super) fn has_field(self) -> bool {
         matches!(
             self,
-            Self::Rename(_) | Self::Apps | Self::Exclude | Self::Phrase(_) | Self::Label(_)
+            Self::Face(Manage::New | Manage::Rename | Manage::Add, ..)
+                | Self::CollectNew
+                | Self::Apps
+                | Self::Exclude
+                | Self::Phrase(_)
+                | Self::Label(_)
         )
     }
 }
@@ -46,6 +52,7 @@ pub(super) struct History {
 pub(super) struct Editor {
     pub(super) prompt: Option<Prompt>,
     pub(super) writing: bool,
+    pub(super) collect_ids: Vec<i64>,
     pub(super) draft_labels: Vec<u32>,
     pub(super) label_page: usize,
 }
@@ -56,7 +63,8 @@ pub(super) struct State {
     pub(super) lens: preview::Lens,
     pub(super) cards: cards::Deck,
     pub(super) sidebar: i32,
-    pub(super) splitting: bool,
+    pub(super) category_width: i32,
+    pub(super) splitting: Option<Op>,
     pub(super) controls: window::Controls,
     pub(super) style: Typography,
     pub(super) s: f64,
