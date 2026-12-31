@@ -511,6 +511,26 @@ mod tests {
         assert_eq!(view(&a, Shelf::History).items[0].rank, 1);
     }
     #[test]
+    fn create_group_and_collect_selection_are_atomic() {
+        let mut a = Archive::new(Connection::open_in_memory().unwrap()).unwrap();
+        a.import_once(None).unwrap();
+        let first = super::super::tests::save(&mut a, 61, 0);
+        let second = super::super::tests::save(&mut a, 62, 0);
+        let create = |ids| Edit::CollectNew(ids, "两条摘录".into());
+        assert!(a
+            .apply(Command::Update(create(vec![99, first])), vec![])
+            .is_err());
+        assert!(view(&a, Shelf::History).labels.is_empty());
+        assert_eq!(view(&a, Shelf::Favorites).total, 0);
+        let group = update(&mut a, create(vec![first, second])) as u32;
+        assert_eq!(view(&a, Shelf::Label(group)).total, 2);
+        assert_eq!(
+            view(&a, Shelf::History).labels,
+            vec![(group, "两条摘录".into(), 2)]
+        );
+        assert_eq!(view(&a, Shelf::History).total, 2);
+    }
+    #[test]
     fn cross_page_selection_and_rollback_on_invalid_item() {
         let mut a = Archive::new(Connection::open_in_memory().unwrap()).unwrap();
         a.import_once(Some(br#"{"tags":["old"],"rows":[]}"#))

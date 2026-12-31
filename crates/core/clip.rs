@@ -115,6 +115,7 @@ pub enum Edit {
     Used(i64),
     Star(i64, bool),
     Collect(Vec<i64>, Shelf),
+    CollectNew(Vec<i64>, String),
     Group(i64, i64, bool),
     Create(String),
     DropGroup(i64),

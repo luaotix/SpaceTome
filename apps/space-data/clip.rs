@@ -175,6 +175,7 @@ impl Archive {
                         | Edit::Phrase { .. }
                         | Edit::Tag(..)
                         | Edit::Collect(..)
+                        | Edit::CollectNew(..)
                         | Edit::Star(..)
                         | Edit::Mark(..)
                 ) || matches!(&edit,Edit::Remove(_,s) if s.collection());
@@ -193,6 +194,10 @@ impl Archive {
                 );
                 match edit {
                     Edit::Star(id, on) => collection::star(&t, id, on)?,
+                    Edit::CollectNew(ids, name) => {
+                        result = collection::label(&t, 0, &name)?;
+                        collection::collect(&t, &ids, &Shelf::Label(result.try_into()?))?;
+                    }
                     Edit::Collect(ids, target) => collection::collect(&t, &ids, &target)?,
                     Edit::Remove(ids, shelf) => collection::remove(&t, &ids, &shelf)?,
                     Edit::Used(id) => Self::used(&t, &[id])?,
