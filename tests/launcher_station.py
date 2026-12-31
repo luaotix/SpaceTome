@@ -2066,7 +2066,7 @@ def exercise():
         launch_collection("剪藏设置")
         wait(lambda:not bool(metric(h,0)) and not visible(edit),"direct settings")
         key(27,h)
-        wait(lambda:bool(metric(h,0)),"return from settings")
+        wait(lambda:card_text(h,work/'Profile')==body(tags[1]),"return from settings to the previous collection")
         post_to(h,0x10)
         wait(lambda:not visible(h),"close clip settings")
         def inline_keys():
@@ -2079,7 +2079,7 @@ def exercise():
             # sequence would have returned to the underlying collection.
             assert visible(h) and not bool(metric(h,0)) and not visible(edit)
             key(27,h)
-            wait(lambda:bool(metric(h,0)),"leave key page")
+            wait(lambda:card_text(h,work/'Profile')==body(tags[1]),"leave key page for the previous collection")
             post_to(h,0x10)
             wait(lambda:not visible(h),"close clip after key page")
         launch_collection("剪藏快捷键")

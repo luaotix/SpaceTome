@@ -182,10 +182,10 @@ impl State {
         }
         self.dismiss_menu();
         self.prefs.cancel();
-        if self.resume(id) {
+        let action = Op::entry(id, label);
+        if self.resume(action) {
             return;
         }
-        let action = Op::entry(id, label);
         match action {
             Op::Tools(_) => {
                 self.run(action);

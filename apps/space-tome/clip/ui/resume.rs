@@ -4,8 +4,8 @@ use super::*;
 use std::time::{Duration, Instant};
 
 const WINDOW: Duration = Duration::from_secs(60);
-fn eligible(id: u16, hidden_for: Duration) -> bool {
-    id == crate::commands::CLIP && hidden_for < WINDOW
+fn eligible(destination: Op, hidden_for: Duration) -> bool {
+    matches!(destination, Op::History | Op::Prefs | Op::Section(_)) && hidden_for < WINDOW
 }
 
 pub(super) struct Bookmark {
@@ -99,11 +99,11 @@ impl State {
         });
     }
 
-    pub(super) fn resume(&mut self, id: u16) -> bool {
+    pub(super) fn resume(&mut self, destination: Op) -> bool {
         let Some(b) = self.bookmark.take() else {
             return false;
         };
-        if visible() || !eligible(id, b.at.elapsed()) || !crate::clip::settings().resume {
+        if visible() || !eligible(destination, b.at.elapsed()) || !crate::clip::settings().resume {
             return false;
         }
         self.history.query = b.query;
@@ -133,9 +133,15 @@ impl State {
                 }
             }
         }
-        if let Some((section, page)) = b.section {
-            self.open_settings(section);
-            self.prefs.slot_page = page;
+        if destination == Op::History {
+            if let Some((section, page)) = b.section {
+                self.open_settings(section);
+                self.prefs.slot_page = page;
+            }
+        } else {
+            // A direct settings command selects its own section. Esc still
+            // returns to the same underlying list or character search.
+            self.run(destination);
         }
         unsafe {
             KillTimer(self.hwnd(), DEBOUNCE);
@@ -169,22 +175,22 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::*;
     #[test]
-    fn only_an_ordinary_clip_open_within_one_minute_resumes() {
-        assert!(eligible(CLIP, Duration::from_millis(59_999)));
-        assert!(!eligible(CLIP, Duration::from_secs(60)));
-        for id in [
-            SNIPPETS,
-            NEW_SNIPPET,
-            FAVORITES,
-            SNIPPET_PREFS,
-            CLIP_KEYS,
-            CLIP_SYMBOLS,
-            CLIP_KAOMOJI,
-            CLIP_EMOJI,
+    fn history_and_settings_can_return_to_the_previous_page_for_one_minute() {
+        for op in [Op::History, Op::Prefs, Op::Section(Section::Keys)] {
+            assert!(eligible(op, Duration::from_millis(59_999)));
+            assert!(!eligible(op, Duration::from_secs(60)));
+        }
+        for op in [
+            Op::Favorites,
+            Op::Label(42),
+            Op::Important,
+            Op::NewPhrase,
+            Op::Tools(Tab::Symbols),
+            Op::Tools(Tab::Kaomoji),
+            Op::Tools(Tab::Emoji),
         ] {
-            assert!(!eligible(id, Duration::ZERO));
+            assert!(!eligible(op, Duration::ZERO));
         }
     }
 }
