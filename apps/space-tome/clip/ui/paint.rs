@@ -8,6 +8,7 @@ mod menu;
 mod picker;
 mod preferences;
 mod preview;
+mod sidebar;
 use super::layout::FOOTER;
 use super::*;
 use canvas::Canvas;

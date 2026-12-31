@@ -1151,6 +1151,7 @@ def exercise():
         field(503,'仅在例句中')
         key(83,ctrl=True,target=editor)
         wait(lambda:not visible(editor) and selected()=='仅在例句中','new label attached')
+        snap('clip-navigation.png')
         key(0x2e)
         key(13)
         wait(lambda:query("select count(*) from favorite_links f join favorite_labels l on f.label=l.id where l.name='例句'")==[(0,)],'remove only the selected membership')

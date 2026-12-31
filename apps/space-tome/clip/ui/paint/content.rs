@@ -37,7 +37,13 @@ impl Canvas {
             Kind::Files => AMBER,
         };
         self.rect(b, role, 6);
-        let ink = 0xff000000 | contrast_pole(self.tone(role));
+        self.kind_mark(b, kind, contrast_pole(self.tone(role)));
+    }
+    pub(super) fn kind_mark(&self, b: B, kind: Kind, ink: u32) {
+        if self.dc == 0 {
+            return;
+        }
+        let ink = 0xff000000 | ink;
         unsafe {
             let Some(g) = Graphics::new(self.dc) else {
                 return;
