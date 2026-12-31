@@ -172,14 +172,31 @@ impl State {
                 );
             }
         }
-        let bottom = (self.h - 66).min(629);
-        let height = bottom - 388;
-        c.border(B(x, 388, w, height), LIGHT, RULE, 12);
-        c.center(B(x + 16, 400, 34, 32), "Aa", 15, TEAL, true);
-        c.text(B(x + 55, 400, w - 170, 32), "字号预览", 14, INK, true);
-        c.label(B(r - 110, 400, 90, 32), "12:30", 12, MUTED, false, DT_RIGHT);
+        let resume = B(x, 379, w, 56);
+        let hover = c.hit(resume, Op::Resume);
+        c.border(resume, if hover { HOVER } else { LIGHT }, RULE, 11);
+        c.text(B(x + 19, 379, 172, 56), "恢复上次页面", 14, INK, true);
+        c.text(
+            B(x + 193, 379, w - 280, 56),
+            "1 分钟内重新打开剪藏时生效",
+            13,
+            MUTED,
+            false,
+        );
+        c.switch(B(r - 73, 379, 54, 56), Op::Resume, prefs.resume);
+        let bottom = (self.h - 66).min(674);
+        let height = bottom - 447;
+        c.border(B(x, 447, w, height), LIGHT, RULE, 12);
+        let head = if height >= 98 {
+            c.center(B(x + 16, 456, 34, 32), "Aa", 15, TEAL, true);
+            c.text(B(x + 55, 456, w - 170, 32), "字号预览", 14, INK, true);
+            c.label(B(r - 110, 456, 90, 32), "12:30", 12, MUTED, false, DT_RIGHT);
+            43
+        } else {
+            0
+        };
         c.reading(
-            B(x + 22, 435, w - 44, (height - 54).max(48)),
+            B(x + 22, 447 + head, w - 44, (height - head).max(42)),
             "雨停了，河面亮了起来。",
         );
     }
@@ -345,7 +362,7 @@ impl State {
         let x = a + 26;
         let r = self.w - 26;
         let w = r - x;
-        let keys = self.prefs.section.rows();
+        let keys = self.key_rows(prefs);
         let defaults = settings::Settings::default();
         let bar = B(x, 92, w, 49);
         c.border(bar, LIGHT, RULE, 10);
@@ -353,7 +370,7 @@ impl State {
         c.text(B(x + 15, 92, 180, 49), "启用剪藏快捷键", 14, INK, true);
         c.switch(B(x + 198, 92, 56, 49), Op::Hotkeys, prefs.hotkeys);
         let modified = |i: usize| prefs.key(i) != defaults.key(i);
-        if keys.iter().any(|&i| modified(i)) {
+        if (0..prefs.key_count()).any(|i| self.prefs.section.includes(i) && modified(i)) {
             c.button(
                 B(r - 235, 99, 110, 34),
                 Op::RestoreKeys(false),
@@ -361,7 +378,7 @@ impl State {
                 false,
             );
         }
-        if (0..settings::KEY_LABELS.len()).any(modified) {
+        if (0..prefs.key_count()).any(modified) {
             c.button(
                 B(r - 118, 99, 106, 34),
                 Op::RestoreKeys(true),
@@ -373,13 +390,59 @@ impl State {
         let slots = self.prefs.section == Section::Slots;
         // Keep row positions stable when the number prefix expands.
         let step = if slots {
-            ((self.h - 318) / 6).clamp(42, 58)
+            ((self.h - 360) / 6).clamp(35, 58)
         } else {
             ((self.h - 304) / 7).clamp(36, 58)
         };
         let draft = self.prefs.capture() == Some(1);
         let mut y = 186;
-        for (i, chunk) in keys.chunks(if slots { 3 } else { 4 }).enumerate() {
+        if slots {
+            let count = self.slot_count(prefs);
+            let last = (usize::from(count) - 1) / 3;
+            let page = self.prefs.slot_page.min(last);
+            let start = page * 3 + 1;
+            let end = (start + 2).min(usize::from(count));
+            let range = if end == start {
+                start.to_string()
+            } else {
+                format!("{start}–{end}")
+            };
+            c.fit(
+                B(x + 2, y, 180, 36),
+                &format!("位置 {range}  /  {count}"),
+                14,
+                INK,
+                true,
+                DT_LEFT,
+            );
+            if page > 0 {
+                c.glyph(B(x + 189, y, 35, 34), Op::SlotPage(false), "\u{e76b}", TEAL);
+            }
+            if page < last {
+                c.glyph(B(x + 229, y, 35, 34), Op::SlotPage(true), "\u{e76c}", TEAL);
+            }
+            if count > 1 {
+                c.button(
+                    B(r - 259, y, 123, 34),
+                    Op::SlotCount(false),
+                    "减少末位",
+                    false,
+                );
+            }
+            if count < settings::MAX_SLOTS {
+                c.button(
+                    B(r - 125, y, 125, 34),
+                    Op::SlotCount(true),
+                    "新增位置",
+                    true,
+                );
+            }
+            y += 42;
+        }
+        for (i, chunk) in keys
+            .chunks(if slots { keys.len() / 2 } else { 4 })
+            .enumerate()
+        {
             let title = match (slots, i == 0) {
                 (true, true) => "粘贴独立位置",
                 (true, false) => "存入独立位置",
@@ -415,7 +478,7 @@ impl State {
         } else if let Some(action) = editor.confirm {
             let (msg, ok) = match action {
                 Confirm::Exchange { index, key, other } => {
-                    let from = settings::KEY_LABELS[other];
+                    let from = settings::key_label(other);
                     let label = key.chord(false).label();
                     if prefs.key(index).mods == 0 {
                         (format!("{label} 将从「{from}」移到当前项"), "改用此键")
@@ -438,9 +501,8 @@ impl State {
             c.button(B(right - 77, r.1 + 2, 77, 34), Op::StopKeys, "取消", false);
         } else {
             if editor.capture().is_none() {
-                if let Some((i, owner)) = editor
-                    .section
-                    .rows()
+                if let Some((i, owner)) = self
+                    .key_rows(prefs)
                     .iter()
                     .find_map(|&i| prefs.occupied(i).map(|name| (i, name)))
                 {
@@ -448,7 +510,7 @@ impl State {
                         r,
                         &format!(
                             "「{}」与「{owner}」冲突，已暂停前者，请重新设键。",
-                            settings::KEY_LABELS[i]
+                            &settings::key_label(i)
                         ),
                         13,
                         ALERT,
@@ -484,7 +546,11 @@ impl State {
             3..=5 => "\u{e8f1}",
             6..=8 => "\u{e74e}",
             9 => "\u{e76e}",
-            _ => "",
+            _ => match settings::slot_action(i) {
+                Some((_, true)) => "\u{e74e}",
+                Some((_, false)) => "\u{e8f1}",
+                _ => "",
+            },
         };
         let tile = B(r.0 + 9, r.1, 32, r.3);
         match i {
@@ -492,9 +558,19 @@ impl State {
             11 => c.fit(tile, "^_^", 13, TEAL, true, DT_CENTER),
             _ => c.icon(tile, icon, 16, TEAL),
         }
+        let mut label = settings::key_label(i);
+        if let Some((pos, false)) = settings::slot_action(i) {
+            if self.history.loaded {
+                label.push_str(if self.history.page.slot(pos) == 0 {
+                    "  ·  空闲"
+                } else {
+                    "  ·  已存入"
+                });
+            }
+        }
         c.text(
             B(r.0 + 46, r.1, r.2 - 337, r.3),
-            settings::KEY_LABELS[i],
+            &label,
             14,
             if active { TEAL } else { INK },
             active,

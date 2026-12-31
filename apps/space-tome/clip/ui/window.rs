@@ -165,6 +165,7 @@ impl State {
             h: 0,
             picker: None,
             history: Default::default(),
+            bookmark: None,
             pinned: false,
             busy: false,
             editor: Default::default(),
@@ -358,6 +359,7 @@ impl State {
     }
 
     pub(super) fn hide(&mut self, restore: bool) {
+        self.remember();
         let field = self.take_editor();
         crate::activation::cancel(self.hwnd());
         self.close_preview();
@@ -381,15 +383,16 @@ impl State {
             let target = self.target.valid().then_some(self.target.hwnd);
             handoff::leave(self.hwnd(), true, restore, field.as_ref(), target);
             SetWindowTextW(self.controls.field, w!(""));
+            SetWindowTextW(self.controls.search, w!(""));
+            KillTimer(self.hwnd(), DEBOUNCE);
         }
-        self.history.detail = None;
-        self.history.pending_edit = 0;
-        self.history.rich = None;
+        // Only the bookmark can carry a previous search into a new session.
+        self.history = state::History {
+            today: self.history.today,
+            ..Default::default()
+        };
         self.cards = Default::default();
         super::super::card(0);
-        self.history.thumbs.clear();
-        self.history.page = Page::default();
-        self.history.loaded = false;
         super::super::preview(0);
     }
 }
@@ -436,7 +439,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 17 => s.item().map_or(-1, |e| e.kind as isize),
                 18 => s.history.query.offset as isize,
                 19 => s.history.row as isize,
-                20..=50 => {
+                20..=58 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -475,6 +478,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (48, Op::Face(Manage::Add))
                                     | (49, Op::ClearRecent)
                                     | (50, Op::Ok)
+                                    | (51, Op::Slots)
+                                    | (52, Op::SlotCount(true))
+                                    | (53, Op::SlotCount(false))
+                                    | (54, Op::SlotPage(true))
+                                    | (55, Op::Resume)
+                                    | (56, Op::Bind(_))
+                                    | (57, Op::Section(Section::Slots))
+                                    | (58, Op::Section(Section::General))
                             )
                         })
                         .nth(l as usize);

@@ -20,6 +20,35 @@ pub const KEY_LABELS: [&str; 12] = [
     "打开符号",
     "打开颜文字",
 ];
+pub const DEFAULT_SLOTS: u8 = 3;
+pub const MAX_SLOTS: u8 = u8::MAX;
+// The original 12 binding IDs are persisted or shared with the launcher.
+// New positions follow as (paste, store) pairs, without moving any old key.
+pub fn slot_key(pos: u8, store: bool) -> usize {
+    if pos <= DEFAULT_SLOTS {
+        usize::from(pos) + if store { 5 } else { 2 }
+    } else {
+        KEY_LABELS.len() + usize::from(pos - DEFAULT_SLOTS - 1) * 2 + usize::from(store)
+    }
+}
+pub fn slot_action(index: usize) -> Option<(u8, bool)> {
+    match index {
+        3..=5 => Some(((index - 2) as u8, false)),
+        6..=8 => Some(((index - 5) as u8, true)),
+        i if (KEY_LABELS.len()..=slot_key(MAX_SLOTS, true)).contains(&i) => {
+            let n = i - KEY_LABELS.len();
+            Some((DEFAULT_SLOTS + 1 + (n / 2) as u8, n % 2 == 1))
+        }
+        _ => None,
+    }
+}
+pub fn key_label(index: usize) -> String {
+    if let Some((pos, store)) = slot_action(index) {
+        format!("{} {pos}", if store { "存入" } else { "粘贴" })
+    } else {
+        KEY_LABELS[index].to_owned()
+    }
+}
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Key {
     pub mods: u8,
@@ -100,6 +129,11 @@ pub struct Settings {
     pub kaomoji: Option<std::sync::Arc<serde_json::Value>>,
     pub recording: bool,
     pub statistics: bool,
+    pub resume: bool,
+    pub slot_count: u8,
+    // Sparse storage keeps unused positions out of the input hook's scan.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(super) extra_keys: std::collections::BTreeMap<u8, [Key; 2]>,
     pub sidebar: i32,
     pub category_width: i32,
     pub window_size: [i32; 2],
@@ -127,6 +161,9 @@ impl Default for Settings {
             kaomoji: None,
             recording: false,
             statistics: true,
+            resume: true,
+            slot_count: DEFAULT_SLOTS,
+            extra_keys: Default::default(),
             sidebar: 148,
             category_width: 156,
             window_size: [760, 720],
@@ -182,9 +219,26 @@ impl Settings {
             .chain(&self.panels)
             .chain(std::iter::once(&self.kaomoji_key))
             .enumerate()
+            .filter(|(i, _)| slot_action(*i).is_none_or(|(pos, _)| pos <= self.slot_count))
+            .chain(self.extra_keys.iter().flat_map(|(&pos, keys)| {
+                keys.iter()
+                    .enumerate()
+                    .map(move |(store, key)| (slot_key(pos, store == 1), key))
+            }))
+    }
+    pub fn key_count(&self) -> usize {
+        (slot_key(self.slot_count, true) + 1).max(KEY_LABELS.len())
     }
     pub fn key(&self, index: usize) -> Key {
-        if index == 11 {
+        if index >= KEY_LABELS.len() {
+            slot_action(index)
+                .and_then(|(pos, store)| {
+                    self.extra_keys
+                        .get(&pos)
+                        .map(|keys| keys[usize::from(store)])
+                })
+                .unwrap_or(Key::OFF)
+        } else if index == 11 {
             self.kaomoji_key
         } else if index < self.keys.len() {
             self.keys[index]
@@ -193,7 +247,17 @@ impl Settings {
         }
     }
     pub fn set_key(&mut self, index: usize, key: Key) {
-        if index == 11 {
+        if index >= KEY_LABELS.len() {
+            if let Some((pos, store)) = slot_action(index) {
+                let pair = self.extra_keys.entry(pos).or_insert([Key::OFF; 2]);
+                pair[usize::from(store)] = key;
+                if *pair == [Key::OFF; 2] {
+                    self.extra_keys.remove(&pos);
+                } else {
+                    self.slot_count = self.slot_count.max(pos);
+                }
+            }
+        } else if index == 11 {
             self.kaomoji_key = key
         } else if index < 9 {
             self.keys[index] = key
@@ -225,10 +289,10 @@ impl Settings {
         }
         result
     }
-    pub fn overlap(&self, id: u8, chord: crate::shortcuts::Shortcut) -> Option<&'static str> {
+    pub fn overlap(&self, id: u8, chord: crate::shortcuts::Shortcut) -> Option<String> {
         self.bindings()
             .find(|(i, k)| crate::shortcuts::routing::conflict(id, chord, *i, k.chord(*i == 1)))
-            .map(|(i, _)| KEY_LABELS[i])
+            .map(|(i, _)| key_label(i))
     }
     pub fn excludes(&self, app: &str) -> bool {
         contains(&self.excluded, app)
@@ -251,7 +315,7 @@ impl Settings {
             return None;
         }
         let (ix, _) = self.bindings().find(|(i, k)| k.matches(key, *i == 1))?;
-        if !self.recording && ix < 9 {
+        if !self.recording && !matches!(ix, 9..=11) {
             return None;
         }
         if ix == 1 && contains(&self.number_apps, app) != self.only {
@@ -272,6 +336,14 @@ impl Settings {
             .map(|(i, _)| i)
     }
     pub fn validate(&self) -> Result<(), &'static str> {
+        if self.slot_count == 0
+            || self
+                .extra_keys
+                .keys()
+                .any(|&pos| pos <= DEFAULT_SLOTS || pos > self.slot_count)
+        {
+            return Err("独立存储位置与快捷键不匹配");
+        }
         if self.excluded.len() > 8192 || self.number_apps.len() > 8192 {
             return Err("应用列表过长");
         }
@@ -321,6 +393,44 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extra_positions_have_independent_sparse_bindings() {
+        let mut s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.slot_count, 3);
+        s.recording = true;
+        for n in 1..=MAX_SLOTS {
+            for store in [false, true] {
+                assert_eq!(slot_action(slot_key(n, store)), Some((n, store)));
+            }
+        }
+        let k = Key { mods: 3, vk: 74 };
+        let id = slot_key(255, true);
+        s.set_key(id, k);
+        s.validate().unwrap();
+        assert_eq!(s.bindings().count(), 14);
+        assert_eq!(s.conflict(4, k), Some(id));
+        let json = serde_json::to_vec(&s).unwrap();
+        let mut s: Settings = serde_json::from_slice(&json).unwrap();
+        assert_eq!(s.lookup(k, "notepad"), Some(id));
+        assert_eq!(s.lookup(k, "keepass"), None);
+        assert_eq!(s.lookup(k, "spacetome"), None);
+        // Window-local pinning does not compete with an external target,
+        // while a global picker shortcut must report the actual position.
+        assert_eq!(s.overlap(crate::shortcuts::PIN, k.chord(false)), None);
+        assert_eq!(
+            s.overlap(crate::commands::PICK_COLOR as u8, k.chord(false))
+                .as_deref(),
+            Some("存入 255")
+        );
+        s.recording = false;
+        assert_eq!(s.lookup(k, "notepad"), None);
+        s.set_key(id, Key::OFF);
+        assert!(s.extra_keys.is_empty());
+        s.recording = true;
+        s.slot_count = 1;
+        assert_eq!(s.lookup(s.keys[4], "notepad"), None);
+        assert_eq!(s.lookup(s.keys[3], "notepad"), Some(3));
+    }
     #[test]
     fn old_keys_and_direct_panels() {
         let mut data = serde_json::to_value(Settings::default()).unwrap();
@@ -389,7 +499,7 @@ mod tests {
         assert_eq!(live.open_binding(alt_v), Some(crate::commands::CLIP));
         assert_eq!(
             cfg.overlap(crate::shortcuts::PIN, alt_v.chord(false)),
-            Some(KEY_LABELS[0])
+            Some(KEY_LABELS[0].into())
         );
         assert_eq!(cfg.occupied(9), Some("暂停自动收起"));
         assert_eq!(cfg.occupied(1), None);

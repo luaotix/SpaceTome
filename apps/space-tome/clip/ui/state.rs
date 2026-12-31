@@ -33,6 +33,7 @@ impl Prompt {
 #[derive(Default)]
 pub(super) struct History {
     pub(super) query: Query,
+    pub(super) position: Option<resume::ListPosition>,
     pub(super) today: Option<[i64; 2]>,
     pub(super) page: Page,
     pub(super) thumbs: Vec<(i64, Pixels)>,
@@ -76,6 +77,7 @@ pub(super) struct State {
     pub(super) handoff: handoff::Handoff,
 
     pub(super) history: History,
+    pub(super) bookmark: Option<resume::Bookmark>,
     pub(super) batch: batch::Selection,
     pub(super) editor: Editor,
     pub(super) picker: Option<Picker>,

@@ -19,6 +19,7 @@ pub(super) enum Command {
     Run(Op),
     Task(Prompt),
     Slot(u8),
+    NewSlot,
     Tag(u32),
     Parent,
 }
@@ -184,7 +185,8 @@ impl State {
                 };
                 let fav = self.history.query.shelf.collection();
                 if kind == Slots {
-                    for pos in 1..=3 {
+                    let count = self.slot_count(&crate::clip::settings());
+                    for pos in 1..=count {
                         let bound = e.slots.contains(&pos);
                         let name = if bound {
                             format!("清空位置 {pos}")
@@ -193,7 +195,7 @@ impl State {
                         };
                         let hint = if bound {
                             "已存入"
-                        } else if self.history.page.slots[pos as usize - 1] != 0 {
+                        } else if self.history.page.slot(pos) != 0 {
                             "替换"
                         } else {
                             "空闲"
@@ -204,6 +206,14 @@ impl State {
                         r.divider = pos == 1 && parent.is_some();
                         rows.push(r);
                     }
+                    if count < settings::MAX_SLOTS {
+                        rows.push(Row::new("新增位置并存入", "\u{e710}", Command::NewSlot).split());
+                    }
+                    rows.push(Row::op(
+                        "管理独立位置",
+                        "\u{e713}",
+                        Op::Section(Section::Slots),
+                    ));
                 } else if kind == Groups {
                     let saved = !self.multiple() && e.star;
                     if !saved {
@@ -383,8 +393,15 @@ impl State {
         match command {
             Command::Run(op) => self.run(op),
             Command::Task(p) => self.prompt(p),
+            Command::NewSlot => {
+                if target > 0 && self.history.selected == target {
+                    if let Some(pos) = self.resize_slots(true) {
+                        self.update(Edit::Slot(pos, target));
+                    }
+                }
+            }
             Command::Slot(pos) => {
-                let stored = self.history.page.slots[pos as usize - 1];
+                let stored = self.history.page.slot(pos);
                 let id = if stored == target { 0 } else { target };
                 if stored != 0 {
                     self.prompt(Prompt::Slot(pos, id))

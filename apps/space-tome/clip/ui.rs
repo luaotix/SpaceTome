@@ -21,6 +21,7 @@ mod paint;
 mod picker;
 mod preferences;
 mod preview;
+mod resume;
 mod state;
 mod typography;
 mod window;

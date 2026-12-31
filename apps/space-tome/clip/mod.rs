@@ -189,7 +189,7 @@ impl Drop for Session {
 pub fn open(target: HWND) {
     launch(target, crate::commands::CLIP)
 }
-pub(crate) fn key_overlap(id: u8, chord: crate::shortcuts::Shortcut) -> Option<&'static str> {
+pub(crate) fn key_overlap(id: u8, chord: crate::shortcuts::Shortcut) -> Option<String> {
     PREFS.with_borrow(|s| s.overlap(id, chord))
 }
 pub fn open_label(target: HWND, id: u32) {
@@ -404,8 +404,10 @@ pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<
                 activity::Via::History,
             ),
             2 => Action::Plain(target),
-            3..=5 => Action::Paste(Pick::Slot(index_key as u8 - 2), target, activity::Via::Slot),
-            _ => Action::Store(index_key as u8 - 5, target),
+            _ => match settings::slot_action(index_key)? {
+                (pos, true) => Action::Store(pos, target),
+                (pos, false) => Action::Paste(Pick::Slot(pos), target, activity::Via::Slot),
+            },
         };
         route
             .queue

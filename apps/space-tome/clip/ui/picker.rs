@@ -243,12 +243,13 @@ impl Picker {
                 self.recent = list.iter().filter_map(|v| self.find(v)).collect();
                 if self.group == 0 && !self.searching() && self.variants.is_none() {
                     let current = self.active();
+                    let prior = self.selected;
                     self.filter();
                     self.selected = self
                         .results
                         .iter()
                         .position(|&c| Some(c) == current)
-                        .unwrap_or_default();
+                        .unwrap_or_else(|| prior.min(self.results.len().saturating_sub(1)));
                 }
             }
             Err(e) => self.error = Some(e),

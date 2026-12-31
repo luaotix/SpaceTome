@@ -125,6 +125,18 @@ impl State {
                 .detail("记录、字号、快捷键与应用范围"),
             Op::ClosePrefs => Content::new("返回剪藏").keys("Esc"),
             Op::SlotList => Content::new("查看与调整独立位置"),
+            Op::SlotPage(next) => Content::new(if next {
+                "下一页位置"
+            } else {
+                "上一页位置"
+            })
+            .keys(if next { "Page Down" } else { "Page Up" }),
+            Op::SlotCount(true) => {
+                Content::new("增加一个独立位置").detail("新位置的两个快捷键默认留空")
+            }
+            Op::SlotCount(false) => {
+                Content::new("减少最后一个空位置").detail("已存内容和自定义快捷键不会被清除")
+            }
             Op::RestoreType(_) => Content::new("恢复默认字号"),
             Op::RestoreKey(i) => Content::new("恢复此项默认键位")
                 .detail(settings::Settings::default().key(i).chord(i == 1).label()),

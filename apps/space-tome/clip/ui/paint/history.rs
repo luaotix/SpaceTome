@@ -218,7 +218,10 @@ impl State {
             } else if q.shelf.collection() {
                 ("这个分组里还没有内容", Some((Op::NewPhrase, "新建短语")))
             } else if q.shelf == Shelf::Slots {
-                ("还没有独立存储的内容", Some((Op::Prefs, "剪藏设置")))
+                (
+                    "还没有独立存储的内容",
+                    Some((Op::Section(Section::Slots), "管理独立位置")),
+                )
             } else if !recording {
                 (
                     "开启记录后，复制的内容会显示在这里",
@@ -337,11 +340,16 @@ impl State {
                     AMBER,
                 );
             }
-            if !e.slots.is_empty() {
-                right -= 54;
-                c.label(
-                    B(right, y + 4, 54, 24),
-                    &format!("位置 {}", e.slots[0]),
+            if let Some(&pos) = e.slots.first() {
+                let (label, width) = match e.slots.as_slice() {
+                    [_] => (format!("位置 {pos}"), 75),
+                    [_, other] if w >= 430 => (format!("位置 {pos}、{other}"), 115),
+                    many => (format!("位置 {pos} +{}", many.len() - 1), 110),
+                };
+                right -= width + 4;
+                c.fit(
+                    B(right, y + 4, width, 24),
+                    &label,
                     12,
                     TEAL,
                     false,

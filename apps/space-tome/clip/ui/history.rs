@@ -14,6 +14,7 @@ enum Focus {
 
 impl History {
     fn start_page(&mut self, offset: usize, select_last: bool) {
+        self.position = None;
         self.query.offset = offset;
         self.select_last = select_last;
         self.row = 0;
@@ -231,8 +232,10 @@ impl State {
             // History updates can refresh sidebar counts but must never
             // overwrite the search term or selected glyph.
             Notice::Listed(q, page, _) if self.picker.is_some() && q == self.history.query => {
+                self.restore_position(&page);
                 self.cards.reset(&page.items);
                 self.history.thumbs.clear();
+                self.history.loaded = true;
                 self.history.page = page;
                 self.history.load_failed = false;
                 self.history.group_row = self
@@ -275,6 +278,7 @@ impl State {
                     && self.editor.prompt.is_none()
                     && self.batch.marked.is_empty();
                 let focus = self.history.focus_before_refresh(can_follow);
+                self.restore_position(&page);
                 self.cards.reset(&page.items);
                 self.hot = None;
                 self.history.page = page;

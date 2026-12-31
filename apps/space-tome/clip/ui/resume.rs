@@ -1,0 +1,190 @@
+//! A short-lived navigation bookmark. No tiles, raw formats, pending actions,
+//! paste destinations, edit buffers or selections of multiple items.
+use super::*;
+use std::time::{Duration, Instant};
+
+const WINDOW: Duration = Duration::from_secs(60);
+fn eligible(id: u16, hidden_for: Duration) -> bool {
+    id == crate::commands::CLIP && hidden_for < WINDOW
+}
+
+pub(super) struct Bookmark {
+    at: Instant,
+    query: Query,
+    list: ListPosition,
+    picker: Option<GlyphPosition>,
+    section: Option<(Section, usize)>,
+}
+
+pub(super) struct ListPosition {
+    row: usize,
+    top: Option<i64>,
+    nav: usize,
+    selected: i64,
+    expanded: i64,
+}
+
+struct GlyphPosition {
+    tab: Tab,
+    group: usize,
+    term: String,
+    nav: usize,
+    start: usize,
+    selected: usize,
+}
+
+impl State {
+    pub(super) fn remember(&mut self) {
+        if !visible() {
+            return;
+        }
+        self.bookmark = None;
+        if !crate::clip::settings().resume {
+            return;
+        }
+        let mut query = self.history.query.clone();
+        let mut list = ListPosition {
+            nav: self.history.group_row,
+            row: self.history.row,
+            top: self.history.page.items.get(self.history.row).map(|e| e.id),
+            selected: self.history.selected,
+            expanded: self.cards.expanded,
+        };
+        // An ordinary history at the very top should follow a new copy.
+        if query == Query::default()
+            && list.row == 0
+            && list.expanded == 0
+            && self
+                .history
+                .page
+                .items
+                .first()
+                .is_some_and(|e| e.id == list.selected)
+        {
+            list.selected = 0;
+            list.top = None;
+        }
+        // Include a just-typed search even before the debounce fires. Never
+        // start a query merely to close the window.
+        let term = read(self.controls.search);
+        let picker = if let Some(p) = &self.picker {
+            let same = p.term == term && p.variants.is_none();
+            Some(GlyphPosition {
+                tab: p.tab,
+                group: p.group,
+                nav: p.nav,
+                term,
+                start: if same { p.start } else { 0 },
+                selected: if same { p.selected } else { 0 },
+            })
+        } else {
+            if query.term != term {
+                query.term = term;
+                query.offset = 0;
+                list.row = 0;
+                list.top = None;
+                list.expanded = 0;
+                list.selected = 0;
+            }
+            None
+        };
+        self.bookmark = Some(Bookmark {
+            at: Instant::now(),
+            query,
+            list,
+            picker,
+            section: self
+                .settings
+                .then_some((self.prefs.section, self.prefs.slot_page)),
+        });
+    }
+
+    pub(super) fn resume(&mut self, id: u16) -> bool {
+        let Some(b) = self.bookmark.take() else {
+            return false;
+        };
+        if visible() || !eligible(id, b.at.elapsed()) || !crate::clip::settings().resume {
+            return false;
+        }
+        self.history.query = b.query;
+        self.history.position = Some(b.list);
+        self.history.select_last = false;
+        self.history.focus_saved = 0;
+        unsafe {
+            SetWindowTextW(
+                self.controls.search,
+                wide(&self.history.query.term).as_ptr(),
+            );
+        }
+        if let Some(mark) = b.picker {
+            self.open_picker(mark.tab);
+            if let Some(p) = self.picker.as_mut() {
+                p.group = mark.group.min(p.groups().saturating_sub(1));
+                p.nav = mark.nav;
+                p.search(mark.term);
+                p.start = mark.start;
+                p.selected = if p.group == 0 && !p.searching() && p.pending {
+                    mark.selected
+                } else {
+                    mark.selected.min(p.results.len().saturating_sub(1))
+                };
+                unsafe {
+                    SetWindowTextW(self.controls.search, wide(&p.term).as_ptr());
+                }
+            }
+        }
+        if let Some((section, page)) = b.section {
+            self.open_settings(section);
+            self.prefs.slot_page = page;
+        }
+        unsafe {
+            KillTimer(self.hwnd(), DEBOUNCE);
+        }
+        self.layout();
+        self.refresh();
+        true
+    }
+
+    pub(super) fn restore_position(&mut self, page: &Page) {
+        let Some(p) = self.history.position.take() else {
+            return;
+        };
+        self.history.group_row = p.nav;
+        self.cards.expanded = p.expanded;
+        // New copies can shift several rows. Restore the card that was at
+        // the top, even after scrolling independently of the selection.
+        let top = p
+            .top
+            .and_then(|id| page.items.iter().position(|e| e.id == id));
+        let found = page.items.iter().any(|e| e.id == p.selected);
+        self.history.row = top.unwrap_or(if found { p.row } else { 0 });
+        self.history.selected = if found {
+            p.selected
+        } else {
+            page.items.get(self.history.row).map_or(0, |e| e.id)
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::*;
+    #[test]
+    fn only_an_ordinary_clip_open_within_one_minute_resumes() {
+        assert!(eligible(CLIP, Duration::from_millis(59_999)));
+        assert!(!eligible(CLIP, Duration::from_secs(60)));
+        for id in [
+            SNIPPETS,
+            NEW_SNIPPET,
+            FAVORITES,
+            SNIPPET_PREFS,
+            CLIP_KEYS,
+            CLIP_SYMBOLS,
+            CLIP_KAOMOJI,
+            CLIP_EMOJI,
+        ] {
+            assert!(!eligible(id, Duration::ZERO));
+        }
+    }
+}

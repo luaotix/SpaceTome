@@ -21,12 +21,26 @@ impl Section {
             Self::Slots => "独立存储",
         }
     }
-    pub fn rows(self) -> &'static [usize] {
+    pub fn rows(self, count: u8, page: usize) -> Vec<usize> {
         match self {
-            Self::Keys => &[0, 9, 10, 11, 1, 2],
-            Self::Slots => &[3, 4, 5, 6, 7, 8],
-            _ => &[],
+            Self::Keys => vec![0, 9, 10, 11, 1, 2],
+            Self::Slots => {
+                let start = page.min((usize::from(count) - 1) / 3) * 3;
+                [false, true]
+                    .into_iter()
+                    .flat_map(|store| {
+                        (1..=count)
+                            .skip(start)
+                            .take(3)
+                            .map(move |n| settings::slot_key(n, store))
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
         }
+    }
+    pub fn includes(self, i: usize) -> bool {
+        (self == Self::Slots) == settings::slot_action(i).is_some()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,6 +106,7 @@ enum Recording {
 #[derive(Default)]
 pub(super) struct Page {
     pub section: Section,
+    pub slot_page: usize,
     recording: Recording,
     pub confirm: Option<Confirm>,
     pub issue: String,
@@ -155,6 +170,73 @@ fn conflict(index: usize, k: Key) -> Option<String> {
 }
 
 impl State {
+    pub(super) fn slot_count(&self, s: &settings::Settings) -> u8 {
+        // A separately restored history can have positions beyond the local
+        // shortcut preferences. Always keep those entries reachable.
+        s.slot_count.max(self.history.page.last_occupied())
+    }
+    pub(super) fn key_rows(&self, s: &settings::Settings) -> Vec<usize> {
+        self.prefs
+            .section
+            .rows(self.slot_count(s), self.prefs.slot_page)
+    }
+    pub(super) fn slot_page(&mut self, next: bool) {
+        self.prefs.stop();
+        self.prefs.focus = None;
+        let last = (usize::from(self.slot_count(&crate::clip::settings())) - 1) / 3;
+        let at = self.prefs.slot_page.min(last);
+        self.prefs.slot_page = if next {
+            (at + 1).min(last)
+        } else {
+            at.saturating_sub(1)
+        };
+        self.layout();
+    }
+    pub(super) fn resize_slots(&mut self, add: bool) -> Option<u8> {
+        self.prefs.stop();
+        let mut s = crate::clip::settings();
+        let n = self.slot_count(&s);
+        if !add {
+            let occupied = self.history.page.slot(n) != 0;
+            let custom = [false, true].into_iter().any(|store| {
+                let i = settings::slot_key(n, store);
+                let k = s.key(i);
+                k != Key::OFF && k != settings::Settings::default().key(i)
+            });
+            if n <= 1 || !self.history.loaded || occupied || custom {
+                self.prefs.issue = if n <= 1 {
+                    "至少保留一个独立位置".into()
+                } else if !self.history.loaded {
+                    "独立位置尚未载入".into()
+                } else if occupied {
+                    format!("位置 {n} 仍有内容，请先在独立存储中清空该位置。")
+                } else {
+                    format!("位置 {n} 仍有自定义快捷键，请先清空该键。")
+                };
+                self.invalidate();
+                return None;
+            }
+        }
+        let count = if add { n.checked_add(1)? } else { n - 1 };
+        s.slot_count = count;
+        // A default chord may have been reassigned while its position was
+        // absent. Re-adding the position must not disable the other action.
+        if add && count <= settings::DEFAULT_SLOTS {
+            for store in [false, true] {
+                let i = settings::slot_key(count, store);
+                if s.occupied(i).is_some() || s.conflict(i, s.key(i)).is_some() {
+                    s.set_key(i, Key::OFF);
+                }
+            }
+        }
+        if !self.apply(s) {
+            return None;
+        }
+        self.prefs.focus = None;
+        self.prefs.slot_page = (usize::from(count) - 1) / 3;
+        self.layout();
+        Some(count)
+    }
     pub(super) fn open_settings(&mut self, section: Section) {
         if self.editor.prompt.is_some() {
             return;
@@ -242,7 +324,7 @@ impl State {
                 super::super::settings().conflict(1, k).map(|ix| {
                     format!(
                         "这组数字键包含「{}」的按键，请换一组。",
-                        settings::KEY_LABELS[ix]
+                        settings::key_label(ix)
                     )
                 })
             })
@@ -251,7 +333,7 @@ impl State {
     }
     fn commit_keys(&mut self, next: settings::Settings) {
         let old = super::super::settings();
-        for i in 0..settings::KEY_LABELS.len() {
+        for i in 0..next.key_count() {
             let key = next.key(i);
             if key == old.key(i) {
                 continue;
@@ -264,8 +346,8 @@ impl State {
             if let Some(other) = next.conflict(i, key) {
                 self.prefs.issue = format!(
                     "「{}」与「{}」重复，请先调整该键。",
-                    settings::KEY_LABELS[i],
-                    settings::KEY_LABELS[other]
+                    settings::key_label(i),
+                    settings::key_label(other)
                 );
                 self.invalidate();
                 return;
@@ -292,7 +374,7 @@ impl State {
             if i == 1 || other == 1 {
                 self.prefs.issue = format!(
                     "此组合与「{}」重叠，请换一个组合。",
-                    settings::KEY_LABELS[other]
+                    settings::key_label(other)
                 );
             } else {
                 self.prefs.confirm = Some(Confirm::Exchange {
@@ -316,8 +398,8 @@ impl State {
             }
             Some(Confirm::Reset { all }) => {
                 let defaults = settings::Settings::default();
-                for i in 0..settings::KEY_LABELS.len() {
-                    if all || self.prefs.section.rows().contains(&i) {
+                for i in 0..cfg.key_count() {
+                    if all || self.prefs.section.includes(i) {
                         cfg.set_key(i, defaults.key(i));
                     }
                 }
@@ -386,7 +468,11 @@ impl State {
             self.invalidate();
             return true;
         }
-        let rows = self.prefs.section.rows();
+        if self.prefs.section == Section::Slots && matches!(vk, VK_PRIOR | VK_NEXT) {
+            self.run(Op::SlotPage(vk == VK_NEXT));
+            return true;
+        }
+        let rows = self.key_rows(&crate::clip::settings());
         if rows.is_empty() {
             return false;
         }
@@ -419,9 +505,15 @@ mod tests {
     use super::*;
     #[test]
     fn key_pages_cover_each_clip_operation_once() {
-        let mut ids = [Section::Keys.rows(), Section::Slots.rows()].concat();
+        let mut ids = [Section::Keys.rows(3, 0), Section::Slots.rows(3, 0)].concat();
         ids.sort_unstable();
         assert_eq!(ids, (0..settings::KEY_LABELS.len()).collect::<Vec<_>>());
+        assert_eq!(Section::Slots.rows(4, 1), [12, 13]);
+        assert_eq!(Section::Slots.rows(6, 1), [12, 14, 16, 13, 15, 17]);
+        assert_eq!(
+            Section::Slots.rows(255, 84).last(),
+            Some(&settings::slot_key(255, true))
+        );
         assert!(conflict(9, Key { mods: 1, vk: VK_D }).is_some());
         assert!(conflict(1, Key { mods: 4, vk: 49 }).is_some());
         assert!(conflict(1, Key { mods: 5, vk: 49 }).is_none());

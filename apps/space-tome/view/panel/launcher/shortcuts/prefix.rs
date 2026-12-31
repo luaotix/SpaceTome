@@ -52,17 +52,17 @@ impl PrefixDraft {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PrefixPlan {
     Ready,
     Empty,
     Invalid,
     Taken(u8),
-    Clip(&'static str),
+    Clip(String),
     Swap(u8),
 }
 impl PrefixPlan {
-    pub fn available(self) -> bool {
+    pub fn available(&self) -> bool {
         matches!(self, Self::Ready | Self::Swap(_))
     }
 }

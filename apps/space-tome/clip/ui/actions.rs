@@ -28,6 +28,9 @@ pub(super) enum Op {
     Prefs,
     Hotkeys,
     Statistics,
+    Resume,
+    SlotCount(bool),
+    SlotPage(bool),
     PreviewMode(u8),
     ClosePrefs,
     Only,
@@ -179,6 +182,9 @@ impl State {
         }
         self.dismiss_menu();
         self.prefs.cancel();
+        if self.resume(id) {
+            return;
+        }
         let action = Op::entry(id, label);
         match action {
             Op::Tools(_) => {
@@ -322,6 +328,15 @@ impl State {
                     self.prompt(Prompt::Start);
                 }
             }
+            Op::Resume => {
+                let mut prefs = crate::clip::settings();
+                prefs.resume = !prefs.resume;
+                self.apply(prefs);
+            }
+            Op::SlotCount(add) => {
+                self.resize_slots(add);
+            }
+            Op::SlotPage(next) => self.slot_page(next),
             Op::Statistics => {
                 let mut prefs = crate::clip::settings();
                 prefs.statistics = !prefs.statistics;
