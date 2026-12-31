@@ -1676,10 +1676,11 @@ def exercise():
         field(503,'旅途摘录')
         hit(61,13)
         key(13,target=editor)
-        wait(lambda:query("""select count(distinct f.item) from favorite_labels l
-            join favorite_links f on f.label=l.id join items i on i.id=f.item
-            where l.name='旅途摘录' and i.starred=1 and i.title in ('远山行记 51','远山行记 50')""")==[(2,)],
-            'collect both marked cards into new group')
+        def collected_travel():
+            return query("""select count(distinct f.item) from favorite_labels l
+                join favorite_links f on f.label=l.id join items i on i.id=f.item
+                where l.name='旅途摘录' and i.starred=1 and i.title in ('远山行记 51','远山行记 50')""")==[(2,)]
+        wait(collected_travel,'collect both marked cards into new group')
         wait(lambda:not visible(editor),"wait for icon and collection")
         assert styles()["badges"][str(indexed()[-1]["id"])]==dict(color=7,icon=13)
         print('PASS new group, chosen icon and batch collection from one destination menu')
@@ -1882,6 +1883,25 @@ def exercise():
         assert anchor[1]>0
         reopen()
         wait(lambda:(selected(),metric(view,19))==anchor and text(get_child(view,501))=='远山行记','selection and scroll position')
+        # Delete every result while on page two. The empty page already
+        # carries a final total. Do not requery page one or delete favorites.
+        hit(20)
+        key(0x23)
+        key(0x28)
+        wait(lambda:metric(view,18)==48 and selected()=='远山行记 03','last filtered page')
+        key(65,ctrl=True)
+        wait(lambda:metric(view,3)==52,'select all from last page')
+        key(0x2e)
+        wait(lambda:metric(view,50),'confirm removal of filtered history')
+        generation=metric(view,68)
+        key(13)
+        wait(lambda:metric(view,8)==0 and metric(view,18)==0 and not metric(view,50),'empty filtered history')
+        assert not metric(view,3) and not metric(view,0)
+        assert query("select count(*) from items where recent>0 and title like '远山行记 %'")==[(0,)]
+        assert count()==initial+1-52 and collected_travel()
+        requests=metric(view,68)-generation
+        assert requests==1, ('list requests after deleting all matches',requests)
+        print('PASS one refresh after clearing filtered history from page two, both favorites intact')
         hit(30)
         wait(lambda:selected()==color,'back to newest copy')
         print('PASS added independent position, bound keys, occupied protection, list, page and tool resume and opt out')

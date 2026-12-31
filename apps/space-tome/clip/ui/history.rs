@@ -41,6 +41,18 @@ impl History {
         true
     }
 
+    // An empty page still contains the exact total. If a deletion or
+    // cleanup removed several pages, request just the last surviving one.
+    // For zero matches the current reply is already the complete result.
+    fn recover_empty_page(&mut self, total: usize) -> bool {
+        let last = total.saturating_sub(1) / PAGE * PAGE;
+        if self.query.offset <= last {
+            return false;
+        }
+        self.start_page(last, total > 0);
+        total > 0
+    }
+
     fn focus_before_refresh(&mut self, can_follow: bool) -> Focus {
         if std::mem::take(&mut self.select_last) {
             Focus::Last
@@ -303,13 +315,18 @@ impl State {
             }
             Notice::Listed(q, page, thumbs, badges) if q == self.history.query => {
                 self.history.badges = badges;
+                if page.items.is_empty() {
+                    self.clear_marks();
+                    self.close_preview();
+                    if self.history.recover_empty_page(page.total) {
+                        self.cards.reset(&[]);
+                        self.layout();
+                        self.refresh();
+                        return;
+                    }
+                }
                 self.history.loaded = true;
                 self.history.load_failed = false;
-                if page.items.is_empty() && q.offset > 0 {
-                    self.history.query.offset = q.offset.saturating_sub(PAGE);
-                    self.refresh();
-                    return;
-                }
                 let can_follow = !self.settings
                     && self.menu.is_none()
                     && !self.gestures()
@@ -444,6 +461,30 @@ mod tests {
         h.selected = 0;
         assert_eq!(h.focus_after_refresh(Focus::Keep, 2), 6);
     }
+    #[test]
+    fn empty_pages_jump_to_the_last_valid_offset_or_finish_on_zero_matches() {
+        let mut h = History::default();
+        h.query.term = "小记".into();
+        for (total, offset) in [
+            (0, 0),
+            (1, 0),
+            (PAGE, 0),
+            (PAGE + 1, PAGE),
+            (2 * PAGE, PAGE),
+        ] {
+            h.query.offset = 8 * PAGE;
+            h.loaded = true;
+            h.page.items = entries(&[3, 2, 1]);
+            h.selected = 3;
+            assert_eq!(h.recover_empty_page(total), total != 0);
+            assert_eq!(h.query.offset, offset);
+            assert_eq!(h.query.term, "小记");
+            assert!(h.page.items.is_empty() && !h.loaded);
+            assert_eq!(h.selected, 0);
+            assert!(!h.recover_empty_page(total));
+        }
+    }
+
     #[test]
     fn turning_back_selects_the_last_row_once_and_preserves_search() {
         let mut h = History::default();
