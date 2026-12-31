@@ -409,7 +409,7 @@ mod tests {
         let p = view(&a, Shelf::Favorites);
         assert_eq!(
             (p.history, p.stars, p.important, p.untagged, p.slots),
-            (1, 3, 1, 2, [0, 1, 0])
+            (1, 3, 1, 2, vec![0, 1, 0])
         );
         assert!(p.items[0].manual && p.items[0].important && p.storage_bytes > 0);
         assert_eq!(p.items[0].labels, [91, 4294967294]);

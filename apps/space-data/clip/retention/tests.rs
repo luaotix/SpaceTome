@@ -455,9 +455,9 @@ fn commit_crosses_limit_and_protecting_the_item_cancels_it() -> Result<()> {
         assert_eq!(service.lock()?.counts()?, [0, 512 * MIB]);
     }
     assert!(service.queue.take(later));
-    service.apply(&root, Command::Update(Edit::Slot(1, 2)), vec![])?;
+    service.apply(&root, Command::Update(Edit::Slot(u8::MAX, 2)), vec![])?;
     assert!(!service.queue.take(later));
-    service.apply(&root, Command::Update(Edit::Slot(1, 0)), vec![])?;
+    service.apply(&root, Command::Update(Edit::Slot(u8::MAX, 0)), vec![])?;
     service.apply(&root, Command::Update(Edit::Star(2, true)), vec![])?;
     assert!(!service.queue.take(later));
     service.apply(&root, Command::Update(Edit::Star(2, false)), vec![])?;

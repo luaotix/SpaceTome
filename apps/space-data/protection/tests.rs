@@ -175,6 +175,9 @@ fn history_and_fixed_positions_share_one_version_without_copying_wenxia() -> Res
     let archive = versions::open(&p, false)?;
     let mark = versions::source_mark(&archive, "history")?.unwrap();
     let live = db::open(&clipboard::source(&p)?, true, false)?;
+    // The existing v2 projection remains readable when higher positions arrive.
+    live.execute_batch(include_str!("../clip/slots.sql"))?;
+    live.execute("INSERT INTO slots VALUES(255,2)", [])?;
     live.execute("UPDATE slots SET item=4 WHERE position=1", [])?;
     let snapshot = p.join("new-positions.db");
     assert!(clipboard::project(
@@ -191,6 +194,9 @@ fn history_and_fixed_positions_share_one_version_without_copying_wenxia() -> Res
     let latest = restore_db(&p, "history", "1,2,4")?;
     assert!(latest
         .prepare("SELECT 1 FROM slots WHERE position=1 AND item=4")?
+        .exists([])?);
+    assert!(latest
+        .prepare("SELECT 1 FROM slots WHERE position=255 AND item=2")?
         .exists([])?);
     assert_eq!(counts(&p)?["history"], 2);
     assert_eq!(counts(&p)?["slots"], 0);

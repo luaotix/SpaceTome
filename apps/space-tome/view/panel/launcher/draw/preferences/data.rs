@@ -53,7 +53,7 @@ impl Painter<'_> {
         for (idx, (scope, key, detail)) in [
             (Stats, "迹录", "活动统计和词频"),
             (Wenxia, "文匣", "收藏内容和标签"),
-            (History, "剪藏历史", "含三个固定位置和分组"),
+            (History, "剪藏历史", "含全部独立位置和分组"),
             (Settings, "个人设置", "快捷键、固定项和偏好"),
             (Notes, "便笺", "已保存的 Markdown 文档"),
         ]

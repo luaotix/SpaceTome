@@ -120,19 +120,22 @@ impl Archive {
         )?;
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         ensure!(
-            matches!(version, 1 | 2)
+            matches!(version, 1..=3)
                 || (version == 0
                     && db.query_row("SELECT count(*) FROM sqlite_master", [], |r| r
                         .get::<_, i64>(0))?
                         == 0),
             "剪藏数据库版本不匹配"
         );
-        if version < 2 {
+        if version < 3 {
             let t = db.transaction()?;
             if version == 0 {
                 t.execute_batch(include_str!("clip.sql"))?;
             }
-            t.execute_batch(include_str!("clip/collection.sql"))?;
+            if version < 2 {
+                t.execute_batch(include_str!("clip/collection.sql"))?;
+            }
+            t.execute_batch(include_str!("clip/slots.sql"))?;
             t.commit()?;
         }
         let _: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
@@ -281,7 +284,7 @@ impl Archive {
         Ok(())
     }
     fn assign(t: &Connection, slot: u8, id: i64) -> Result<()> {
-        ensure!((1..=3).contains(&slot));
+        ensure!(slot != 0);
         t.execute("DELETE FROM slots WHERE position=?", [slot])?;
         if id != 0 {
             t.execute(
@@ -304,8 +307,7 @@ impl Archive {
     }
     fn save(&mut self, e: Entry, digest: &[u8; 32], slot: u8, mut parts: Parts) -> Result<i64> {
         ensure!(
-            slot <= 3
-                && e.body.len() <= MAX_TEXT
+            e.body.len() <= MAX_TEXT
                 && e.source.len() <= 1024
                 && e.title.len() <= 1024
                 && e.link.len() <= 32768
@@ -388,12 +390,14 @@ impl Archive {
                 "SELECT id FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 1 OFFSET ?",
                 i64::from(n) - 1,
             ),
-            Pick::Slot(n @ 1..=3) => ("SELECT item FROM slots WHERE position=?", i64::from(n)),
+            Pick::Slot(n @ 1..=u8::MAX) => {
+                ("SELECT item FROM slots WHERE position=?", i64::from(n))
+            }
             _ => return Ok(None),
         };
         Ok(self.db.query_row(sql, [id], |r| r.get(0)).optional()?)
     }
-    fn meta(&self, id: i64) -> Result<Entry> {
+    fn base_meta(&self, id: i64) -> Result<Entry> {
         let mut e=self.db.query_row("SELECT stamp,source,kind,title,link,width,height,copies,uses,starred,bytes FROM items WHERE id=?",[id],|r|Ok(Entry{
             id,stamp:r.get(0)?,source:r.get(1)?,kind:match r.get::<_,u8>(2)? {1=>Kind::Rich,2=>Kind::Link,3=>Kind::Image,_=>Kind::Text},
             title:r.get(3)?,link:r.get(4)?,width:r.get(5)?,height:r.get(6)?,copies:r.get(7)?,uses:r.get(8)?,star:r.get(9)?,bytes:r.get(10)?, ..Default::default()
@@ -426,6 +430,10 @@ impl Archive {
             .prepare_cached("SELECT tag FROM members WHERE item=? ORDER BY tag")?
             .query_map([id], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        Ok(e)
+    }
+    fn meta(&self, id: i64) -> Result<Entry> {
+        let mut e = self.base_meta(id)?;
         e.slots = self
             .db
             .prepare_cached("SELECT position FROM slots WHERE item=? ORDER BY position")?
@@ -609,8 +617,19 @@ impl Archive {
             .prepare_cached("SELECT id FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 10")?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<i64>>>()?;
-        for n in 1..=3 {
-            page.slots[n - 1] = self.pick(Pick::Slot(n as u8))?.unwrap_or_default();
+        // One indexed pass regardless of how many shortcuts are configured.
+        page.slots.resize(3, 0);
+        let mut positions = self
+            .db
+            .prepare_cached("SELECT position,item FROM slots ORDER BY position")?;
+        let mut cursor = positions.query([])?;
+        while let Some(row) = cursor.next()? {
+            let pos = usize::from(row.get::<_, u8>(0)?);
+            ensure!(pos > 0, "无效的独立位置");
+            if pos > page.slots.len() {
+                page.slots.resize(pos, 0)
+            }
+            page.slots[pos - 1] = row.get(1)?;
         }
         let (cond, mut args, order) = Self::filter(&q)?;
         page.total = self.db.query_row(
@@ -627,7 +646,14 @@ impl Archive {
         let mut previous = std::mem::take(&mut *excerpts);
         while let Some(r) = rows.next()? {
             let id = r.get(0)?;
-            let mut item = self.meta(id)?;
+            let mut item = self.base_meta(id)?;
+            // The page already contains all positions in order. Reuse that
+            // snapshot instead of issuing a separate SQL query per card.
+            item.slots.extend(
+                (1..=u8::MAX)
+                    .zip(&page.slots)
+                    .filter_map(|(pos, &stored)| (stored == id).then_some(pos)),
+            );
             if item.kind != Kind::Image {
                 let snippet = if let Some(cached) = previous.remove(&id).filter(|_| !item.manual) {
                     cached
@@ -859,6 +885,90 @@ mod tests {
         assert_eq!(formats[1].1, [3, 4, 0]);
     }
     #[test]
+    fn failed_position_upgrade_keeps_the_original_table_until_retry() -> Result<()> {
+        let path = crate::test_output::root().join(crate::random_id()?);
+        let db = Connection::open(&path)?;
+        db.execute_batch(include_str!("clip.sql"))?;
+        db.execute_batch(include_str!("clip/collection.sql"))?;
+        // Force a late DDL failure after copying, dropping and renaming.
+        db.execute_batch("INSERT INTO items(id,digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent)
+            VALUES(9,X'02',0,'test',0,'x','',0,0,2,X'',0);
+            INSERT INTO slots VALUES(2,9);
+            CREATE INDEX slots_by_item ON items(stamp);")?;
+        assert!(Archive::new(db).is_err());
+        let db = Connection::open(&path)?;
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, u8>(0))?,
+            2
+        );
+        assert!(db
+            .prepare("SELECT 1 FROM slots WHERE position=2 AND item=9")?
+            .exists([])?);
+        assert!(db.execute("UPDATE slots SET position=4", []).is_err());
+        db.execute_batch("DROP INDEX slots_by_item")?;
+        let archive = Archive::new(db)?;
+        assert_eq!(archive.pick(Pick::Slot(2))?, Some(9));
+        assert_eq!(archive.db.execute("UPDATE slots SET position=4", [])?, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn existing_slots_migrate_without_renumbering_and_accept_sparse_positions() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("clip.sql"))?;
+        db.execute_batch(include_str!("clip/collection.sql"))?;
+        db.execute_batch("INSERT INTO items(id,digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent)
+            VALUES(7,X'01',0,'fixture',0,'x','',0,0,2,X'',0);
+            INSERT INTO formats VALUES(7,0,'CF_UNICODETEXT',X'7800');
+            INSERT INTO finder(rowid,body) VALUES(7,'x');
+            INSERT INTO slots VALUES(1,7),(3,7);")?;
+        let mut a = Archive::new(db)?;
+        assert_eq!(
+            a.db.query_row("PRAGMA user_version", [], |r| r.get::<_, u8>(0))?,
+            3
+        );
+        assert!(a
+            .db
+            .prepare("SELECT 1 FROM pragma_index_info('slots_by_item') WHERE name='item'")?
+            .exists([])?);
+        let saved = save(&mut a, 4, 4);
+        a.apply(Command::Update(Edit::Slot(255, 7)), vec![])?;
+        assert!(a.apply(Command::Update(Edit::Slot(0, 7)), vec![]).is_err());
+        assert!(a
+            .apply(Command::Update(Edit::Slot(4, 123456)), vec![])
+            .is_err());
+        let (Reply::Page(page), _) = a.list(Query {
+            shelf: Shelf::Slots,
+            ..Default::default()
+        })?
+        else {
+            panic!()
+        };
+        assert_eq!(
+            (page.total, page.history, page.last_occupied()),
+            (2, 0, 255)
+        );
+        assert_eq!(
+            (
+                page.slot(0),
+                page.slot(1),
+                page.slot(2),
+                page.slot(3),
+                page.slot(4),
+                page.slot(255)
+            ),
+            (0, 7, 0, 7, saved, 7)
+        );
+        assert_eq!(page.items[0].slots, [1, 3, 255]);
+        assert_eq!(page.items[0].slots, a.meta(7)?.slots);
+        assert_eq!(page.items[1].slots, [4]);
+        a.apply(Command::Update(Edit::Slot(4, 0)), vec![])?;
+        let a = Archive::new(a.db)?;
+        assert_eq!(a.pick(Pick::Slot(255))?, Some(7));
+        assert_eq!(a.pick(Pick::Id(saved))?, None);
+        Ok(())
+    }
+    #[test]
     fn slots_and_groups_survive_changes() {
         let mut a = fixture();
         let id = save(&mut a, 1, 0);
@@ -884,7 +994,7 @@ mod tests {
         };
         assert_eq!(
             (p.history, p.stars, p.total, p.slots),
-            (1, 1, 1, [id, slot, 0])
+            (1, 1, 1, vec![id, slot, 0])
         );
         a.apply(
             Command::Update(Edit::Remove(vec![id], Shelf::History)),

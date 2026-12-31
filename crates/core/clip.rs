@@ -93,7 +93,8 @@ pub struct Query {
 pub struct Page {
     pub items: Vec<Entry>,
     pub groups: Vec<(i64, String, i64)>,
-    pub slots: [i64; 3],
+    /// One-based positions on the wire are u8. Empty gaps are zero.
+    pub slots: Vec<i64>,
     pub history: usize,
     pub stars: usize,
     pub important: usize,
@@ -104,6 +105,21 @@ pub struct Page {
     pub index_failed: bool,
     pub total: usize,
 }
+impl Page {
+    pub fn slot(&self, pos: u8) -> i64 {
+        pos.checked_sub(1)
+            .and_then(|i| self.slots.get(i as usize))
+            .copied()
+            .unwrap_or_default()
+    }
+    pub fn last_occupied(&self) -> u8 {
+        self.slots
+            .iter()
+            .rposition(|&item| item != 0)
+            .map_or(0, |i| (i + 1) as u8)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Pick {
     Id(i64),

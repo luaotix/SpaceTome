@@ -247,7 +247,7 @@ SpaceData 把文匣标签的编号、名称和条数写入个人设置中的小�
 | 统计主库 | `Data/SpaceData/SpaceData.db` | 键鼠和动作汇总、打字、写作、机况、声音活动、部分设置及批次回执 |
 | 词频副本 | `Data/SpaceData/WindInput/SpaceData.Words.db` | 已分词的结果。原始词频资料由清风侧管理 |
 | 等待确认的统计 | `Data/SpaceInput/Pending/` 与 `Runtime/SpaceMonitor.pending` | 前者暂存键鼠汇总，后者用于机况增量重交，可能只在需要时出现 |
-| 运行信息与备份 | `Runtime/` 与 `Backups/` | 当前服务地址、统计快照与清单、个人版本库。文匣默认备份，剪藏历史含三个固定位置，默认不备份。详见[个人资料与备份](personal-data.md) |
+| 运行信息与备份 | `Runtime/` 与 `Backups/` | 当前服务地址、统计快照与清单、个人版本库。文匣默认备份，剪藏历史含全部独立位置，默认不备份。详见[个人资料与备份](personal-data.md) |
 
 ### 为什么已经按了键，网页还没有增加
 

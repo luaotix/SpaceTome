@@ -124,7 +124,10 @@ pub fn project(
     let mut from = db::open(src, false, false)?;
     let input = from.transaction()?;
     ensure!(
-        input.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 2,
+        matches!(
+            input.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+            2 | 3
+        ),
         "暂不支持此剪藏版本"
     );
     let stamp = change_stamp(&input, scope, filter, state, style)?;
@@ -137,6 +140,7 @@ pub fn project(
     let output = into.transaction()?;
     output.execute_batch(include_str!("../clip.sql"))?;
     output.execute_batch(include_str!("collection.sql"))?;
+    output.execute_batch(include_str!("slots.sql"))?;
     let ids = format!("SELECT id FROM items WHERE {filter}");
     let count = copy(
         &input,
@@ -231,8 +235,10 @@ pub fn verify(db: &Connection, scope: Scope) -> Result<()> {
         _=>anyhow::bail!("无效剪藏范围"),
     };
     ensure!(
-        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 2
-            && db.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))? == "ok"
+        matches!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+            2 | 3
+        ) && db.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0))? == "ok"
             && !db.prepare("PRAGMA foreign_key_check")?.exists([])?
             && !db.prepare(forbidden)?.exists([])?
             && !db
