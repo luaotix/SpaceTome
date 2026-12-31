@@ -289,6 +289,7 @@ def exercise():
     def count():
         return query("select count(*) from items where recent>0")[0][0]
 
+    start_day = time.strftime("%Y-%m-%d")
     def activity():
         # Check only aggregates in the isolated profile. Opening the view or
         # changing a filter must never cause a new statistics transaction.
@@ -296,8 +297,20 @@ def exercise():
         with closing(sqlite3.connect(main_db.as_uri() + "?mode=ro", uri=True)) as conn:
             if not conn.execute("SELECT 1 FROM sqlite_schema WHERE name='clipboard_days'").fetchone():
                 return {}
-            row = conn.execute("SELECT body FROM clipboard_days ORDER BY day DESC LIMIT 1").fetchone()
-            return json.loads(row[0]) if row else {}
+            return {day:json.loads(body) for day,body in conn.execute("SELECT day,body FROM clipboard_days")}
+    def recorded_copies(days, before=None):
+        return sum(sum(d['copyHours']) for date,d in days.items() if before is None or date<before)
+    def run_copies():
+        # The UI shows only today. If the exercise crossed midnight, add
+        # closed days from this fresh station, never today's stored count.
+        shown = metric(view,10)
+        today = time.strftime("%Y-%m-%d")
+        if shown<0 or today==start_day:
+            return shown
+        return shown + recorded_copies(activity(), before=today)
+    def committed_count():
+        saved = recorded_copies(activity())
+        return saved if saved==run_copies() else None
 
     def clip_cycles():
         kernel=c.WinDLL("kernel32", use_last_error=True)
@@ -613,7 +626,7 @@ def exercise():
         board.publish({13: rich, 'Rich Text Format': rtf, 'HTML Format':html}, delayed_private=True)
         wait(lambda: count()==1,'rich copy')
         assert latest()[0]==1
-        wait(lambda: metric(view,15)==1 and metric(view,10)==1, "rich card and one copy")
+        wait(lambda: metric(view,15)==1 and run_copies()==1, "rich card and one copy")
         snap("clip-rich.png")
         key(0x72)
         peek=wait(lambda:window("SpaceTome.Clip.Preview") or None,'F3 rich preview')
@@ -924,7 +937,7 @@ def exercise():
         print("PASS same physical sidebar and divider across history, emoji, symbols and kaomoji at four widths")
         assert metric(view,1)==148
         print("PASS sidebar dragging, icon snap, double-click reset and automatic narrow mode")
-        wait(lambda:metric(view,10)==8,'one copy per format set')
+        wait(lambda:run_copies()==8,'one copy per format set')
         previous=board.seq()
         hit(20,right=True)
         assert metric(view,60), "history must still support source filtering"
@@ -953,7 +966,7 @@ def exercise():
         wait(lambda:count()==10 and latest()[0]==3,'file list plus independent image')
         assert latest()==(3,path.name,12,7)
         assert seq==board.seq() and board.owner()==board.h and board.read(15).startswith(drop)
-        wait(lambda:metric(view,10)==10,'one file copy including the derived image')
+        wait(lambda:run_copies()==10,'one file copy including the derived image')
         path.unlink()
         board.publish({15:drop, 'Preferred DropEffect':struct.pack('<I',2)})
         time.sleep(.45)
@@ -1326,14 +1339,16 @@ def exercise():
         assert metric(view,16)==metric(view,0)
         hit(37)
         assert not metric(view,16), 'close the expanded card in place'
-        long_count=metric(view,10)
-        wait(lambda:sum(activity().get('copyHours',[]))==long_count,'committed daily rollup')
+        long_count=wait(committed_count,'committed daily rollup matches footer')
         stats=activity()
-        assert stats['images']==3 and stats['files']==4, (stats['images'],stats['files'])
-        assert sum(stats['pasteHours'])==metric(view,11)==0
-        assert sum(sum(app['copies']) for app in stats['apps'].values())==long_count
-        assert sum(app['copies'][3] for app in stats['apps'].values())==1
-        assert len(stats['apps'])>=2 and 'spacetome' in stats['apps']
+        assert sum(d['images'] for d in stats.values())==3
+        assert sum(d['files'] for d in stats.values())==4
+        assert sum(sum(d['pasteHours']) for d in stats.values())==metric(view,11)==0
+        apps=[app for d in stats.values() for app in d['apps'].values()]
+        assert sum(sum(app['copies']) for app in apps)==long_count
+        assert sum(app['copies'][3] for app in apps)==1
+        names={name for d in stats.values() for name in d['apps']}
+        assert len(names)>=2 and 'spacetome' in names
         # Leave the active view completely idle for a full checkpoint interval.
         # Cycle counts are observations only, Windows can wake either thread.
         time.sleep(.25)
@@ -1377,7 +1392,7 @@ def exercise():
         click(a+106,337)
         click(width-85,453)
         key(27)
-        wait(lambda:metric(view,10)==long_count,'no statistics from disabled interval')
+        wait(lambda:run_copies()==long_count,'no statistics from disabled interval')
         assert prefs()['preview']==0 and prefs()['statistics']
         assert prefs()['lines']==8 and prefs()['hover_ms']==200 and prefs()['picture_height']==200
         print('PASS card expansion, preview modes, scroll and independent usage toggle')
@@ -1462,7 +1477,7 @@ def exercise():
         size(get_child(view,501),14)
         reading(32)
         assert prefs()==persisted and count()==7 and library.read_bytes()==saved
-        wait(lambda:metric(view,10)==long_count,'restore footer from daily aggregates')
+        wait(lambda:run_copies()==long_count,'restore footer from daily aggregates')
         assert activity()==stats
         print('PASS matching footer and daily rollups, no content, no changes on preview, disabled interval or restart')
         assert indexed()[5]["id"]==saved_group and styles()["badges"][str(saved_group)]==dict(color=9,icon=0)
@@ -1474,7 +1489,7 @@ def exercise():
         for n in range(52):
             board.publish({13:utf16(f"远山行记 {n:02d}")})
             time.sleep(.07)
-        wait(lambda:count()==59 and metric(view,10)==long_count+52,'one copy per queued event')
+        wait(lambda:count()==59 and run_copies()==long_count+52,'one copy per queued event')
         search('远山行记')
         wait(lambda:metric(view,8)==52 and selected()=='远山行记 51','filtered page one')
         hit(20)
@@ -1549,12 +1564,12 @@ def exercise():
         path=work/'screenshot-pair.png'
         path.write_bytes(image) # Intentionally different dimensions from memory.
         single=struct.pack('<5I',20,0,0,0,1)+utf16(str(path))+b'\0\0'
-        before=metric(view,10)
+        before=wait(committed_count,'screenshot baseline matches daily rollup')
         prior_files=query("select count(*) from formats where name='@file-paths-v1'")
         owner_seq=board.publish({15:single,'Preferred DropEffect':struct.pack('<I',1),
             'FileNameW':utf16(str(path)),'PNG':rgba})
         wait(lambda:count()==60 and latest()[2:]==(1440,810) and metric(view,17)==3,'single screenshot from PNG and file')
-        wait(lambda:metric(view,10)==before+1,'dual-format copy counted once')
+        wait(lambda:run_copies()==before+1,'dual-format copy counted once')
         assert query("select count(*) from formats where name='@file-paths-v1'")==prior_files
         assert board.seq()==owner_seq and board.read(15).startswith(single)
         key(0x72)
@@ -1582,11 +1597,11 @@ def exercise():
         path.write_bytes(png(16,12,(b'\0'+b'\x22\x88\x99'*16)*12))
         board.publish({15:single})
         wait(lambda:count()==61 and latest()[2:]==(16,12),'single path screenshot')
-        wait(lambda:metric(view,10)==before+3,'one copy for each publication')
+        wait(lambda:run_copies()==before+3,'one copy for each publication')
         assert query("select count(*) from formats where name='@file-paths-v1'")==prior_files
         board.publish({15:single,'Preferred DropEffect':struct.pack('<I',2),'PNG':rgba})
         time.sleep(.45)
-        assert count()==61 and metric(view,10)==before+3
+        assert count()==61 and run_copies()==before+3
         print('PASS transparent edges and partial alpha, one card per screenshot, raw PNG replay, cut ignored')
         # Create a destination and collect BOTH marked cards in one action.
         search('远山行记')
@@ -1707,8 +1722,9 @@ def exercise():
         initial=count()
         # The count is pre-aggregated. No new clipboard event is needed to
         # make an otherwise pending aggregate visible.
-        wait(lambda:sum(activity().get("copyHours",[]))==before+3,'pre-color baseline')
-        copies=lambda:sum(activity()["apps"]["spacetome"]["copies"])
+        wait(lambda:recorded_copies(activity())==before+3,'pre-color baseline')
+        def copies():
+            return sum(sum(d["apps"]["spacetome"]["copies"]) for d in activity().values() if "spacetome" in d["apps"])
         source_before=copies()
         def observed_color():
             return query("SELECT source,copies FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 1")
@@ -1733,7 +1749,7 @@ def exercise():
         reopen()
         hit(30)
         wait(lambda:selected()==color,'new copy first')
-        wait(lambda:metric(view,10)==before+9 and copies()==source_before+6,'six color clicks counted once each')
+        wait(lambda:run_copies()==before+9 and copies()==source_before+6,'six color clicks counted once each')
         fit(960,762)
         s=metric(view,7)/10000
         hit(23)
