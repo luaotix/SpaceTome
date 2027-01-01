@@ -369,7 +369,11 @@ impl State {
         c.hit(B(x, 92, 262, 49), Op::Hotkeys);
         c.text(B(x + 15, 92, 180, 49), "启用剪藏快捷键", 14, INK, true);
         c.switch(B(x + 198, 92, 56, 49), Op::Hotkeys, prefs.hotkeys);
-        let modified = |i: usize| prefs.key(i) != defaults.key(i);
+        let count = self.slot_count(prefs);
+        let modified = |i: usize| {
+            settings::slot_action(i).is_none_or(|(pos, _)| pos <= count)
+                && prefs.key(i) != defaults.key(i)
+        };
         if (0..prefs.key_count()).any(|i| self.prefs.section.includes(i) && modified(i)) {
             c.button(
                 B(r - 235, 99, 110, 34),
@@ -397,7 +401,6 @@ impl State {
         let draft = self.prefs.capture() == Some(1);
         let mut y = 186;
         if slots {
-            let count = self.slot_count(prefs);
             let last = (usize::from(count) - 1) / 3;
             let page = self.prefs.slot_page.min(last);
             let start = page * 3 + 1;

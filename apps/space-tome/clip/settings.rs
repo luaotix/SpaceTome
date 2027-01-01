@@ -230,7 +230,11 @@ impl Settings {
         (slot_key(self.slot_count, true) + 1).max(KEY_LABELS.len())
     }
     pub fn key(&self, index: usize) -> Key {
-        if index >= KEY_LABELS.len() {
+        if slot_action(index).is_some_and(|(pos, _)| pos > self.slot_count) {
+            // A history restored independently can expose a position for
+            // which the stored default is no longer an active binding.
+            Key::OFF
+        } else if index >= KEY_LABELS.len() {
             slot_action(index)
                 .and_then(|(pos, store)| {
                     self.extra_keys
@@ -246,6 +250,24 @@ impl Settings {
             self.panels[index - 9]
         }
     }
+    pub(super) fn resize_slots(&mut self, count: u8) {
+        self.update_slots(count, None);
+    }
+    fn update_slots(&mut self, count: u8, edited: Option<usize>) {
+        let previous = std::mem::replace(&mut self.slot_count, count);
+        // Any of the reactivated default chords may have been reassigned.
+        // Preserve the explicit edit and existing actions, including host keys.
+        for offset in previous..count.min(DEFAULT_SLOTS) {
+            for store in [false, true] {
+                let i = slot_key(offset + 1, store);
+                if Some(i) != edited
+                    && (self.occupied(i).is_some() || self.conflict(i, self.key(i)).is_some())
+                {
+                    self.keys[i] = Key::OFF;
+                }
+            }
+        }
+    }
     pub fn set_key(&mut self, index: usize, key: Key) {
         if index >= KEY_LABELS.len() {
             if let Some((pos, store)) = slot_action(index) {
@@ -253,8 +275,6 @@ impl Settings {
                 pair[usize::from(store)] = key;
                 if *pair == [Key::OFF; 2] {
                     self.extra_keys.remove(&pos);
-                } else {
-                    self.slot_count = self.slot_count.max(pos);
                 }
             }
         } else if index == 11 {
@@ -263,6 +283,11 @@ impl Settings {
             self.keys[index] = key
         } else {
             self.panels[index - 9] = key
+        }
+        if let Some((pos, _)) = slot_action(index) {
+            if key != Key::OFF && pos > self.slot_count {
+                self.update_slots(pos, Some(index));
+            }
         }
     }
     pub fn active(&self) -> bool {
@@ -430,6 +455,45 @@ mod tests {
         s.slot_count = 1;
         assert_eq!(s.lookup(s.keys[4], "notepad"), None);
         assert_eq!(s.lookup(s.keys[3], "notepad"), Some(3));
+    }
+    #[test]
+    fn restored_positions_activate_edited_keys_without_reclaiming_other_actions() {
+        let mut base = Settings {
+            recording: true,
+            slot_count: 1,
+            ..Settings::default()
+        };
+        let paste2 = slot_key(2, false);
+        let store3 = slot_key(3, true);
+        let assigned = base.keys[paste2];
+        base.set_key(9, assigned);
+        base.set_key(10, base.keys[store3]);
+        base.validate().unwrap();
+        assert_eq!(base.key(paste2), Key::OFF);
+        for index in [paste2, store3, slot_key(4, false)] {
+            let mut s = base.clone();
+            let key = Key { mods: 3, vk: 74 };
+            s.set_key(index, key);
+            s.validate().unwrap();
+            assert_eq!(s.lookup(key, "notepad"), Some(index));
+            assert_eq!(s.lookup(assigned, "notepad"), Some(9));
+            assert_eq!(s.slot_count, slot_action(index).unwrap().0);
+        }
+        let mut s = base.clone();
+        s.resize_slots(4);
+        s.validate().unwrap();
+        assert_eq!(s.key(paste2), Key::OFF);
+        assert_eq!(s.key(store3), Key::OFF);
+        assert_eq!(s.lookup(assigned, "notepad"), Some(9));
+        assert_eq!(s.key(slot_key(2, true)), base.keys[slot_key(2, true)]);
+        s.set_key(paste2, assigned);
+        assert!(
+            s.validate().is_err(),
+            "explicit duplicate still needs confirmation"
+        );
+        base.set_key(store3, base.keys[slot_key(2, true)]);
+        assert_eq!(base.key(slot_key(2, true)), Key::OFF);
+        base.validate().unwrap();
     }
     #[test]
     fn old_keys_and_direct_panels() {

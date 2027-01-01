@@ -218,17 +218,7 @@ impl State {
             }
         }
         let count = if add { n.checked_add(1)? } else { n - 1 };
-        s.slot_count = count;
-        // A default chord may have been reassigned while its position was
-        // absent. Re-adding the position must not disable the other action.
-        if add && count <= settings::DEFAULT_SLOTS {
-            for store in [false, true] {
-                let i = settings::slot_key(count, store);
-                if s.occupied(i).is_some() || s.conflict(i, s.key(i)).is_some() {
-                    s.set_key(i, Key::OFF);
-                }
-            }
-        }
+        s.resize_slots(count);
         if !self.apply(s) {
             return None;
         }
@@ -397,8 +387,11 @@ impl State {
             }
             Some(Confirm::Reset { all }) => {
                 let defaults = settings::Settings::default();
+                let count = self.slot_count(&cfg);
                 for i in 0..cfg.key_count() {
-                    if all || self.prefs.section.includes(i) {
+                    if (all || self.prefs.section.includes(i))
+                        && settings::slot_action(i).is_none_or(|(pos, _)| pos <= count)
+                    {
                         cfg.set_key(i, defaults.key(i));
                     }
                 }
