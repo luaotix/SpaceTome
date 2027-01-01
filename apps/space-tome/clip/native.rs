@@ -543,15 +543,13 @@ fn publish(open: &Opened, transfer: Private) -> Output<()> {
     }
     Ok(())
 }
-fn restore(owner: &Owner, old: Private, expected: u32) -> Output<()> {
-    match acquire(owner, expected) {
-        Ok(open) => {
-            publish(&open, old)?;
-            Ok(())
-        }
-        Err(CHANGED) => Ok(()), // a newer user copy always wins
-        Err(_) => Err("剪贴板被占用，临时内容未能还原"),
-    }
+fn restore(open: Opened, old: Private, restored: impl FnOnce()) -> Output<()> {
+    publish(&open, old)?;
+    // CloseClipboard can advance the sequence again. Only a complete restore
+    // belongs to the original copy, even when the target rejected the paste.
+    drop(open);
+    restored();
+    Ok(())
 }
 fn payload(kind: Kind, parts: &Parts) -> Output<Vec<Data>> {
     if kind == Kind::Files {
@@ -609,7 +607,7 @@ pub(super) fn tool_text(
     }
     let data = Data::text(value).ok_or(READ)?;
     if let Some(target) = target {
-        deliver(owner, target, expected, vec![data])
+        deliver(owner, target, expected, vec![data], || {})
     } else {
         let open = acquire(owner, expected)?;
         put(&open, vec![data])
@@ -621,14 +619,21 @@ pub(super) fn paste(
     target: Target,
     entry: Option<(Kind, &Parts)>,
     expected: u32,
+    restored: impl FnOnce(),
 ) -> Output<()> {
     let data = match entry {
         Some((kind, parts)) => payload(kind, parts)?,
         None => vec![],
     };
-    deliver(owner, target, expected, data)
+    deliver(owner, target, expected, data, restored)
 }
-pub(super) fn deliver(owner: &Owner, target: Target, expected: u32, data: Vec<Data>) -> Output<()> {
+pub(super) fn deliver(
+    owner: &Owner,
+    target: Target,
+    expected: u32,
+    data: Vec<Data>,
+    restored: impl FnOnce(),
+) -> Output<()> {
     let keys = if name(target.hwnd).is_some_and(|app| qc::prefers_shift_insert(&app)) {
         "Shift+Insert"
     } else {
@@ -641,6 +646,7 @@ pub(super) fn deliver(owner: &Owner, target: Target, expected: u32, data: Vec<Da
         data,
         || target.ready(),
         || target.issue(keys),
+        restored,
     )
 }
 
@@ -650,6 +656,7 @@ fn temporary(
     mut data: Vec<Data>,
     ready: impl FnOnce() -> Output<()>,
     deliver: impl FnOnce() -> Output<()>,
+    restored: impl FnOnce(),
 ) -> Output<()> {
     let open = acquire(owner, expected)?;
     if data.is_empty() {
@@ -664,7 +671,7 @@ fn temporary(
     ready()?;
     if let Err(e) = publish(&open, transfer) {
         if unsafe { GetClipboardOwner() } == owner.hwnd() {
-            publish(&open, old)?;
+            restore(open, old, restored)?;
         }
         return Err(e);
     }
@@ -679,7 +686,11 @@ fn temporary(
         thread::sleep(Duration::from_millis(260));
     }
     if unsafe { GetClipboardOwner() } == owner.hwnd() {
-        restore(owner, old, ours)?;
+        match acquire(owner, ours) {
+            Ok(open) => restore(open, old, restored)?,
+            Err(CHANGED) => {} // a newer user copy always wins
+            Err(_) => return Err("剪贴板被占用，临时内容未能还原"),
+        }
     }
     sent
 }
@@ -688,13 +699,21 @@ pub(super) fn select(
     target: Target,
     settings: &Settings,
     expected: u32,
+    restored: impl FnOnce(),
 ) -> Output<CapturedClipboard> {
     target.wait()?;
     let app = name(target.hwnd).ok_or(LOST)?;
     if settings.excludes(&app) {
         return Err("此应用已排除");
     }
-    selection(owner, expected, app, target.pid, || target.issue("Ctrl+C"))
+    selection(
+        owner,
+        expected,
+        app,
+        target.pid,
+        || target.issue("Ctrl+C"),
+        restored,
+    )
 }
 fn selection(
     owner: &Owner,
@@ -702,6 +721,7 @@ fn selection(
     app: String,
     origin: u32,
     copy: impl FnOnce() -> Output<()>,
+    restored: impl FnOnce(),
 ) -> Output<CapturedClipboard> {
     let open = acquire(owner, expected)?;
     let old = protect(&open)?;
@@ -739,7 +759,7 @@ fn selection(
                 Some(set) => capture(&open, set, app, false).map_err(|_| READ),
                 None => Err(READ),
             };
-            publish(&open, old)?;
+            restore(open, old, restored)?;
             sent?;
             if let Err(e) = shot {
                 return Err(e);
@@ -898,6 +918,7 @@ mod tests {
             vec![Data::text("历史第十条").unwrap()],
             || Ok(()),
             paste,
+            || {},
         )
         .unwrap();
         assert_eq!(string(), "历史第十条");
@@ -911,6 +932,7 @@ mod tests {
                 assert_eq!(unsafe { IsClipboardFormatAvailable(html as u32) }, 0);
                 paste()
             },
+            || {},
         )
         .unwrap();
         assert_eq!(string(), "历史第十条原剪贴板");
@@ -919,18 +941,25 @@ mod tests {
         let mut book = crate::clip::activity::Book::default();
         let kind = space_core::clipboard_stats::Content::Text;
         book.current = Some((before, kind));
-        let captured = selection(&owner, before, "test".into(), std::process::id(), || {
-            unsafe {
-                SendMessageW(
-                    edit.raw(),
-                    windows_sys::Win32::UI::Controls::EM_SETSEL,
-                    0,
-                    5,
-                );
-                SendMessageW(edit.raw(), WM_COPY, 0, 0);
-            }
-            Ok(())
-        })
+        let captured = selection(
+            &owner,
+            before,
+            "test".into(),
+            std::process::id(),
+            || {
+                unsafe {
+                    SendMessageW(
+                        edit.raw(),
+                        windows_sys::Win32::UI::Controls::EM_SETSEL,
+                        0,
+                        5,
+                    );
+                    SendMessageW(edit.raw(), WM_COPY, 0, 0);
+                }
+                Ok(())
+            },
+            || book.restored(before),
+        )
         .unwrap();
         let (space_core::clip::Command::Save { slot, entry, .. }, _) =
             media::record(captured, 3, 100).unwrap()
@@ -942,7 +971,6 @@ mod tests {
         original();
         let after = sequence();
         assert_ne!(before, after);
-        book.restored(before);
         assert_eq!(book.current, Some((after, kind)));
         let now = chrono::Local::now();
         book.by_key(before, "demo", now.timestamp_millis(), false);
@@ -965,9 +993,11 @@ mod tests {
                     .unwrap()],
                 )
             },
+            || book.restored(after),
         );
         assert!(matches!(picked, Err(FILES)));
         original();
+        assert_eq!(book.current, Some((sequence(), kind)));
         // Exercise one native paste of several rows, including a surrogate
         // pair, then let the shell parse a real two-file DROPFILES payload.
         use crate::clip::transfer;
@@ -997,7 +1027,7 @@ mod tests {
         unsafe {
             SetWindowTextW(edit.raw(), w!(""));
         }
-        temporary(&owner, sequence(), files(&merged), || Ok(()), paste).unwrap();
+        temporary(&owner, sequence(), files(&merged), || Ok(()), paste, || {}).unwrap();
         assert_eq!(string(), "第9条🙂\r\n第4条🙂");
         original();
         let images = transfer::prepare(
@@ -1033,6 +1063,7 @@ mod tests {
                 assert_eq!(std::fs::read(&paths[1]).unwrap().last(), Some(&5));
                 Ok(())
             },
+            || {},
         )
         .unwrap();
         original();
@@ -1040,11 +1071,36 @@ mod tests {
         assert!(paths.iter().all(|p| !p.exists()));
         let seq = sequence();
         assert_eq!(
-            temporary(&owner, seq, vec![], || Err(LOST), || panic!()),
+            temporary(&owner, seq, vec![], || Err(LOST), || panic!(), || panic!()),
             Err(LOST)
         );
         assert_eq!(sequence(), seq);
         original();
+        // A failed delivery still restores the original formats. Only a
+        // subsequent system paste of that restored copy counts as a paste.
+        for data in [vec![], vec![Data::text("历史").unwrap()], files(&merged)] {
+            let before = sequence();
+            let mut failed = crate::clip::activity::Book::default();
+            failed.current = Some((before, kind));
+            let result = temporary(
+                &owner,
+                before,
+                data,
+                || Ok(()),
+                || Err(LOST),
+                || failed.restored(before),
+            );
+            assert_eq!(result, Err(LOST));
+            original();
+            let after = sequence();
+            assert_ne!(before, after);
+            assert_eq!(failed.current, Some((after, kind)));
+            failed.seed(now.format("%Y-%m-%d").to_string(), [0; 2], false);
+            failed.by_key(before, "demo", now.timestamp_millis(), false);
+            assert_eq!(failed.footer.as_ref().unwrap().1, [0, 0]);
+            failed.by_key(after, "demo", now.timestamp_millis(), false);
+            assert_eq!(failed.footer.as_ref().unwrap().1, [0, 1]);
+        }
         temporary(
             &owner,
             sequence(),
@@ -1055,6 +1111,7 @@ mod tests {
                 put(&open, vec![Data::text("新的复制").unwrap()])?;
                 Ok(())
             },
+            || panic!("a newer copy was not restored"),
         )
         .unwrap();
         let open = Opened::new(owner.hwnd()).unwrap();
@@ -1083,7 +1140,7 @@ mod tests {
         drop(open);
         let seq = sequence();
         assert_eq!(
-            temporary(&owner, seq, vec![], || Ok(()), || panic!()),
+            temporary(&owner, seq, vec![], || Ok(()), || panic!(), || panic!()),
             Err(FILES)
         );
         assert_eq!(sequence(), seq);

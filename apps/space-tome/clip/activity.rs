@@ -283,14 +283,12 @@ impl Book {
     }
     pub fn delivered(
         &mut self,
-        expected: u32,
         target: native::Target,
         content: Content,
         via: Via,
         n: usize,
         plain: bool,
     ) {
-        self.restored(expected);
         let Some(prefs) = super::active().filter(|p| p.statistics) else {
             return;
         };

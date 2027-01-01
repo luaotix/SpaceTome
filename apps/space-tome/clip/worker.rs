@@ -477,19 +477,22 @@ impl Writer {
     fn action(&mut self, action: Action, expected: u32) -> Output<()> {
         match action {
             Action::Plain(target) => {
-                native::paste(&self.owner, target, None, expected)?;
-                if self.book.current.is_some_and(|(seq, _)| seq == expected) {
+                let known = self.book.current.is_some_and(|(seq, _)| seq == expected);
+                native::paste(&self.owner, target, None, expected, || {
+                    self.book.restored(expected)
+                })?;
+                if known {
                     self.book
-                        .delivered(expected, target, Content::Text, Via::Plain, 0, true);
+                        .delivered(target, Content::Text, Via::Plain, 0, true);
                     self.summary();
                 }
             }
             Action::Store(slot, target) => {
                 let prefs = super::active().ok_or("剪藏已暂停")?;
-                let shot = native::select(&self.owner, target, &prefs, expected);
-                // Even a rejected format can have restored the old clipboard.
-                self.book.restored(expected);
-                let record = media::record(shot?, slot, chrono::Utc::now().timestamp_millis())
+                let shot = native::select(&self.owner, target, &prefs, expected, || {
+                    self.book.restored(expected)
+                })?;
+                let record = media::record(shot, slot, chrono::Utc::now().timestamp_millis())
                     .ok_or("选区没有可存储的内容")?;
                 self.save(record, None)?;
                 self.q.post.notify(Notice::Status("已存入独立存储"));
@@ -504,12 +507,18 @@ impl Writer {
                     return Err("对应位置还没有内容");
                 };
                 if let Action::Paste(_, target, via) = action {
-                    native::paste(&self.owner, target, Some((entry.kind, &parts)), expected)?;
+                    native::paste(
+                        &self.owner,
+                        target,
+                        Some((entry.kind, &parts)),
+                        expected,
+                        || self.book.restored(expected),
+                    )?;
                     if matches!(pick, Pick::Id(_)) {
                         self.q.post.notify(Notice::Returned(target));
                     }
                     self.book
-                        .delivered(expected, target, entry.kind.into(), via, 1, false);
+                        .delivered(target, entry.kind.into(), via, 1, false);
                 } else {
                     native::copy(&self.owner, entry.kind, &parts, expected)?;
                     self.book.published(entry.kind.into(), Volume::item(&entry));
@@ -610,10 +619,12 @@ impl Writer {
                     .map(convert)
                     .collect::<Output<Vec<_>>>()?;
                 payload.sort_by_key(|v| u8::from(v.format() < 0xc000));
-                native::deliver(&self.owner, target, stamp, payload)?;
+                native::deliver(&self.owner, target, stamp, payload, || {
+                    self.book.restored(stamp)
+                })?;
                 self.q.post.notify(Notice::Returned(target));
                 self.book
-                    .delivered(stamp, target, data.content, via, ids.len(), plain);
+                    .delivered(target, data.content, via, ids.len(), plain);
                 self.leases.extend(data.scratch);
             }
             Method::Copy(stamp) => {
