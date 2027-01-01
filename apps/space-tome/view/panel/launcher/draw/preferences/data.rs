@@ -32,7 +32,7 @@ impl Painter<'_> {
         let p = self.p;
         self.right(
             Box2(346, 132, 519, 30),
-            "仅在内容变化时生成新版本",
+            "内容有变化时备份，迹录最后一份到期前会续存",
             13,
             p.soft,
         );
@@ -65,7 +65,7 @@ impl Painter<'_> {
                 "不自动备份".to_owned()
             } else {
                 match scope.versions() {
-                    None => "每天最多 1 版 · 长期保留".to_owned(),
+                    None => format!("每天最多 1 版 · 保留 {STATS_DAYS} 天"),
                     Some(n) if scope == History => format!("每天最多 1 版 · 最近 {n} 版"),
                     Some(n) => format!("最多 {n} 版 · 优先保留跨日备份"),
                 }

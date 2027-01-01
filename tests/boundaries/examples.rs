@@ -258,10 +258,15 @@ fn history_activation_follows_the_spawn_not_local_initializers() {
         }
         fn stop() { self.stop.send(()); }"#;
     assert!(check(path, start).is_empty());
-    let reordered = start.replace(
-        "hosted && space_storage::daily_mode() && (space_platform::interactive() || private)",
-        "(private || space_platform::interactive()) && (space_storage::daily_mode() && hosted)")
-        .replace("cfg.enabled && ready && !overloaded","ready && (!overloaded && cfg.enabled)");
+    let reordered = start
+        .replace(
+            "hosted && space_storage::daily_mode() && (space_platform::interactive() || private)",
+            "(private || space_platform::interactive()) && (space_storage::daily_mode() && hosted)",
+        )
+        .replace(
+            "cfg.enabled && ready && !overloaded",
+            "ready && (!overloaded && cfg.enabled)",
+        );
     assert!(check(path, &reordered).is_empty());
     for bad in [
         start.replace("if active { trace()", "if true { trace()"),
@@ -275,6 +280,19 @@ fn history_activation_follows_the_spawn_not_local_initializers() {
         start.replace("self.stop.send(());", ""),
     ] {
         assert!(!check(path, &bad).is_empty(), "{bad}");
+    }
+}
+
+#[test]
+fn backup_and_expiration_use_separate_bounded_jobs() {
+    let path = "apps/space-data/maintenance.rs";
+    let ok = "async fn scheduled_at() {
+        if save { tokio::task::spawn_blocking(move || snapshot()).await; }
+        if prune { tokio::task::spawn_blocking(move || retention::expire()).await; }
+    }";
+    assert!(check(path, ok).is_empty());
+    for replacement in ["snapshot()", "loop { retention::expire(); }", "unrelated()"] {
+        assert!(!check(path, &ok.replace("retention::expire()", replacement)).is_empty());
     }
 }
 
@@ -416,7 +434,10 @@ fn clipboard_worker_wakes_and_can_exit_with_a_full_channel() {
         "rx.recv()",
         "self.queue.stop()",
     ] {
-        assert!(!check(path, &sample.replace(guard, "missing")).is_empty(), "{guard}");
+        assert!(
+            !check(path, &sample.replace(guard, "missing")).is_empty(),
+            "{guard}"
+        );
     }
 }
 
@@ -431,7 +452,12 @@ fn clipboard_counters_share_a_bounded_delivery() {
         else { self.sending = Some(rt.spawn(deliver())); }
     }";
     assert!(check(path, sample).is_empty());
-    for guard in ["self.deadline.take()", "job.is_finished()", "self.stage(root)", "tokio::time::timeout"] {
+    for guard in [
+        "self.deadline.take()",
+        "job.is_finished()",
+        "self.stage(root)",
+        "tokio::time::timeout",
+    ] {
         assert!(!check(path, &sample.replace(guard, "missing")).is_empty());
     }
 }

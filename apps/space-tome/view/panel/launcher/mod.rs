@@ -2,7 +2,7 @@
 //! Frame's STA. The existing tray, input engine and service own their actions.
 use space_storage::protection::{
     Capacity, Cleanup, CleanupKind, Policy as BackupPolicy, Scope as BackupScope,
-    CLEANUP_IDLE_SECONDS, PERSONAL_MINUTES, STATS_MINUTES,
+    CLEANUP_IDLE_SECONDS, PERSONAL_MINUTES, STATS_DAYS, STATS_MINUTES,
 };
 mod actions;
 mod catalog;

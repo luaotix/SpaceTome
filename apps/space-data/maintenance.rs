@@ -1,5 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
+use space_storage::protection::STATS_DAYS;
+mod retention;
 const MAIN: &str = "SpaceData.db";
 pub fn verify(c: &Connection) -> Result<()> {
     db::check(c, 4)?;
@@ -71,7 +73,7 @@ fn copy(src: &Path, dst: &Path, check: fn(&Connection) -> Result<()>) -> Result<
     target.execute_batch("PRAGMA journal_mode=DELETE;")?;
     check(&target)
 }
-fn digest(path: &Path) -> Result<String> {
+pub(crate) fn digest(path: &Path) -> Result<String> {
     let mut hasher = Sha256::new();
     std::io::copy(&mut fs::File::open(path)?, &mut hasher)?;
     Ok(format!("{:X}", hasher.finalize()))
@@ -81,7 +83,7 @@ fn staging(target: &Path) -> Result<db::Staging> {
     fs::create_dir_all(target.parent().context("目标缺少所在目录")?)?;
     db::Staging::near(target)
 }
-fn import(source: &Path, target: &Path, restore: bool) -> Result<()> {
+pub(crate) fn import(source: &Path, target: &Path, restore: bool) -> Result<()> {
     let (input, terms) = if restore {
         let input = paths::database(source, MAIN)?;
         let terms = words::file(source)?;
@@ -121,19 +123,19 @@ fn import(source: &Path, target: &Path, restore: bool) -> Result<()> {
 }
 pub fn backup(profile: &Path, data: &Path) -> Result<PathBuf> {
     monitor::ensure_settled(profile)?;
-    snapshot(profile, data)
+    snapshot(profile, data, None)
 }
 
 // An online snapshot reads committed SQLite state. The live writer owns any
 // in-flight journal. Only offline callers require that replay has completed.
-fn snapshot(profile: &Path, data: &Path) -> Result<PathBuf> {
-    let target = paths::at(
-        profile,
-        &[
-            "Backups",
-            &chrono::Utc::now().format("%Y%m%d-%H%M%S-%f").to_string(),
-        ],
-    )?;
+fn snapshot(
+    profile: &Path,
+    data: &Path,
+    automatic: Option<chrono::DateTime<chrono::Local>>,
+) -> Result<PathBuf> {
+    let created = automatic.unwrap_or_else(chrono::Local::now);
+    let name = created.naive_utc().format(retention::DIRECTORY).to_string();
+    let target = paths::at(profile, &["Backups", &name])?;
     let stage = staging(&target)?;
     let main = stage.join(MAIN);
     let terms = words::file(&data.to_path_buf())?;
@@ -145,7 +147,10 @@ fn snapshot(profile: &Path, data: &Path) -> Result<PathBuf> {
     } else {
         None
     };
-    let manifest = json!({"main":digest(&main)?,"words":hash,"created":db::stamp()});
+    let mut manifest = json!({"main":digest(&main)?,"words":hash,"created":created.to_rfc3339_opts(chrono::SecondsFormat::Micros, false)});
+    if automatic.is_some() {
+        manifest["automatic"] = json!(name);
+    }
     let mut out = fs::File::create_new(stage.join("manifest.json"))?;
     serde_json::to_writer(&mut out, &manifest)?;
     out.sync_all()?;
@@ -276,6 +281,14 @@ pub async fn scheduled(store: db::Store, profile: PathBuf) -> Result<()> {
     if !space_storage::protection::Policy::load(&profile)?.stats {
         return Ok(());
     }
+    scheduled_at(store, profile, chrono::Local::now()).await
+}
+
+async fn scheduled_at(
+    store: db::Store,
+    profile: PathBuf,
+    now: chrono::DateTime<chrono::Local>,
+) -> Result<()> {
     let data = store.path.parent().unwrap().to_owned();
     let path = words::file(&data)?;
     let mtime = if path.try_exists()? {
@@ -286,20 +299,68 @@ pub async fn scheduled(store: db::Store, profile: PathBuf) -> Result<()> {
     } else {
         0
     };
-    let key=store.read(move|c|{
-        let revisions=c.query_row("SELECT group_concat(revision,',') FROM (SELECT revision FROM source_revisions ORDER BY source)",[],|r|r.get::<_,String>(0))?;
-        let sound=c.query_row("SELECT value FROM app_state WHERE key='sound_update'",[],|r|r.get::<_,String>(0)).optional()?.unwrap_or_default();
-        let k=format!("{revisions}:{mtime}:{}:{}:{sound}",devices::backup_marker(c)?, monitor::revision(c)?);
-        let skip=c.prepare("SELECT 1 FROM app_state WHERE (key='backup_at' AND substr(value,1,10)=?1) OR (key='backup_v4' AND value=?2)")?.exists([db::today(),k.clone()])?;
-        Ok((!skip).then_some(k))
+    let today = now.date_naive();
+    let first = today - chrono::Duration::days(STATS_DAYS - 1);
+    let (mark, previous, prune) = store.read(move |c| {
+        let revisions = c.query_row(
+            "SELECT group_concat(revision,',') FROM (SELECT revision FROM source_revisions ORDER BY source)",
+            [], |r| r.get::<_,String>(0),
+        )?;
+        let state = |key: &str| -> Result<String> {
+            Ok(c.query_row("SELECT value FROM app_state WHERE key=?", [key], |r| r.get(0))
+                .optional()?.unwrap_or_default())
+        };
+        let sound = state("sound_update")?;
+        let k = format!("{revisions}:{mtime}:{}:{}:{sound}", devices::backup_marker(c)?, monitor::revision(c)?);
+        let last = chrono::DateTime::parse_from_rfc3339(&state("backup_at")?).ok();
+        let day = today.to_string();
+        let unchanged = state("backup_v4")? == k;
+        // Renew even unchanged data before the last automatic snapshot expires.
+        let previous = last.filter(|t| {
+            let date = t.date_naive();
+            date == today || (unchanged && (first..today).contains(&date))
+        });
+        let prune = state("backup_pruned_on")? != day;
+        Ok((k, previous, prune))
     }).await?;
-    if let Some(mark) = key {
-        tokio::task::spawn_blocking(move || snapshot(&profile, &data)).await??;
+    let expire = |latest| {
+        let root = profile.clone();
+        async move {
+            tokio::task::spawn_blocking(move || retention::expire(&root, first, latest)).await?
+        }
+    };
+    // Only the daily rotation needs to inspect the files on an unchanged day.
+    let renew = match previous {
+        None => true,
+        Some(last) if prune => !expire(last).await?,
+        Some(_) => return Ok(()),
+    };
+    if renew {
+        let root = profile.clone();
+        let stamp = now.to_rfc3339_opts(chrono::SecondsFormat::Micros, false);
+        tokio::task::spawn_blocking(move || snapshot(&root, &data, Some(now))).await??;
         store
             .write(move |c| {
                 c.execute(
                     "INSERT OR REPLACE INTO app_state VALUES('backup_at',?1),('backup_v4',?2)",
-                    [db::stamp(), mark],
+                    [stamp, mark],
+                )?;
+                Ok(())
+            })
+            .await?;
+        if prune {
+            ensure!(
+                expire(now.fixed_offset()).await?,
+                "未能核实新快照，保留旧备份"
+            );
+        }
+    }
+    if prune {
+        store
+            .write(move |c| {
+                c.execute(
+                    "INSERT OR REPLACE INTO app_state VALUES('backup_pruned_on',?)",
+                    [today.to_string()],
                 )?;
                 Ok(())
             })

@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
 
 pub const STATS_MINUTES: u64 = 30;
+pub const STATS_DAYS: i64 = 10;
 pub const PERSONAL_MINUTES: u64 = 5;
 pub const CLEANUP_IDLE_SECONDS: u64 = 5;
 pub const CLEANUP_MAX_WAIT_SECONDS: u64 = 60;

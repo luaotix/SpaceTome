@@ -330,7 +330,7 @@ pub const RULES: &[Rule] = &[
     // One clipboard writer owns both foreground updates and idle batches.
     ("apps/space-data/clip.rs", "serve", Blocking, &["writer.apply("]),
     ("apps/space-data/icons.rs", "sync", Blocking, &["uri("]),
-    ("apps/space-data/maintenance.rs", "scheduled", Blocking, &["snapshot("]),
+    ("apps/space-data/maintenance.rs", "scheduled_at", Blocking, &["snapshot(", "retention::expire("]),
     ("apps/space-data/protection.rs", "scheduled", Blocking, &["backup(&profile,true)"]),
     ("apps/space-data/clip/retention.rs", "scheduled", Blocking, &["self.run("]),
     ("apps/space-data/monitor/vault.rs", "stage", Blocking, &["Staged::create("]),
