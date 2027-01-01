@@ -5,10 +5,10 @@ use super::*;
 impl Painter<'_> {
     pub(super) fn album(&mut self) {
         let state = self.state;
-        let width = state.dimensions.0;
+        let (width, height) = state.dimensions;
         let x = (width - 828) / 2;
         let page = Box2(x, 44, 828, 464);
-        self.area(Box2(0, 0, width, desk::HEIGHT), Op::Desk(Action::Shelf));
+        self.area(Box2(0, 0, width, height), Op::Desk(Action::Shelf));
         self.area(page, Op::Desk(Action::Interior));
         sprite(&self.c, Art::Spread, page, 0, 11);
         for (side, title, ink, range) in [

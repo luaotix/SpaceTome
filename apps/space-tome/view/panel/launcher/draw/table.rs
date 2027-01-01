@@ -220,10 +220,9 @@ impl Painter<'_> {
         if let Some(group) = s.desk_group() {
             // Never leave an actionable object behind an unfolded case.
             self.hits.clear();
-            let r = Box2(0, 85, s.dimensions.0, desk::HEIGHT - 85);
-            self.area(r, Op::Desk(Action::Close));
-            self.c
-                .overlay(Box2(0, 0, s.dimensions.0, desk::HEIGHT), 0x40230e, 1, 0.32);
+            let (w, h) = s.dimensions;
+            self.area(Box2(0, 85, w, h - 85), Op::Desk(Action::Close));
+            self.c.overlay(Box2(0, 0, w, h), 0x40230e, 1, 0.32);
             self.container(group);
         }
         // The child EDIT is always at full opacity. Keep its entire search

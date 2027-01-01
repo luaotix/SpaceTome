@@ -80,12 +80,18 @@ unsafe fn cap(dc: HDC, area: RECT, (mesh, edges): Finish, radius: i32) {
 unsafe fn paper_edge(dc: HDC, r: RECT, wood: Finish, brass: Finish, unit: i32) {
     let band = (4 * unit).clamp(5, 10);
     for edge in [
-        RECT { bottom: 5, ..r },
+        RECT {
+            bottom: r.top + band,
+            ..r
+        },
         RECT {
             top: r.bottom - band,
             ..r
         },
-        RECT { right: band, ..r },
+        RECT {
+            right: r.left + band,
+            ..r
+        },
         RECT {
             left: r.right - band,
             ..r

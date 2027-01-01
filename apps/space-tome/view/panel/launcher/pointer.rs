@@ -70,14 +70,24 @@ impl State {
             }
         }
     }
-    pub(in super::super) fn cancel_desk_drag(&mut self) {
-        self.desk.dragging = None;
+    pub(in super::super) fn cancel_press(&mut self) {
+        let moving = self.desk.dragging.take().is_some();
+        if !moving && self.down.is_none() && !self.drag {
+            return;
+        }
         self.down = None;
         self.drag = false;
+        self.drop_at = None;
         unsafe {
-            ReleaseCapture();
+            if self.h != 0 && GetCapture() == self.h {
+                ReleaseCapture();
+            }
         }
-        self.desk_rehit();
+        if moving && self.decorating() {
+            self.desk_rehit();
+        } else {
+            self.invalidate();
+        }
     }
     pub(in super::super) fn pointer(&mut self, msg: u32, lp: LPARAM) {
         let pt = point(lp);

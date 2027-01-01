@@ -3,6 +3,7 @@ from pathlib import Path
 import ctypes as c
 import hashlib
 import sqlite3
+import struct
 import json, os, shutil, subprocess, sys, time, uuid
 from ctypes import wintypes as w
 from desktop import u, find, get_pid, get_child, post, text, send, visible
@@ -15,6 +16,21 @@ from devices import op, emit, write_day, writing, MAIN
 
 TRANSFER_TITLE = "迹录数据迁移 · SpaceTransfer"
 SETUP_TITLE = "清风关联 · SpaceWindLink"
+
+
+def desk_frame(path):
+    # The generic header probe is at y=5, inside the wood at higher DPI.
+    # Inspect the actual paper and the two edges of the same private frame.
+    bmp = path.read_bytes()
+    offset, = struct.unpack_from("<I", bmp, 10)
+    width, height = struct.unpack_from("<ii", bmp, 18)
+    assert height < -22 and width > 0
+    def pixel(y):
+        return struct.unpack_from("<I", bmp, offset + (y * width + width // 2) * 4)[0] & 0xffffff
+    paper = pixel(10)
+    top = next(index for index in range(11) if pixel(index) == paper)
+    bottom = next((index for index in range(11) if pixel(-height - index - 1) == paper), None)
+    return paper, top, bottom
 
 
 def wait(predicate, label, timeout=10):
@@ -142,12 +158,17 @@ def exercise():
                     time.sleep(.06*(attempt+1))
                     actual=send(hwnd,0x8000+620,seq,0)
                     assert actual and path.is_file(),(kind,seq,'private paint failed')
-                    if actual-1==expected:
+                    if theme=="Desk":
+                        paper,top,bottom=desk_frame(path)
+                    else:
+                        paper=actual-1
+                    if paper==expected:
                         break
                     path.rename(frames/f"{seq:02}-{theme}-retry-{attempt}.bmp")
-                assert actual-1==expected,(kind,theme,fixed,hex(actual-1))
+                assert paper==expected,(kind,theme,fixed,hex(paper))
                 assert visible(hwnd) and path.read_bytes()[:2]==b'BM'
                 if theme=="Desk":
+                    assert top==bottom and top in (5,8,10),(kind,'asymmetric wood',top,bottom)
                     path.rename(frames/f"desk-{kind}.bmp")
                 print("LIVE_TOOL",kind,hwnd,theme,"fixed" if fixed else "follow",hex(expected))
         finally:

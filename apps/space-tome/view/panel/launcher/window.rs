@@ -1143,13 +1143,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             return 0;
         }
         WM_CAPTURECHANGED => {
-            use_state(|s| {
-                s.desk.dragging = None;
-                s.down = None;
-                s.drag = false;
-                s.drop_at = None;
-                s.invalidate();
-            });
+            use_state(State::cancel_press);
         }
         WM_MOUSELEAVE => {
             use_state(|s| {
@@ -1161,17 +1155,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_CANCELMODE => {
             use_state(|s| {
-                if s.desk.dragging.is_some() {
-                    s.cancel_desk_drag();
-                    return;
-                }
                 s.dismiss_tip();
-                if let Some((op, _, _)) = s.down {
-                    if s.hits.iter().any(|h| h.icon && h.op == op) {
-                        s.down = None;
-                        s.damage(Some(op));
-                    }
-                }
+                s.cancel_press();
             });
         }
         WM_ENTERSIZEMOVE | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {

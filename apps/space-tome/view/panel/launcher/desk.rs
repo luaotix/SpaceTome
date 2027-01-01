@@ -73,12 +73,7 @@ impl State {
     pub(super) fn put_desk_away(&mut self) {
         if let Some(draft) = self.desk.draft.take() {
             self.desk_draft = Some(draft);
-            if self.down.take().is_some() {
-                self.drag = false;
-                unsafe {
-                    ReleaseCapture();
-                }
-            }
+            self.cancel_press();
         }
         self.desk = Scene::default();
     }
@@ -176,10 +171,10 @@ impl State {
         }
     }
     pub(super) fn desk_drag(&mut self, piece: Piece, delta: (i32, i32)) {
-        if !self.decorating() {
+        let Some(&from) = self.board().0.get(&piece).filter(|_| self.decorating()) else {
+            self.cancel_press();
             return;
-        }
-        let from = self.board().0[&piece];
+        };
         let next = layout::drag(piece, from, delta, self.dimensions.0);
         if self.desk.dragging != Some((piece, next)) {
             let previous = self.desk.dragging;
@@ -207,7 +202,11 @@ impl State {
     }
     pub(super) fn desk_key(&mut self, vk: u16, repeat: bool) -> bool {
         use Action::*;
-        if self.drag && vk != VK_ESCAPE {
+        // The press owns its target even before movement reaches the drag threshold.
+        if self.down.is_some() || self.drag {
+            if vk == VK_ESCAPE && !repeat {
+                self.cancel_press();
+            }
             return true;
         }
         if self.desk.shelf && vk != VK_ESCAPE {
@@ -242,10 +241,6 @@ impl State {
             return true;
         }
         let action = match vk {
-            VK_ESCAPE if self.drag => {
-                self.cancel_desk_drag();
-                return true;
-            }
             VK_ESCAPE if self.desk.shelf => Shelf,
             VK_ESCAPE => Cancel,
             VK_RETURN if !self.desk.shelf => Save,
@@ -264,6 +259,10 @@ impl State {
             return;
         }
         use Action::*;
+        // Commands may also arrive outside the button-up path.
+        if self.decorating() && !matches!(action, Pick(_) | Interior) {
+            self.cancel_press();
+        }
         let selection = self.desk.selection.filter(|p| p.decoration().is_some());
         match action {
             Open(g) if !self.decorating() => {

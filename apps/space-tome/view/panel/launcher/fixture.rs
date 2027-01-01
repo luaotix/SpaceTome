@@ -1075,13 +1075,34 @@ fn desk_samples(h: HWND, capture: &impl Fn(HWND, &str)) {
     });
     tap(Op::Desk(Open(0)));
     capture(h, "launch-desk-recent");
+    let close_from_footer = |action, name: &str| {
+        use_state(|s| {
+            s.notice = "主面板唤出键已被占用".into();
+            s.arrange(false);
+            assert_eq!(s.dimensions.1, desk::HEIGHT + 42);
+        });
+        capture(h, name);
+        use_state(|s| {
+            let (x, y) = (s.dimensions.0 / 2, s.dimensions.1 - 22);
+            assert_eq!(s.at(x, y).map(|a| a.op), Some(Op::Desk(action)));
+            let unit = |v: i32| (v as f64 * s.scale).round() as isize;
+            let pt = unit(x) | (unit(y) << 16);
+            s.pointer(WM_LBUTTONDOWN, pt);
+            s.pointer(WM_LBUTTONUP, pt);
+            assert!(s.desk_group().is_none() && !s.desk.shelf);
+            s.notice.clear();
+            s.arrange(false);
+        });
+    };
+    close_from_footer(Close, "launch-desk-recent-footer");
     use_state(|s| {
-        s.perform(Op::Desk(Close));
         s.local_key(prefs::key(0, VK_RIGHT.into()), false);
         assert_eq!(s.desk_group(), Some(0));
         s.perform(Op::Back);
     });
     tap(Op::Desk(Arrange));
+    tap(Op::Desk(Shelf));
+    close_from_footer(Shelf, "launch-desk-collection-footer");
     tap(Op::Desk(Shelf));
     capture(h, "launch-desk-collection");
     verify_hover(
@@ -1124,7 +1145,30 @@ fn desk_samples(h: HWND, capture: &impl Fn(HWND, &str)) {
     .unwrap();
     unsafe {
         SendMessageW(h, WM_LBUTTONDOWN, 1, start);
+        assert_eq!(GetCapture(), h);
+        use_state(|s| {
+            assert!(s.key(VK_RETURN, true, false));
+            assert!(s.decorating() && s.down.is_some());
+            assert!(s.key(VK_ESCAPE, true, false));
+            assert!(s.decorating() && s.down.is_none());
+        });
+        assert_ne!(GetCapture(), h);
+        SendMessageW(h, WM_LBUTTONUP, 0, start);
+        SendMessageW(h, WM_LBUTTONDOWN, 1, start);
+        SendMessageW(h, WM_CANCELMODE, 0, 0);
+        use_state(|s| assert!(s.down.is_none() && !s.drag && s.decorating()));
+        assert_ne!(GetCapture(), h);
+        SendMessageW(h, WM_LBUTTONUP, 0, start);
     }
+    unsafe {
+        SendMessageW(h, WM_LBUTTONDOWN, 1, start);
+    }
+    use_state(|s| {
+        assert!(matches!(s.down, Some((Op::Desk(Pick(Duck)), _, _))));
+        assert!(!s.drag);
+        assert!(s.key(VK_DELETE, true, false));
+        assert!(s.board().0.contains_key(&Duck));
+    });
     verify_hover(
         h,
         &[
@@ -1161,7 +1205,23 @@ fn desk_samples(h: HWND, capture: &impl Fn(HWND, &str)) {
     });
     capture(h, "launch-desk-edit");
     tap(Op::Desk(Remove));
-    tap(Op::Desk(Cancel));
+    use_state(|s| {
+        assert!(!s.board().0.contains_key(&Duck));
+        s.down = Some((Op::Desk(Pick(Duck)), 0, 0));
+        s.pointer(WM_MOUSEMOVE, start);
+        assert!(s.down.is_none() && !s.drag && s.desk.dragging.is_none());
+    });
+    use_state(|s| {
+        let Box2(l, t, w, height) = s.desk_area(Calendar);
+        let unit = |v: i32| (v as f64 * s.scale).round() as isize;
+        let press = unit(l + w / 2) | (unit(t + height / 2) << 16);
+        s.pointer(WM_LBUTTONDOWN, press);
+        assert!(s.down.is_some());
+        s.perform(Op::Desk(Cancel));
+        assert!(s.down.is_none() && !s.drag);
+        assert_ne!(unsafe { GetCapture() }, h);
+        s.pointer(WM_LBUTTONUP, press);
+    });
     use_state(|s| {
         assert_eq!(s.desk.draft, None);
         assert!(s.cfg.desk.is_none());
