@@ -238,7 +238,7 @@ def test_clipboard(t):
         clips.check(c,DAY,4)
         clips.check(c,DAY,3,info['local'])
     first,stats = emit(other,t)
-    assert stats['counts']=={'剪贴板活动':2} and stats['keys']==0
+    assert stats['counts']=={'剪贴板统计':2} and stats['keys']==0
     packed = json.loads(gzip.decompress(first.read_bytes()[39:]))
     assert all(row['kind']=='clipboard' for stream in packed['streams'] for row in stream['rows'])
     batch = merge(host,first)

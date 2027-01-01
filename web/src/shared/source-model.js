@@ -2,7 +2,7 @@ import { formatDate, shiftDate, validDate } from './dates.js';
 
 export const columns = {
   keystats: ['键鼠', ['keys','键击'],['clicks','点击'],['peak','峰值键速']],
-  clipboard: ['剪贴板活动', ['copies','复制'],['pastes','粘贴']],
+  clipboard: ['剪贴板统计', ['copies','复制'],['pastes','粘贴']],
   space: ['空格', ['spaces','空格'],['actions','快捷键']],
   windinput: ['清风月报', ['chars','字符'],['commits','上屏'],['activeMillis','活跃毫秒']],
   words: ['词频', ['terms','不同词语'],['hits','词次']],

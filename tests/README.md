@@ -1,6 +1,6 @@
 # 测试指南
 
-构建迹录与主机统计服务后，`python -B tests/SpaceData/inventory.py` 使用合成截图验证目标集合不符时拒绝、清理后关联不变、备份恢复及错误摘要拦截。默认包含六类来源名称、按需加载、文件清单、窄屏、预览和导出的浏览器检查。回执用 `cargo test --offline --locked -p space-data --bin SpaceData receipts::`，配合 SpaceData/navigation.py 核对提交前后断线及离线重试。
+构建迹录与主机统计服务后，`python -B tests/SpaceData/inventory.py` 使用合成截图验证目标集合不符时拒绝、清理后关联不变、备份恢复及错误摘要拦截。默认包含七类来源名称、按需加载、文件清单、窄屏、预览和导出的浏览器检查。回执用 `cargo test --offline --locked -p space-data --bin SpaceData receipts::`，配合 SpaceData/navigation.py 核对提交前后断线及离线重试。
 
 构建完成后运行 [名称与链接检查](identity.py)（`python -B tests/identity.py`），检查程序与目录名、源码、文档、内置资源、网页产物和程序映像。旧名称对照表只放在[变更记录](../CHANGELOG.md)。测试在独立检出时也可执行。
 

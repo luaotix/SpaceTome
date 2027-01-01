@@ -140,7 +140,7 @@ export function createClipboard({online}) {
     ctrl?.abort();
     if (!active) return;
     if (!online) {
-      message('请在本机打开迹录查看剪贴板活动，离线快照未包含这项统计。');
+      message('请在本机打开迹录查看剪贴板统计，离线快照未包含这项统计。');
       return;
     }
     const today=todayLocal();

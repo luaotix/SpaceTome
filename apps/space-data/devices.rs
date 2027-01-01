@@ -39,7 +39,7 @@ fn title(kind: &str) -> &'static str {
     match kind {
         KB => "键鼠",
         SPACE => "空格",
-        CLIPBOARD => "剪贴板活动",
+        CLIPBOARD => "剪贴板统计",
         WIND => "清风月报",
         WORDS => "词频",
         DAY => "写作日记录",
