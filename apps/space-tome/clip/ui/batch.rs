@@ -94,8 +94,12 @@ impl State {
         if shift {
             let start = if self.batch.anchor > 0 {
                 self.batch.anchor
+            } else if self.history.selected > 0 {
+                self.history.selected
             } else {
-                self.history.selected.max(1)
+                // Deselecting the only local mark can leave no anchor. The
+                // clicked card starts the range, regardless of database IDs.
+                id
             };
             self.batch.anchor = start;
             let index = |id| self.history.page.items.iter().position(|e| e.id == id);

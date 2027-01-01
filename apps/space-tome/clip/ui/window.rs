@@ -518,7 +518,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                         .iter()
                         .any(|r| matches!(r.command, menu::Command::Run(Op::FilterSource)))
                 }) as isize,
-                20..=58 | 61..=66 => {
+                20..=58 | 61..=66 | 69 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -571,6 +571,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (64, Op::Variants)
                                     | (65, Op::Use)
                                     | (66, Op::DraftTag(_))
+                                    | (69, Op::Groups)
                             )
                         })
                         .nth(l as usize);

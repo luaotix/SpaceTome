@@ -182,11 +182,62 @@ impl State {
                         .key("Delete"),
                 );
             }
-            _ => {
+            Groups => {
+                let multiple = self.multiple();
+                let item = self.item().filter(|_| !multiple);
+                if !multiple && item.is_none() {
+                    return Vec::new();
+                }
+                let saved = item.is_some_and(|e| e.star);
+                let important = item.is_some_and(|e| e.star && e.important);
+                if !saved {
+                    rows.push(
+                        Row::op(
+                            if multiple {
+                                "仅加入文匣"
+                            } else {
+                                "未分类"
+                            },
+                            "\u{e734}",
+                            Op::Collect,
+                        )
+                        .split(),
+                    );
+                }
+                rows.push(
+                    Row::op(
+                        "收藏",
+                        "\u{e735}",
+                        if important {
+                            Op::Mark
+                        } else {
+                            Op::CollectFavorite
+                        },
+                    )
+                    .marked(important),
+                );
+                for (key, name, _) in &self.history.page.labels {
+                    rows.push(
+                        Row::new(name, "\u{f12b}", Command::Tag(*key))
+                            .marked(item.is_some_and(|e| e.labels.contains(key))),
+                    );
+                }
+                rows.push(
+                    Row::new(
+                        "新建分组并收藏",
+                        "\u{e710}",
+                        Command::Task(Prompt::CollectNew),
+                    )
+                    .split(),
+                );
+                if saved && !self.history.query.shelf.collection() {
+                    rows.push(Row::op("移出文匣", "\u{e77a}", Op::Star));
+                }
+            }
+            Slots | Item => {
                 let Some(e) = self.item() else {
                     return Vec::new();
                 };
-                let fav = self.history.query.shelf.collection();
                 if kind == Slots {
                     let count = self.slot_count(&crate::clip::settings());
                     for pos in 1..=count {
@@ -217,51 +268,6 @@ impl State {
                         "\u{e713}",
                         Op::Section(Section::Slots),
                     ));
-                } else if kind == Groups {
-                    let saved = !self.multiple() && e.star;
-                    if !saved {
-                        rows.push(
-                            Row::op(
-                                if self.multiple() {
-                                    "仅加入文匣"
-                                } else {
-                                    "未分类"
-                                },
-                                "\u{e734}",
-                                Op::Collect,
-                            )
-                            .split(),
-                        );
-                    }
-                    rows.push(
-                        Row::op(
-                            "收藏",
-                            "\u{e735}",
-                            if saved && e.important {
-                                Op::Mark
-                            } else {
-                                Op::CollectFavorite
-                            },
-                        )
-                        .marked(saved && e.important),
-                    );
-                    for (key, name, _) in &self.history.page.labels {
-                        rows.push(
-                            Row::new(name, "\u{f12b}", Command::Tag(*key))
-                                .marked(!self.multiple() && e.labels.contains(key)),
-                        );
-                    }
-                    rows.push(
-                        Row::new(
-                            "新建分组并收藏",
-                            "\u{e710}",
-                            Command::Task(Prompt::CollectNew),
-                        )
-                        .split(),
-                    );
-                    if saved && !fav {
-                        rows.push(Row::op("移出文匣", "\u{e77a}", Op::Star));
-                    }
                 } else {
                     rows.push(Row::op("粘贴", "\u{e77f}", Op::Paste).key("Enter"));
                     if e.kind != Kind::Image {
