@@ -240,7 +240,7 @@ fn previous_slot_versions_are_readable_but_never_created_by_the_scheduler() -> R
 }
 
 #[test]
-fn settings_and_notes_both_keep_the_ten_latest_distinct_versions() -> Result<()> {
+fn settings_and_notes_fill_three_slots_on_the_same_day() -> Result<()> {
     let p = profile()?;
     for n in 0..13 {
         let data = n.to_string();
@@ -250,8 +250,8 @@ fn settings_and_notes_both_keep_the_ten_latest_distinct_versions() -> Result<()>
     }
     backup(&p, true)?;
     let counts = counts(&p)?;
-    assert_eq!(counts["settings"], 10);
-    assert_eq!(counts["notes"], 10);
+    assert_eq!(counts["settings"], 3);
+    assert_eq!(counts["notes"], 3);
     assert_eq!(counts["wenxia"], 1);
     let db = versions::open(&p, false)?;
     for category in ["settings", "notes"] {
@@ -262,7 +262,7 @@ fn settings_and_notes_both_keep_the_ten_latest_distinct_versions() -> Result<()>
         )?;
         let earliest = extract(&p, category, &first.to_string())?;
         let latest = extract(&p, category, "latest")?;
-        for (path, value) in [(&earliest, b"3".as_slice()), (&latest, b"12".as_slice())] {
+        for (path, value) in [(&earliest, b"10".as_slice()), (&latest, b"12".as_slice())] {
             if category == "notes" {
                 assert_eq!(fs::read(path.join("Data/SpaceNotes/current.md"))?, value);
             } else {
@@ -271,6 +271,87 @@ fn settings_and_notes_both_keep_the_ten_latest_distinct_versions() -> Result<()>
         }
     }
     Ok(())
+}
+
+#[test]
+fn old_limits_shrink_only_after_a_verified_new_version() -> Result<()> {
+    let p = profile()?;
+    let mut db = versions::open(&p, true)?;
+    for (scope, limit) in [("wenxia", 30), ("settings", 10), ("notes", 10)] {
+        for n in 0..limit {
+            let w = versions::Writer::begin(&mut db, scope)?;
+            w.file("old", &[n as u8][..])?;
+            w.finish(limit)?;
+        }
+        assert_eq!(counts(&p)?[scope], limit);
+    }
+    fs::write(clipboard::source(&p)?, b"broken")?;
+    assert!(backup(&p, true).is_err());
+    let remaining = counts(&p)?;
+    assert_eq!(remaining["wenxia"], 30);
+    assert_eq!(remaining["notes"], 3);
+    assert_eq!(remaining["settings"], 3);
+    Ok(())
+}
+
+#[test]
+fn previous_active_day_survives_bursts_then_advances_for_each_scope() -> Result<()> {
+    let p = profile()?;
+    let db = versions::open(&p, true)?;
+    let save = |n: u8| -> Result<()> {
+        let data = n.to_string();
+        config::write(&p.join("Config/SpaceKeys/modes.json"), data.as_bytes())?;
+        config::write(
+            &p.join("Config/SpaceNotes/SnippetStyle.json"),
+            data.as_bytes(),
+        )?;
+        fs::write(p.join("Data/SpaceNotes/current.md"), data)?;
+        backup(&p, true)
+    };
+    let check = |expected: &[u8]| -> Result<()> {
+        for (scope, key) in [
+            ("settings", "SpaceKeys/modes.json"),
+            ("notes", ""),
+            ("wenxia", "SpaceNotes/SnippetStyle.json"),
+        ] {
+            let mut q = db.prepare("SELECT id FROM versions WHERE scope=? ORDER BY id")?;
+            let ids = q
+                .query_map([scope], |r| r.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            assert_eq!(ids.len(), expected.len(), "{scope}");
+            for (id, n) in ids.into_iter().zip(expected) {
+                let dir = extract(&p, scope, &id.to_string())?;
+                let bytes = if scope == "notes" {
+                    fs::read(dir.join("Data/SpaceNotes/current.md"))?
+                } else {
+                    bundle::load(&dir)?[key].clone()
+                };
+                assert_eq!(bytes, n.to_string().as_bytes(), "{scope}");
+            }
+        }
+        Ok(())
+    };
+    save(1)?;
+    save(2)?;
+    db.execute(
+        "UPDATE versions SET created='2020-01-31T23:59:00+08:00'",
+        [],
+    )?;
+    save(3)?;
+    check(&[1, 2, 3])?;
+    for i in 4..=7 {
+        save(i)?;
+    }
+    save(7)?;
+    check(&[2, 6, 7])?;
+    db.execute(
+        "UPDATE versions SET created='2020-02-05T23:59:00+08:00' WHERE created>'2020-02-05'",
+        [],
+    )?;
+    for i in 8..=10 {
+        save(i)?;
+    }
+    check(&[7, 9, 10])
 }
 
 #[test]

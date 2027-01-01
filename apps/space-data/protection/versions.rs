@@ -156,10 +156,22 @@ impl<'a> Writer<'a> {
         // Verify all referenced data, including pre-existing blocks, before
         // allowing an earlier good version to age out of this category.
         read(&self.db, self.scope, self.id, |_| Ok(std::io::sink()))?;
+        // Reserve the last save of the preceding active day. If it is already
+        // the previous version, the remaining slots still go to the newest IDs.
+        let anchor = if matches!(self.scope, "wenxia" | "settings" | "notes") && keep >= 3 {
+            self.db.query_row(
+                "SELECT max(id) FROM versions WHERE scope=?1 AND id<?2
+                 AND substr(created,1,10) < (SELECT substr(created,1,10) FROM versions WHERE id=?2)",
+                params![self.scope, self.id],
+                |r| r.get::<_, Option<i64>>(0),
+            )?
+        } else {
+            None
+        };
         let removed = self.db.execute(
             "DELETE FROM versions WHERE id IN
-            (SELECT id FROM versions WHERE scope=? ORDER BY id DESC LIMIT -1 OFFSET ?)",
-            params![self.scope, keep],
+            (SELECT id FROM versions WHERE scope=?1 ORDER BY id IS ?2 DESC, id DESC LIMIT -1 OFFSET ?3)",
+            params![self.scope, anchor, keep],
         )?;
         if removed > 0 {
             self.db.execute("DELETE FROM objects WHERE NOT EXISTS (SELECT 1 FROM blocks WHERE blocks.digest=objects.digest)",[])?;

@@ -96,6 +96,8 @@ Nord 浅色用 `screens/launch-nordlight*.bmp` 与 `screens/suite-NordLight-*.bm
 
 [备份与清理设置的实窗测试](clip_station.py)在合并配置中检查备份摘要只读、容量组合的应用与取消、「不限」及默认值。检查截图 `profile-backups.png`、`profile-budget.png`。单元测试 `cargo test -p space-data -- retention:: protection::` 覆盖临界值、超限、保护关系变化、事务失败回滚、分批中断、压缩让出以及版本保留与提取。
 
+[个人版本轮换](../apps/space-data/protection/tests.rs)逐类提取最新两版和上一备份日的最后一版，验证同日补足、跨日推进及共享数据块。
+
 小档位测试用剪贴板发布短文字和超过 2 MiB 的 HTML，先等旧文字前缀清理，再核对单条过大的最新文字。下一次复制后确认原内容、格式和索引一起回收，图片和系统剪贴板保持原样。
 
 修改容量策略、事件调度或空间回收后，在至少有 5 GiB 可用空间的桌面版隔离测试环境中额外运行 `./build.ps1 -TestClipRetention`。先由 [大库用例](SpaceData/clip_retention.py) 检查旧分组并入文匣后的保留、备份与单独提取。用默认空闲延迟和 80 条合成内容验证真实后台清理，不操作日用资料。1200 MiB 普通历史按 16 MiB 整条删除，每轮清理上限 200 MiB，预期删除 12 条后剩 1008 MiB，另有 5 条受保护内容，检查索引、格式、备份范围、服务健康及压缩后文件大小。物理文件仍大于 1 GiB，继续检查空闲后不会重复删除。

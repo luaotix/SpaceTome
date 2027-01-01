@@ -52,8 +52,8 @@ impl Painter<'_> {
         self.card(163, 255);
         for (idx, (scope, key, detail)) in [
             (Stats, "迹录", "活动统计和词频"),
-            (Wenxia, "文匣", "收藏内容和标签"),
-            (History, "剪藏历史", "含全部独立位置和分组"),
+            (Wenxia, "文匣", "收藏内容、分组和重点标记"),
+            (History, "剪藏历史", "历史记录和全部独立位置"),
             (Settings, "个人设置", "快捷键、固定项和偏好"),
             (Notes, "便笺", "已保存的 Markdown 文档"),
         ]
@@ -67,7 +67,7 @@ impl Painter<'_> {
                 match scope.versions() {
                     None => "每天最多 1 版 · 长期保留".to_owned(),
                     Some(n) if scope == History => format!("每天最多 1 版 · 最近 {n} 版"),
-                    Some(n) => format!("保留最近 {n} 版"),
+                    Some(n) => format!("最多 {n} 版 · 优先保留跨日备份"),
                 }
             };
             self.label(Box2(257, y, 99, 51), key, 15, self.p.ink);

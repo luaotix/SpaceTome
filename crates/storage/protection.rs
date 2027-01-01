@@ -24,9 +24,8 @@ impl Scope {
     pub const fn versions(self) -> Option<i64> {
         match self {
             Self::Stats => None,
-            Self::Wenxia => Some(30),
+            Self::Wenxia | Self::Settings | Self::Notes => Some(3),
             Self::History => Some(2),
-            Self::Settings | Self::Notes => Some(10),
         }
     }
 }
