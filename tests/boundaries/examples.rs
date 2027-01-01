@@ -11,6 +11,29 @@ fn check(path: &str, src: &str) -> Vec<String> {
 }
 
 #[test]
+fn desk_sheet_workers_must_finish_with_the_paint() {
+    let file = "apps/space-tome/view/panel/launcher/desk/art.rs";
+    let good = "fn background() {
+        std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                let sheet = Self::sheet(id);
+                tile::prepare(scale, parts, &sheet, renderer)
+            }).unwrap();
+            worker.join().unwrap();
+        });
+    }";
+    assert!(check(file, good).is_empty());
+    for bad in [
+        good.replace("background", "poll"),
+        good.replace("worker.join().unwrap()", "drop(worker)"),
+        good.replace("spawn_scoped(scope, ", "spawn("),
+        good.replace("Self::sheet(id)", "loop { Self::sheet(id); }"),
+    ] {
+        assert!(!check(file, &bad).is_empty(), "{bad}");
+    }
+}
+
+#[test]
 fn foreground_requests_belong_to_the_shared_activation_module() {
     let popup = "apps/space-tome/view/tool.rs";
     for call in [

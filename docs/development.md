@@ -49,6 +49,8 @@ cargo test --offline --locked --target-dir target/Desktop -p space-tome --test s
 
 前两条编译命令分别产生 `target/Desktop/release/SpaceLayout.exe` 与 `SpaceTome.exe`。仅构建一个 EXE 不会准备所有伙伴程序、网页或安装目录。
 
+手动试摆[方寸书桌](space-keys.md#方寸书桌)可以运行 `./target/Desktop/release/SpaceTome.exe --desk-preview`。仅未安装的构建支持此入口。每次都从书桌打开，保留上次在预览中点「完成」保存的布置。在首页按 Esc 退出。预览共用原生搜索、概览、布置与外观设置，只提供示例目录与统计，选择外部项目时在下方显示项目名，不启动对应程序。它不会注册托盘或全局快捷键，预览配置单独放在可执行文件旁的 `Trial/Desk/`。自动化验收仍从 `./build.ps1 -TestPanel` 进入非交互窗口站。
+
 - **布局**有[独立布局测试命令](space-layout.md#验证范围)，使用合成窗口。运行 `./build.ps1 -TestLayouts` 可单独构建布局并检查隔离窗口及截图。需要本体切换、模式和路径联测时从 `./build.ps1 -Test` 进入，重点看 [启动与升级](../tests/first_run_station.py)和[隔离日用](../tests/daily_station.py)结果。
 - **机况**用 `./build.ps1 -TestMonitor`。构建会在 `target/Desktop/release` 为 `SpaceMonitor.exe` 配对 `SpaceMonitor.Layout-<SHA256>.dll`。机况程序和配套文件必须一起交付。构建脚本会先编译布局与外观共用的组件并向 SpaceMonitor 提供修订号和摘要。直接运行 `cargo build --offline --locked -p space-monitor --target-dir target/basic` 可在独立目录构建不启用自动让位和外观切换的机况，保留现有空隙和轮显。未配对产物不能直接打包，交付前用主机构建脚本重编。校验清单和主机更新映射都要包括这份配套 DLL，不能混入其他构建的文件。
 - **输入和便笺**可分别用 `./build.ps1 -TestHooks`、`./build.ps1 -TestNotes`。前者检查监听与保存流程，不能替代动作表回放。修改界面还要看实际窗口，参照[设计与验收](design.md)。

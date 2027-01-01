@@ -164,6 +164,8 @@ impl Layer {
     }
 }
 
+mod bevel;
+pub use bevel::bevel;
 mod ice;
 pub mod light;
 mod mist;
@@ -185,6 +187,56 @@ pub fn control_band(dc: HDC, bounds: windows_sys::Win32::Foundation::RECT, mesh:
     }
     if let Some(peak) = mesh.3 {
         ice::paint(dc, bounds, peak);
+    }
+}
+
+/// Cover a rectangle with an opaque print. Crop at the centre so grain
+/// stays in proportion on both a horizontal rail and a tall side panel.
+pub fn texture(dc: HDC, r: windows_sys::Win32::Foundation::RECT, source: (usize, usize, &[u32])) {
+    let (w, h, pixels) = source;
+    let (dx, dy) = (r.right - r.left, r.bottom - r.top);
+    if dc == 0
+        || dx <= 0
+        || dy <= 0
+        || !(1..=16384).contains(&w)
+        || !(1..=16384).contains(&h)
+        || pixels.len() != w * h
+    {
+        return;
+    }
+    let factor = (w as f64 / dx as f64).min(h as f64 / dy as f64);
+    let (w, h) = (w as i32, h as i32);
+    let sw = (dx as f64 * factor).round().clamp(1., w as f64) as i32;
+    let sh = (dy as f64 * factor).round().clamp(1., h as f64) as i32;
+    unsafe {
+        let mut info: BITMAPINFO = zeroed();
+        info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as _;
+        info.bmiHeader.biWidth = w;
+        info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        let saved = SaveDC(dc);
+        if saved == 0 {
+            return;
+        }
+        SetStretchBltMode(dc, HALFTONE);
+        SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
+        StretchDIBits(
+            dc,
+            r.left,
+            r.top,
+            dx,
+            dy,
+            (w - sw) / 2,
+            (h - sh) / 2,
+            sw,
+            sh,
+            pixels.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
+            SRCCOPY,
+        );
+        RestoreDC(dc, saved);
     }
 }
 

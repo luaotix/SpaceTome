@@ -9,6 +9,7 @@ pub(super) use landscape::active_opening;
 pub(super) use landscape::{camera, end_opening, scenery};
 mod preferences;
 mod results;
+mod table;
 mod web_icons;
 use super::*;
 use crate::view;
@@ -18,6 +19,7 @@ pub(super) use art::release;
 use art::{glyph, mountains, Symbol};
 use badges::Mark;
 use space_theme::icons::Brand;
+use space_theme::Finish;
 
 pub(in crate::view::panel) use space_theme::{palette, Palette};
 
@@ -30,16 +32,21 @@ struct Painter<'a> {
     p: Palette,
     hits: Vec<Hit>,
     style: Style,
+    plan: Option<Vec<desk::art::Part>>,
 }
 impl State {
-    pub(super) fn render(&self, dc: HDC) -> Vec<Hit> {
-        let mut paint = Painter {
+    fn painter(&self, dc: HDC) -> Painter<'_> {
+        Painter {
+            plan: None,
             state: self,
             p: palette(&self.theme),
             hits: Vec::with_capacity(44),
             style: self.typography(),
             c: Canvas::new(dc, self.scale, false),
-        };
+        }
+    }
+    pub(super) fn render(&self, dc: HDC) -> Vec<Hit> {
+        let mut paint = self.painter(dc);
         paint.paint();
         paint.hits
     }
@@ -128,7 +135,15 @@ impl Painter<'_> {
     }
     fn button(&mut self, r: Box2, name: &str, op: Op) {
         let active = self.area(r, op);
-        if active {
+        if self.p.tactile() {
+            let pressed = self.state.down.is_some_and(|d| d.0 == op);
+            if pressed {
+                self.c.finish(r, Finish::Inset, 8);
+            } else {
+                self.c
+                    .keycap(r, if active { Finish::Mint } else { Finish::Ivory }, 8);
+            }
+        } else if active {
             self.c.surface(r, self.p.hover, 7);
         } else if self.state.page == Page::Settings
             && r.2 >= 100
@@ -157,8 +172,15 @@ impl Painter<'_> {
     }
     fn primary(&mut self, r: Box2, name: &str, op: Op) {
         let active = self.area(r, op);
-        self.c
-            .surface(r, if active { self.p.accent } else { self.p.strong }, 7);
+        if self.p.tactile() {
+            self.c.keycap(r, Finish::Teal, 8);
+            if active {
+                self.c.overlay(r, 0xffffff, 8, 0.08)
+            }
+        } else {
+            self.c
+                .surface(r, if active { self.p.accent } else { self.p.strong }, 7);
+        }
         self.center(r, name, 14, self.p.on_accent());
     }
     fn toggle(&mut self, r: Box2, value: bool, op: Op) {
@@ -168,6 +190,10 @@ impl Painter<'_> {
         }
         let x = r.0 + r.2 - 42;
         let y = r.1 + r.3 / 2 - 10;
+        if self.p.tactile() {
+            self.c.slide_switch(x, y, value, self.p.strong);
+            return;
+        }
         self.c.surface(
             Box2(x, y, 36, 20),
             if value {
@@ -326,7 +352,9 @@ impl Painter<'_> {
         let s = self.state;
         let (w, h) = s.dimensions;
         let surface = Box2(0, 0, w, h);
-        if self.p.continuous() {
+        if self.p.tactile() {
+            self.stationery(surface);
+        } else if self.p.continuous() {
             // The empty native edit is part of the sky. Other pages keep the
             // same quiet header with no isolated picture or shaded title band.
             let quick = s.quick();
@@ -362,7 +390,9 @@ impl Painter<'_> {
         } else {
             self.c.surface(surface, self.p.paper, 0);
         }
-        if s.page == Page::Settings {
+        if s.on_desk() {
+            self.table();
+        } else if s.page == Page::Settings {
             self.options();
         } else {
             self.header();
@@ -379,14 +409,14 @@ impl Painter<'_> {
         if !s.issue().is_empty()
             && !(s.page == Page::Settings && s.options.section == Section::Keys && !s.finding())
         {
-            self.c
-                .surface(Box2(20, h - 42, w - 40, 33), self.p.danger_fill(), 7);
-            self.center(
-                Box2(30, h - 42, w - 60, 33),
-                s.issue(),
-                14,
-                self.p.danger(0x9d4427),
-            );
+            let trial = s.preview.as_deref() == Some(s.issue());
+            let (paper, ink) = if trial {
+                (self.p.card, self.p.strong)
+            } else {
+                (self.p.danger_fill(), self.p.danger(0x9d4427))
+            };
+            self.c.surface(Box2(20, h - 42, w - 40, 33), paper, 7);
+            self.center(Box2(30, h - 42, w - 60, 33), s.issue(), 14, ink);
         }
         self.c.plate_pixels(
             surface,
@@ -403,6 +433,10 @@ impl Painter<'_> {
     fn header(&mut self) {
         let s = self.state;
         let p = self.p;
+        if p.tactile() {
+            self.desk_header();
+            return;
+        }
         let w = s.dimensions.0;
         let r = Box2(13, 13, w - 26, 62);
         if self.p.art == space_theme::Art::Plain {
@@ -488,6 +522,91 @@ impl Painter<'_> {
         let fg = if filled { p.on_accent() } else { p.strong };
         self.c.plate(r, bg, if filled { bg } else { p.line }, 11);
         self.text(r, "‹  返回", 14, fg, true, true);
+    }
+    fn quick_item(&mut self, i: usize, j: usize, target: Box2, rect: Box2, paper: u32, tint: u32) {
+        let s = self.state;
+        let p = self.p;
+        let row = &s.results.rows[i];
+        let offset = if j == 0 { i } else { i - s.results.top };
+        let layout = s.layout();
+        let mask = s.number_masks()[j];
+        let hints =
+            s.feedback.active.is_some() && mask != 0 && !(disabled() && mask > prefs::SPACE);
+        let active = s.feedback.active == Some(j);
+        let hot = self.area(target, Op::Row(i));
+        let selected = i == s.results.selected;
+        let bg = if selected {
+            p.selected
+        } else if hot {
+            p.hover
+        } else {
+            paper
+        };
+        if selected {
+            if p.dark {
+                // Let the scene show through the selected cell. Only
+                // this small tile is blended; the icons stay opaque.
+                self.c.tinted_plate(
+                    rect,
+                    Some(art::blend(bg, p.accent, 0.09)),
+                    art::blend(bg, tint, 0.96),
+                    art::blend(bg, tint, 0.58),
+                    13,
+                    193,
+                );
+            } else {
+                self.c.plate(rect, bg, art::blend(bg, p.accent, 0.60), 13);
+            }
+            if !p.continuous() {
+                self.c
+                    .surface(Box2(rect.0 + rect.2 / 2 - 12, rect.1, 24, 2), tint, 1);
+            }
+        } else if hot {
+            self.c.surface(rect, bg, 13);
+        }
+        let side = layout.icon_size(j == 1);
+        let compact = side == 32;
+        let icon = Box2(
+            rect.0 + (rect.2 - side) / 2,
+            rect.1 + if compact { 5 } else { 9 },
+            side,
+            side,
+        );
+        self.icon(row, icon, bg);
+        if hints && offset < 10 {
+            let edge = if compact { 18 } else { 21 };
+            let badge = Box2(icon.0 - edge + 4, icon.1 - 3, edge, edge);
+            let fill = if active { p.strong } else { p.field };
+            self.c
+                .plate(badge, fill, if active { p.strong } else { p.rim }, 6);
+            self.text(
+                badge,
+                &((offset + 1) % 10).to_string(),
+                if compact { 12 } else { 13 },
+                if active { p.on_accent() } else { p.soft },
+                true,
+                true,
+            );
+        }
+        let top = if compact { 38 } else { 51 };
+        self.item_name(
+            Box2(rect.0 + 2, rect.1 + top, rect.2 - 4, rect.3 - top - 2),
+            &row.name,
+            15,
+            DT_CENTER,
+        );
+        if let Some((_, after)) = s.drop_at.filter(|(index, _)| *index == i) {
+            self.c.surface(
+                Box2(
+                    rect.0 + if after { rect.2 + 1 } else { -4 },
+                    rect.1 + 4,
+                    3,
+                    rect.3 - 8,
+                ),
+                p.accent,
+                2,
+            );
+        }
     }
     fn quick(&mut self) {
         let s = self.state;
@@ -597,83 +716,10 @@ impl Painter<'_> {
                     p.soft,
                 );
             }
-            for (offset, row) in rows[start..end].iter().enumerate() {
+            for offset in 0..(end - start) {
                 let i = start + offset;
                 let rect = layout.cell(j == 1, offset);
-                let hot = self.area(rect, Op::Row(i));
-                let selected = i == s.results.selected;
-                let bg = if selected {
-                    p.selected
-                } else if hot {
-                    p.hover
-                } else {
-                    paper
-                };
-                if selected {
-                    if p.dark {
-                        // Let the scene show through the selected cell. Only
-                        // this small tile is blended; the icons stay opaque.
-                        self.c.tinted_plate(
-                            rect,
-                            Some(art::blend(bg, p.accent, 0.09)),
-                            art::blend(bg, tint, 0.96),
-                            art::blend(bg, tint, 0.58),
-                            13,
-                            193,
-                        );
-                    } else {
-                        self.c.plate(rect, bg, art::blend(bg, p.accent, 0.60), 13);
-                    }
-                    if !p.continuous() {
-                        self.c
-                            .surface(Box2(rect.0 + rect.2 / 2 - 12, rect.1, 24, 2), tint, 1);
-                    }
-                } else if hot {
-                    self.c.surface(rect, bg, 13);
-                }
-                let side = layout.icon_size(j == 1);
-                let compact = side == 32;
-                let icon = Box2(
-                    rect.0 + (rect.2 - side) / 2,
-                    rect.1 + if compact { 5 } else { 9 },
-                    side,
-                    side,
-                );
-                self.icon(row, icon, bg);
-                if hints && offset < 10 {
-                    let edge = if compact { 18 } else { 21 };
-                    let badge = Box2(icon.0 - edge + 4, icon.1 - 3, edge, edge);
-                    let fill = if active { p.strong } else { p.field };
-                    self.c
-                        .plate(badge, fill, if active { p.strong } else { p.rim }, 6);
-                    self.text(
-                        badge,
-                        &((offset + 1) % 10).to_string(),
-                        if compact { 12 } else { 13 },
-                        if active { p.on_accent() } else { p.soft },
-                        true,
-                        true,
-                    );
-                }
-                let top = if compact { 38 } else { 51 };
-                self.item_name(
-                    Box2(rect.0 + 2, rect.1 + top, rect.2 - 4, rect.3 - top - 2),
-                    &row.name,
-                    15,
-                    DT_CENTER,
-                );
-                if let Some((_, after)) = s.drop_at.filter(|(index, _)| *index == i) {
-                    self.c.surface(
-                        Box2(
-                            rect.0 + if after { rect.2 + 1 } else { -4 },
-                            rect.1 + 4,
-                            3,
-                            rect.3 - 8,
-                        ),
-                        p.accent,
-                        2,
-                    );
-                }
+                self.quick_item(i, j, rect, rect, paper, tint);
             }
         }
         if let Some(footer) = layout.footer {

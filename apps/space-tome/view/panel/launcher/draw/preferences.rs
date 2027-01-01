@@ -11,14 +11,27 @@ impl Painter<'_> {
         let s = self.state;
         let p = self.p;
         let muted = p.soft;
-        if !p.continuous() {
+        if p.tactile() {
+            self.c.surface(Box2(235, 73, 630, 1), p.line, 0);
+            self.c.overlay(Box2(201, 12, 14, 696), 0x834916, 6, 0.09);
+            self.c.overlay(Box2(209, 12, 5, 696), 0x64331c, 2, 0.15);
+            for y in [49, 137, 225, 313, 405, 493, 581, 669] {
+                self.c.ring(211, y);
+            }
+        } else if !p.continuous() {
             self.c.surface(Box2(212, 0, 686, 725), p.settings, 0);
             self.c.surface(Box2(212, 0, 685, 73), p.bar, 0);
         }
-        self.c.surface(Box2(212, 73, 685, 1), p.line, 0);
-        self.c.surface(Box2(211, 0, 1, 725), p.line, 0);
+        if !p.tactile() {
+            self.c.surface(Box2(212, 73, 685, 1), p.line, 0);
+            self.c.surface(Box2(211, 0, 1, 725), p.line, 0);
+        }
         self.icon_button(Box2(12, 17, 43, 40), Op::Back, "back", 22);
-        self.c.surface(Box2(56, 22, 30, 30), p.strong, 8);
+        if p.tactile() {
+            self.c.keycap(Box2(56, 22, 30, 30), Finish::Teal, 8);
+        } else {
+            self.c.surface(Box2(56, 22, 30, 30), p.strong, 8);
+        }
         glyph(&self.c, Box2(59, 25, 24, 24), "s", p.on_accent());
         self.text(Box2(95, 16, 103, 42), "SpaceTome", 17, p.ink, true, false);
         self.text(Box2(240, 16, 90, 42), "设置", 20, p.ink, true, false);
@@ -33,7 +46,7 @@ impl Painter<'_> {
         }
         self.icon_button(Box2(839, 19, 40, 37), Op::Close, "close", 18);
         let mut y = 83;
-        for (section, name, _, icon) in SECTIONS {
+        for (i, (section, name, _, icon)) in SECTIONS.into_iter().enumerate() {
             let group = match section {
                 Section::Dashboard => Some("基础设置"),
                 Section::Control => Some("功能模块"),
@@ -50,7 +63,21 @@ impl Painter<'_> {
             let r = Box2(14, y, 184, 40);
             let hot = self.area(r, Op::Section(section));
             let item = Box2(14, y + 1, 184, 37);
-            if active {
+            if p.tactile() {
+                let paper = Finish::index(i);
+                let offset = if active { 9 } else { 14 };
+                if active || hot {
+                    self.c
+                        .keycap(item, if active { Finish::Mint } else { Finish::Ivory }, 6);
+                }
+                self.c.plate(
+                    Box2(offset - 4, y + 5, 16, 30),
+                    paper,
+                    art::blend(paper, 0x81532a, 0.17),
+                    5,
+                );
+                self.c.surface(Box2(offset - 1, y + 7, 11, 1), 0xffefcb, 0);
+            } else if active {
                 self.c.surface(item, p.selected, 9);
                 self.c.surface(Box2(15, y + 11, 3, 17), p.accent, 1);
             } else if hot {
@@ -115,31 +142,63 @@ impl Painter<'_> {
             }
         }
     }
+    fn segment(&self, r: Box2, selected: bool, hot: bool, radius: i32) {
+        if self.p.tactile() {
+            self.c.press_key(r, selected, hot, radius);
+        } else if selected || hot {
+            self.c.surface(
+                r,
+                if selected {
+                    self.p.selected
+                } else {
+                    self.p.hover
+                },
+                radius,
+            );
+        }
+    }
     fn choice(&mut self, r: Box2, label: &str, on: bool, op: Op) {
         let hot = self.area(r, op);
         let p = self.p;
-        self.c.plate(
-            r,
-            if on {
-                p.selected
-            } else if hot {
-                p.hover
-            } else {
-                p.card
-            },
-            if on { p.strong } else { p.line },
-            9,
-        );
+        if p.tactile() {
+            self.c.press_key(r, on, hot, 9);
+        } else {
+            self.c.plate(
+                r,
+                if on {
+                    p.selected
+                } else if hot {
+                    p.hover
+                } else {
+                    p.card
+                },
+                if on { p.strong } else { p.line },
+                9,
+            );
+        }
         self.text(r, label, 15, if on { p.strong } else { p.ink }, on, true);
     }
     fn field(&self, r: Box2) {
-        self.c.plate(r, self.p.field, self.p.rim, 9);
+        if self.p.tactile() {
+            self.c.finish(r, Finish::Inset, 9);
+            self.c
+                .surface(Box2(r.0 + 2, r.1 + 3, r.2 - 4, r.3 - 5), self.p.field, 8);
+        } else {
+            self.c.plate(r, self.p.field, self.p.rim, 9);
+        }
     }
     fn elevate(&self, r: Box2, radius: i32) {
         if self.p.continuous() {
             return;
         }
         let Box2(x, y, w, h) = r;
+        if self.p.tactile() {
+            self.c
+                .overlay(Box2(x + 1, y + 3, w, h), 0x7c4c26, radius, 0.16);
+            self.c
+                .plate(Box2(x, y + 2, w, h), 0xe8cb9e, 0xd5b58c, radius);
+            return;
+        }
         if self.p.dark {
             self.c
                 .surface(Box2(x + 1, y + 2, w - 2, h), 0x202634, radius);
@@ -366,10 +425,7 @@ impl Painter<'_> {
                 duration = Some(label);
             }
             let hover = self.area(rect, Op::ResumeFor(seconds));
-            if selected || hover {
-                self.c
-                    .surface(rect, if selected { p.selected } else { p.hover }, 7);
-            }
+            self.segment(rect, selected, hover, 7);
             self.text(
                 rect,
                 label,
@@ -437,8 +493,20 @@ impl Painter<'_> {
                 glyph(&self.c, Box2(center - 11, y + 13, 22, 22), kind, p.accent);
                 name
             } else if let Some(row) = s.index.lookup.get(&s.cfg.featured[i]) {
-                self.icon(row, Box2(center - 14, y + 10, 28, 28), bg);
-                if matches!(row.source, Source::Tool(frame::HELP_ACTION)) {
+                if p.tactile() {
+                    desk::art::sprite(
+                        &self.c,
+                        desk::art::Art::tool(&row.id),
+                        Box2(center - 18, y + 6, 36, 35),
+                        -4,
+                        3,
+                    );
+                } else {
+                    self.icon(row, Box2(center - 14, y + 10, 28, 28), bg);
+                }
+                if p.tactile() {
+                    table::tool_label(row)
+                } else if matches!(row.source, Source::Tool(frame::HELP_ACTION)) {
                     "操作表"
                 } else {
                     row.name.as_str()

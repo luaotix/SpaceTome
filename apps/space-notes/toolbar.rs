@@ -2,6 +2,7 @@
 //! views and the right-hand controls. All hit targets come from the same layout.
 use super::*;
 use chrome::*;
+use space_theme::Finish;
 
 #[derive(Default)]
 pub struct Strip {
@@ -102,7 +103,36 @@ impl App {
         };
         let u = self.dpi as f32 / 96.;
         if let Some(v) = Vector::new(dc) {
-            if selected || self.pressed == Some(a) && (self.hover == Some(a) || self.menu_open) {
+            if enabled && skin::controls().is_some_and(|p| p.tactile()) {
+                let pressed = self.pressed == Some(a) && (self.hover == Some(a) || self.menu_open);
+                let cap = area(
+                    r.left + self.s(2),
+                    r.top + self.s(5),
+                    r.right - self.s(2),
+                    r.bottom - self.s(3),
+                );
+                let material = if pressed {
+                    Finish::Inset
+                } else if selected {
+                    Finish::Mint
+                } else if self.hover == Some(a) {
+                    Finish::Amber
+                } else {
+                    Finish::Ivory
+                };
+                finish(dc, cap, material, self.s(6));
+                if let Action::Tab(i) = a {
+                    let center = (cap.left + cap.right) / 2;
+                    let l = (self.s(13)).min((cap.right - cap.left) / 3);
+                    fill(
+                        dc,
+                        area(center - l, cap.top, center + l, cap.top + self.s(3)),
+                        Finish::index(i),
+                    );
+                }
+            } else if selected
+                || self.pressed == Some(a) && (self.hover == Some(a) || self.menu_open)
+            {
                 v.tile(r, u, skin::ui().tile);
             } else if enabled && self.hover == Some(a) {
                 v.tile(r, u, skin::ui().hover);
@@ -319,6 +349,14 @@ impl App {
         let bottom = h - self.s(2).max(2);
         if paint {
             fill(dc, area(0, 0, w, h), skin::ui().sheet);
+            if skin::controls().is_some_and(|p| p.tactile()) {
+                space_platform::gdi::gradient(
+                    dc,
+                    area(0, self.s(5), w, h),
+                    Finish::Maple.mesh(),
+                    0,
+                );
+            }
             if let Some(colors) =
                 skin::controls().and_then(|p| p.surface(client(self.h).bottom * 96 / self.dpi))
             {
@@ -416,6 +454,16 @@ impl App {
                 },
                 skin::ui().accent,
             );
+            if skin::controls().is_some_and(|p| p.tactile()) {
+                let tx = track.left + (level as f64 / 100.).round_ties_even() as i32;
+                let knob = area(
+                    tx - self.s(4),
+                    track.top - self.s(3),
+                    tx + self.s(4),
+                    track.bottom + self.s(3),
+                );
+                finish(dc, knob, Finish::Teal, self.s(4));
+            }
         }
         hits.zones.push((meter, Action::Meter));
         x += m.meter;

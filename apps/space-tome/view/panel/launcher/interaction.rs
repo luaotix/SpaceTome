@@ -167,6 +167,10 @@ impl State {
         row: Option<Row>,
         error: &'static str,
     ) {
+        if self.preview.is_some() {
+            let name = row.as_ref().map_or("外部链接", |item| item.name.as_str());
+            return self.preview_target(name);
+        }
         if self.launches.len() >= 4 {
             return self.error("还有其他项目正在打开，请稍后再试");
         }

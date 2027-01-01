@@ -93,6 +93,7 @@ impl Painter {
             let full = area(r.left, top, r.right, top + height * self.items.len() as i32);
             space_platform::gdi::gradient_region(dc, full, r, stops);
         }
+        crate::chrome::paper_menu(dc, r, hot && !danger, s);
         let color = if danger || hot { ink } else { skin::ui().text };
         let a = area(r.left + s(9), r.top, r.left + s(47), r.bottom);
         center(

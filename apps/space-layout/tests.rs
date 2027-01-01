@@ -72,7 +72,16 @@ unsafe fn snapshot_with_hint(hwnd: HWND, name: &str, hint: Option<&space_platfor
     }
     GdiFlush();
     let pixels = std::slice::from_raw_parts(data.cast::<u8>(), (w * h * 4) as usize);
-    assert!(pixels.iter().filter(|&&b| b > 0).count() > pixels.len() / 2);
+    // A large monitor produces several hundred MiB across the theme gallery.
+    // Stop as soon as the original majority-of-bytes test is satisfied.
+    let mut nonzero = 0usize;
+    for &byte in pixels {
+        nonzero += usize::from(byte != 0);
+        if nonzero > pixels.len() / 2 {
+            break;
+        }
+    }
+    assert!(nonzero > pixels.len() / 2);
     let mut buf = b"BM".to_vec();
     buf.extend_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
     buf.extend_from_slice(&[0, 0, 0, 0, 54, 0, 0, 0]);
@@ -166,7 +175,8 @@ unsafe fn click(app: &mut App, act: Act, double: bool) {
 }
 unsafe fn gallery_sample(app: &mut App, name: &str) {
     let previous = app.state.theme;
-    for sample in space_theme::available().filter(|s| s.palette.continuous()) {
+    for sample in space_theme::available().filter(|s| s.palette.continuous() || s.palette.tactile())
+    {
         app.state.theme = space_theme::index(sample.id);
         app.refresh_ui();
         snapshot(app.ui.h, &format!("suite-{}-layout-{name}", sample.id));
@@ -419,7 +429,8 @@ unsafe fn gallery(app: &mut App) {
     click(app, Act::Theme(Some(2)), false);
     assert_eq!(app.state.theme, 2);
     snapshot(h, "layouts-glass");
-    for sample in space_theme::available().filter(|s| s.palette.continuous()) {
+    for sample in space_theme::available().filter(|s| s.palette.continuous() || s.palette.tactile())
+    {
         let index = space_theme::index(sample.id);
         click(app, Act::Menu(Menu::Themes), false);
         click(app, Act::Theme(Some(index)), false);
@@ -1172,11 +1183,15 @@ fn private_desktop_real_controls_and_pair() {
         let started = Instant::now();
         let result = loop {
             if let Some(status) = child.try_wait().unwrap() {
-                break status;
+                break Some(status);
             }
+            // The watchdog covers the entire debug child, including a full
+            // set of large screenshots per theme. Individual interaction
+            // and timer deadlines inside the child remain independent.
             if started.elapsed() > Duration::from_secs(20) {
                 child.kill().unwrap();
-                break child.wait().unwrap();
+                child.wait().unwrap();
+                break None;
             }
             std::thread::sleep(Duration::from_millis(20));
         };
@@ -1186,6 +1201,7 @@ fn private_desktop_real_controls_and_pair() {
             "{}",
             io::Error::last_os_error()
         );
+        let result = result.expect("private desktop test exceeded the 20 s watchdog");
         assert!(
             result.success(),
             "private desktop child exited with {result}"

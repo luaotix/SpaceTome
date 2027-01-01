@@ -4,8 +4,8 @@ use space_theme::Module;
 use std::{fs, io::Write, path::PathBuf};
 pub const FRAME: u32 = 0x8000 + 620;
 pub fn target(module: Module, seq: usize) -> Option<PathBuf> {
-    // The same-window run uses eight
-    // snapshots plus a distinct wheel and favorites frame per active theme.
+    // The same-window run reserves its last slot for motion checks.
+    // Color also captures a wheel and favorites frame for each theme.
     let limit = if module == Module::Color { 32 } else { 12 };
     if !crate::isolated_station()
         || !(1..=limit).contains(&seq)

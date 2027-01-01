@@ -7,6 +7,7 @@ use space_storage::protection::{
 mod actions;
 mod catalog;
 mod content;
+mod desk;
 mod draw;
 pub(super) use draw::Palette;
 mod feedback;
@@ -29,14 +30,15 @@ mod resume;
 mod settings;
 mod shortcuts;
 mod sites;
+mod trial;
 pub(crate) use shortcuts::{file_bindings, refresh_bindings};
 mod window;
 pub(crate) use keys::{control, Keys};
 pub use window::external_settings;
 pub(super) use window::{create, Launcher};
 pub(crate) use window::{
-    editor_done, filter, hwnd, invalidate, network_settings, open, open_module, preview_changed,
-    preview_snippets, shortcut_busy, shown, toggle_pin, tray,
+    editor_done, filter, hwnd, invalidate, network_settings, open, open_module, preview,
+    preview_changed, shortcut_busy, shown, toggle_pin, tray,
 };
 
 use super::*;
@@ -137,6 +139,7 @@ enum AboutPage {
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Op {
+    Desk(desk::Action),
     Keyboard,
     Function(u8),
     ResetFunction(u8),
@@ -233,6 +236,7 @@ struct Hit {
     icon: bool,
 }
 struct Index {
+    fixed: bool,
     apps: Vec<Row>,
     tools: Vec<Row>,
     sites: Vec<Row>,
@@ -476,6 +480,7 @@ struct State {
     hotkey: i32,
     bindings: crate::shortcuts::Bindings,
     notice: String,
+    preview: Option<String>,
     page: Page,
     expanded: Option<Tab>,
     history_from: Page,
@@ -523,7 +528,9 @@ struct State {
     dimensions: (i32, i32),
     generation: usize,
     feedback: feedback::Feedback,
-    paused_space: Option<(u16, Instant, bool)>,
+    desk: desk::Scene,
+    desk_draft: Option<desk::Arrangement>,
+    paused_space: Option<actions::HeldSpace>,
 }
 
 const RELOAD_CONFIG: &str = "面板配置已变化或无法读取，原文件已保留。请检查后从托盘重新加载。";
@@ -558,6 +565,8 @@ impl State {
             edits,
             glass: glass::Glass::default(),
             buffer: buffer::Buffer::default(),
+            desk: desk::Scene::default(),
+            desk_draft: None,
             fonts: vec![],
             edit_heights: [0; 2],
             brushes: vec![],
@@ -570,6 +579,7 @@ impl State {
             hotkey: 0,
             bindings: Default::default(),
             notice: String::new(),
+            preview: None,
             page: Page::Main,
             expanded: None,
             history_from: Page::Main,
@@ -652,7 +662,7 @@ impl State {
         } else if self.hotkey == 0 {
             "主面板唤出键已被占用，请在「快捷键」中更换组合"
         } else {
-            ""
+            self.preview.as_deref().unwrap_or_default()
         }
     }
     fn typography(&self) -> Style {

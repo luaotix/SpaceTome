@@ -562,7 +562,7 @@ impl State {
             }
             Sub::None => {
                 if self.saved.is_some() {
-                    c.surface(Box2(18, 65, 360, 40), theme().even, 11);
+                    rail(c, 65);
                     for (i, (tab, name)) in [
                         (0, "项目"),
                         (1, "排版"),
@@ -582,17 +582,8 @@ impl State {
                             34,
                         );
                         let selected = self.tab == tab;
-                        if ui.target(r, Op::SpaceMonitor(Change::Tab(tab))) || selected {
-                            c.surface(
-                                r,
-                                if selected {
-                                    theme().raised()
-                                } else {
-                                    theme().selected
-                                },
-                                9,
-                            );
-                        }
+                        let hot = ui.target(r, Op::SpaceMonitor(Change::Tab(tab)));
+                        segment_key(c, r, selected, hot);
                         label(
                             c,
                             r,
@@ -632,23 +623,36 @@ impl State {
         ui.footer(c, self.saved.is_some(), "撤销更改");
     }
 }
+fn rail(c: &Canvas, y: i32) {
+    let r = Box2(18, y, 360, 40);
+    if theme().tactile() {
+        c.finish(r, space_theme::Finish::Inset, 11);
+    } else {
+        c.surface(r, theme().even, 11);
+    }
+}
+fn segment_key(c: &Canvas, r: Box2, selected: bool, hot: bool) {
+    if theme().tactile() {
+        c.press_key(r, selected, hot, 8);
+    } else if selected || hot {
+        c.surface(
+            r,
+            if selected {
+                theme().raised()
+            } else {
+                theme().selected
+            },
+            9,
+        )
+    }
+}
 impl Ui {
     fn segment(&mut self, c: &Canvas, y: i32, list: [&str; 4], idx: usize, group: usize) {
-        c.surface(Box2(18, y, 360, 40), theme().even, 11);
+        rail(c, y);
         for (i, s) in list.iter().enumerate() {
             let a = Box2(21 + 89 * i as i32, y + 3, 87, 34);
             let hot = self.target(a, Op::SpaceMonitor(Change::Choice(group, i)));
-            if idx == i || hot {
-                c.surface(
-                    a,
-                    if idx == i {
-                        theme().raised()
-                    } else {
-                        theme().selected
-                    },
-                    9,
-                )
-            }
+            segment_key(c, a, idx == i, hot);
             label(
                 c,
                 a,

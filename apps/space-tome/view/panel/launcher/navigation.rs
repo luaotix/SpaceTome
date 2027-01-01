@@ -66,6 +66,9 @@ impl Visit {
                     && left.appearance == right.appearance
                     && (a.finding
                         || !matches!(left.appearance, AppearancePage::Choose(_))
+                        // Filtering can move a theme from a later page to
+                        // the first. Only explicit paging is a new visit.
+                        || left.find != right.find
                         || left.find_selected / THEMES_PER_PAGE
                             == right.find_selected / THEMES_PER_PAGE)
                     && left.module_page == right.module_page
@@ -158,7 +161,8 @@ impl State {
     }
 
     pub(super) fn interaction_busy(&self) -> bool {
-        self.modal
+        self.decorating()
+            || self.modal
             || self.composing
             || self.drag
             || self.down.is_some()

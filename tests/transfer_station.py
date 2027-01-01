@@ -125,15 +125,18 @@ def exercise():
         preference.parent.mkdir(exist_ok=True,parents=True)
         original=preference.read_bytes() if preference.exists() else None
         try:
-            papers={"Nord":0x101e30, "Glass":0xeaf1fc, "Senyu":0xf8f8f2, "NordLight":0xbfcfe0}
+            papers={"Nord":0x101e30, "Glass":0xeaf1fc, "Senyu":0xf8f8f2, "NordLight":0xbfcfe0,
+                    "Desk":0xf8edda}
             cases=[("Glass",False),("Senyu",False),("NordLight",False),
-                   ("NordLight",True),("NordLight",False),("Nord",False)]
+                   ("NordLight",True),("NordLight",False),("Desk",False),("Nord",False)]
             for seq,(theme,fixed) in enumerate(cases,first):
                 modules={'Tools':{'Mode':'Fixed','Theme':'Glass'}} if fixed else {}
                 pending=frames/'test.pending'
                 pending.write_text(json.dumps(dict(Version=1,Theme=theme,Modules=modules)),encoding='utf8')
                 pending.replace(preference)
                 expected=papers["Glass" if fixed else theme]
+                # Keep the bounded fixture slot for the next window.
+                seq=min(seq,first+5)
                 path=frames/f"{seq:02}-Tools.bmp"
                 for attempt in range(6):
                     time.sleep(.06*(attempt+1))
@@ -141,9 +144,11 @@ def exercise():
                     assert actual and path.is_file(),(kind,seq,'private paint failed')
                     if actual-1==expected:
                         break
-                    path.rename(frames/f"{seq:02}-retry-{attempt}.bmp")
+                    path.rename(frames/f"{seq:02}-{theme}-retry-{attempt}.bmp")
                 assert actual-1==expected,(kind,theme,fixed,hex(actual-1))
                 assert visible(hwnd) and path.read_bytes()[:2]==b'BM'
+                if theme=="Desk":
+                    path.rename(frames/f"desk-{kind}.bmp")
                 print("LIVE_TOOL",kind,hwnd,theme,"fixed" if fixed else "follow",hex(expected))
         finally:
             if original is None:

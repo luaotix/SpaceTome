@@ -2,6 +2,7 @@
 use super::*;
 use std::sync::Arc;
 use window::use_state;
+mod replay;
 
 /// The tray menu pumps messages even while the launcher is hidden.
 /// Mark the synthetic catalog ready before that first message loop.
@@ -14,102 +15,7 @@ pub(crate) fn prepare_fixture() {
 }
 pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
     let h = use_state(|s| {
-        assert!(s.index.pending.is_none());
-        s.stats.day = Local::now().date_naive().to_string();
-        let mut snap = space_monitor_core::config::Snapshot::default();
-        for (i, v) in [
-            "92 KB/s", "1.4 MB/s", "16%", "52%", "8%", "43°", "46°", "35°",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            snap.values[i] = v.into()
-        }
-        s.stats.live = Some(snap);
-        s.stats.monitor = Some(Box::new(service::overview::Traffic {
-            day: s.stats.day.clone(),
-            down: Some(3543348019),
-            up: Some(734003200),
-            sampled: Some(30840000),
-            online: Some(25200000),
-            enabled: true,
-            hours: [
-                Some([
-                    250, 30, 0, 0, 0, 0, 20, 150, 516, 1950, 840, 1250, 1630, 460, 270, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0,
-                ]),
-                Some([60; 24]),
-            ],
-        }));
-        let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
-        let sta = space_platform::com::Apartment::new().ok();
-        for (i, (name, exe)) in [
-            ("记事本", "notepad"),
-            ("计算器", "calc"),
-            ("任务管理器", "Taskmgr"),
-            ("资源管理器", "mmc"),
-            ("终端", "cmd"),
-            ("远程桌面", "mstsc"),
-            ("字符映射表", "charmap"),
-            ("磁盘清理", "cleanmgr"),
-            ("系统信息", "msinfo32"),
-            ("性能监视器", "perfmon"),
-            ("音量合成器", "sndvol"),
-            ("控制面板", "control"),
-            ("电话拨号", "dialer"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let exe = system.join(format!("{exe}.exe"));
-            let path = exe.to_string_lossy().to_string();
-            let id = path.to_lowercase();
-            for px in [
-                32,
-                40,
-                48,
-                50,
-                64,
-                (32. * s.scale).round() as i32,
-                60,
-                78,
-                80,
-                59,
-                45,
-                (40. * s.scale).round() as i32,
-                (30. * s.scale).round() as i32,
-            ] {
-                s.icons.images.entry((path.clone(), px)).or_insert_with(|| {
-                    sta.as_ref()
-                        .and_then(|apt| FileIcon::shell(apt, &path, px))
-                        .or_else(|| FileIcon::load(&exe))
-                });
-            }
-            if i < 6 {
-                s.cfg.recent.push(id.clone());
-            } else {
-                s.cfg.pins.push(id.clone());
-            }
-            s.index.apps.push(Arc::new(Item {
-                id,
-                path,
-                name: name.into(),
-                source: Source::App("开始菜单"),
-                tokens: vec![name.into()],
-            }));
-        }
-        s.cfg
-            .recent
-            .extend(["spacetome:notes".into(), "spacetome:jilu".into()]);
-        s.cfg.pins.push("spacetome:layout".into());
-        s.cfg.sites.push(prefs::Site {
-            folder: String::new(),
-            id: "a".into(),
-            name: "知乎".into(),
-            url: "https://www.zhihu.com/".into(),
-        });
-        s.cfg.history = vec!["历史记录示例".into(), "33".into()];
-        s.index.sync(&s.cfg);
+        trial::populate(s, true);
         s.h
     })
     .unwrap();
@@ -214,6 +120,7 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         use_state(|s| s.main_page(tab));
         capture(h, name);
     }
+    desk_samples(h, &capture);
     for (theme, name) in [
         ("NordLight", "launch-nordlight"),
         ("Senyu", "launch-senyu"),
@@ -420,7 +327,21 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
             unsafe { super::super::fixture() }
         }
         capture(h, name);
-        for sample in space_theme::available().filter(|s| s.palette.continuous()) {
+        for sample in space_theme::available().filter(|s| {
+            s.palette.continuous()
+                || s.palette.tactile()
+                    && matches!(
+                        name,
+                        "launch-readings"
+                            | "launch-refresh"
+                            | "launch-hardware"
+                            | "launch-taskbar-glass"
+                            | "launch-control"
+                            | "launch-hotkey"
+                            | "launch-personalize"
+                            | "launch-preferences"
+                    )
+        }) {
             use_state(|s| {
                 s.theme = sample.id.into();
                 s.arrange(false);
@@ -1008,6 +929,426 @@ fn tag_badges(h: HWND, capture: &impl Fn(HWND, &str)) {
     });
 }
 
+fn verify_desk_tiles(h: HWND) {
+    let draw = || {
+        frame::invalidate(h);
+        unsafe {
+            RedrawWindow(h, null(), 0, RDW_UPDATENOW | RDW_ALLCHILDREN);
+        }
+        use_state(|s| s.buffer.snapshot()).unwrap()
+    };
+    let saved = use_state(|s| {
+        let saved = s.cfg.resume_seconds;
+        s.cfg.resume_seconds = resume::DEFAULT_SECONDS;
+        s.arrange(false);
+        // Remove spare pixels from the preceding 200% capture.
+        s.buffer.clear();
+        saved
+    })
+    .unwrap();
+    let (stride, before) = draw();
+    let full = desk::art::usage();
+    assert!(full.0 > 0 && full.2 > 0 && full.3 > 1);
+    use_state(|s| s.hide(false));
+    let (raw, wood, tiles, n) = desk::art::usage();
+    assert_eq!(raw, 0);
+    assert!(wood + tiles <= 20 * 1024 * 1024 && n <= 65);
+    let scale = use_state(|s| {
+        assert!(!s.feedback.ticking && !s.visible);
+        s.reveal(None, false);
+        s.scale
+    })
+    .unwrap();
+    // A stale message from a cancelled timer cannot discard a visible desk.
+    unsafe {
+        assert_eq!(KillTimer(h, window::DROP_TILES), 0, "show left a timer");
+        SendMessageW(h, WM_TIMER, window::DROP_TILES, 0);
+    }
+    let (stride2, after) = draw();
+    if scale <= 2.0 {
+        assert!(tiles > 0);
+        assert_eq!(desk::art::usage().0, 0, "warm show decoded the atlas");
+    }
+    assert_eq!(stride, stride2, "quick reopen resized the desk");
+    assert_eq!(before.len(), after.len());
+    assert_eq!(
+        before
+            .iter()
+            .zip(&after)
+            .position(|(a, b)| (a ^ b) & 0xffffff != 0),
+        None,
+        "quick reopen changed the desk"
+    );
+    use_state(|s| s.hide(false));
+    unsafe {
+        SendMessageW(h, WM_TIMER, window::DROP_TILES, 0);
+        assert_eq!(KillTimer(h, window::DROP_TILES), 0, "eviction repeats");
+    }
+    assert_eq!(desk::art::usage(), (0, 0, 0, 0));
+    use_state(|s| {
+        s.cfg.resume_seconds = saved;
+        s.reveal(None, false);
+    });
+    println!("PASS Desk warm show, stale timer, identical pixels and deferred eviction");
+}
+
+fn desk_samples(h: HWND, capture: &impl Fn(HWND, &str)) {
+    use desk::{Action::*, Piece::*};
+    let saved = use_state(|s| {
+        let saved = (s.theme.clone(), s.cfg.clone());
+        s.theme = "Desk".into();
+        s.main_page(None);
+        assert!(s.on_desk() && s.board().valid());
+        assert_eq!(s.dimensions, (900, 560));
+        assert_eq!(s.desk_group(), None);
+        assert!(s.hits.iter().all(|hit| !matches!(hit.op, Op::Row(_))));
+        assert!(s.number_index(1, 1).is_some());
+        let stamp = s.tip_for(Op::Settings).unwrap();
+        assert!(stamp.detail.contains("右键切换主题"));
+        for id in &s.cfg.featured {
+            let Source::Tool(command) = s.index.lookup[id].source else {
+                panic!("Featured tool missing");
+            };
+            let op = Op::Command(command);
+            assert!(s.hits.iter().any(|hit| hit.op == op));
+            assert_eq!(s.tip_for(op).unwrap().title, catalog::title(command));
+        }
+        saved
+    })
+    .unwrap();
+    let tap = |op: Op| {
+        let pt = use_state(|s| {
+            let area = s
+                .hits
+                .iter()
+                .find(|hit| hit.op == op)
+                .unwrap_or_else(|| panic!("missing {op:?}"))
+                .area;
+            let (x, y) = (area.0 + area.2 / 2, area.1 + area.3 / 2);
+            assert_eq!(s.at(x, y).map(|hit| hit.op), Some(op));
+            let pixel = |n: i32| (n as f64 * s.scale).round() as isize;
+            pixel(x) | (pixel(y) << 16)
+        })
+        .unwrap();
+        unsafe {
+            SendMessageW(h, WM_LBUTTONDOWN, 1, pt);
+            SendMessageW(h, WM_LBUTTONUP, 0, pt);
+        }
+        use_state(|s| {
+            s.desk.advance(Instant::now() + Duration::from_secs(1));
+            s.hits = s.render(0);
+        });
+    };
+    for (factor, suffix) in [(1., "100"), (1.25, "125"), (1.5, "150"), (2., "200")] {
+        fixture_scale(factor);
+        capture(h, &format!("launch-desk-home-{suffix}"));
+    }
+    verify_desk_tiles(h);
+    if std::env::var_os("SPACE_DESK_FRAMES").is_some() {
+        replay::desk(h, capture);
+    }
+    use_state(|s| s.arrange(false));
+    verify_hover(h, &[(316, 176), (556, 163), (776, 195), (224, 355)]);
+    let capture = |h, name: &str| {
+        fixture_scale(1.25);
+        capture(h, name);
+    };
+    tap(Op::Desk(Open(1)));
+    capture(h, "launch-desk-pins");
+    use_state(|s| {
+        assert_eq!(s.desk_group(), Some(1));
+        assert!(s.hits.iter().any(|h| h.op == Op::Row(s.results.top)));
+        assert!(s.hits.iter().all(|h| h.op != Op::ToggleExpand));
+        s.feedback.active = Some(0);
+        assert_eq!(s.desk_group(), Some(0));
+        s.desk_rehit();
+        assert!(s.hits.iter().any(|h| h.op == Op::Row(0)));
+    });
+    capture(h, "launch-desk-numbers");
+    use_state(|s| {
+        s.layer(None);
+        assert_eq!(s.desk_group(), Some(1));
+        assert!(s.hits.iter().any(|h| h.op == Op::Row(s.results.top)));
+        assert!(s.hits.iter().all(|h| h.op != Op::Row(0)));
+        s.perform(Op::Back);
+        assert!(s.on_desk() && s.desk_group().is_none());
+    });
+    tap(Op::Desk(Open(0)));
+    capture(h, "launch-desk-recent");
+    use_state(|s| {
+        s.perform(Op::Desk(Close));
+        s.local_key(prefs::key(0, VK_RIGHT.into()), false);
+        assert_eq!(s.desk_group(), Some(0));
+        s.perform(Op::Back);
+    });
+    tap(Op::Desk(Arrange));
+    tap(Op::Desk(Shelf));
+    capture(h, "launch-desk-collection");
+    verify_hover(
+        h,
+        &[(115, 166), (300, 348), (546, 165), (660, 302), (752, 356)],
+    );
+    use_state(|s| {
+        assert_eq!(
+            s.hits
+                .iter()
+                .filter(|a| matches!(a.op, Op::Desk(Add(_))))
+                .count(),
+            18
+        );
+        assert!(!s.hits.iter().any(|a| matches!(a.op, Op::Desk(Pick(_)))));
+        let before = s.board().clone();
+        s.key(VK_RIGHT, true, false);
+        s.key(VK_RIGHT, true, false);
+        s.key(VK_DOWN, true, false);
+        assert_eq!(s.desk.browsing, Some(5));
+        s.key(VK_ESCAPE, true, false);
+        assert!(!s.desk.shelf && s.decorating());
+        assert_eq!(*s.board(), before);
+        s.perform(Op::Desk(Shelf));
+        s.key(VK_LEFT, true, false);
+        s.key(VK_RETURN, true, false);
+        assert_eq!(s.desk.selection, Some(Light));
+        assert!(!s.desk.shelf);
+        s.key(VK_DELETE, true, false);
+        assert_eq!(*s.board(), before);
+    });
+    tap(Op::Desk(Shelf));
+    tap(Op::Desk(Add(Duck)));
+    tap(Op::Desk(Turn(15)));
+    let start = use_state(|s| {
+        let area = s.desk_area(Duck);
+        let unit = |v: i32| (v as f64 * s.scale).round() as isize;
+        unit(area.0 + 29) | (unit(area.1 + 29) << 16)
+    })
+    .unwrap();
+    unsafe {
+        SendMessageW(h, WM_LBUTTONDOWN, 1, start);
+    }
+    verify_hover(
+        h,
+        &[
+            (441, 303),
+            (384, 351),
+            (285, 395),
+            (287, 391),
+            (226, 259),
+            (267, 128),
+        ],
+    );
+    use_state(|s| {
+        assert!(s.desk.dragging.is_some_and(|(p, _)| p == Duck));
+        s.key(VK_ESCAPE, true, false);
+    });
+    use_state(|s| {
+        assert!(s.decorating());
+        assert_eq!(s.board().0[&Duck].turn, 15);
+        assert_eq!(s.number_masks(), [0, 0]);
+        assert!(s.cfg.desk.is_none());
+        let area = s.desk_area(Duck);
+        let pt = |x: i32, y: i32, scale: f64| {
+            (x as f64 * scale).round() as isize | (((y as f64 * scale).round() as isize) << 16)
+        };
+        let start = pt(area.0 + 32, area.1 + 32, s.scale);
+        assert!(!s.drag && s.desk.dragging.is_none());
+        s.pointer(WM_LBUTTONDOWN, start);
+        s.pointer(WM_MOUSEMOVE, pt(431, 448, s.scale));
+        s.pointer(WM_LBUTTONUP, pt(431, 448, s.scale));
+        assert!(s.board().valid() && s.desk.dragging.is_none());
+        let after = s.desk_area(Duck);
+        assert_ne!((area.0, area.1), (after.0, after.1));
+        s.desk.advance(Instant::now() + Duration::from_secs(1));
+    });
+    capture(h, "launch-desk-edit");
+    tap(Op::Desk(Remove));
+    tap(Op::Desk(Cancel));
+    use_state(|s| {
+        assert_eq!(s.desk.draft, None);
+        assert!(s.cfg.desk.is_none());
+        s.cfg.featured = ["sound", "layout", "notes", "picker"]
+            .map(|id| format!("spacetome:{id}"))
+            .to_vec();
+        s.arrange(false);
+    });
+    tap(Op::Desk(Arrange));
+    let drag_to = |id: desk::Piece, x: i32, y: i32| {
+        use_state(|s| {
+            let Box2(l, t, w, h) = s.desk_area(id);
+            let pt = |x: i32, y: i32| {
+                (x as f64 * s.scale).round() as isize
+                    | (((y as f64 * s.scale).round() as isize) << 16)
+            };
+            let start = pt(l + w / 2, t + h / 2);
+            let end = pt(x, y);
+            s.pointer(WM_LBUTTONDOWN, start);
+            s.pointer(WM_MOUSEMOVE, end);
+            assert!(
+                s.desk.dragging.is_some_and(|(p, _)| p == id),
+                "dragging {id:?}"
+            );
+            s.pointer(WM_LBUTTONUP, end);
+            assert!(s.desk.dragging.is_none() && s.board().valid());
+        });
+    };
+    drag_to(Calendar, 583, 186);
+    drag_to(Cup, 61, 170);
+    for (id, x, y) in [
+        (Plant, 168, 333),
+        (Stamp, 468, 401),
+        (Fish, 85, 272),
+        (Duck, 650, 338),
+    ] {
+        tap(Op::Desk(Shelf));
+        tap(Op::Desk(Add(id)));
+        tap(Op::Desk(Turn(-15)));
+        drag_to(id, x, y);
+    }
+    // This rendering fixture has no personal settings file. The separate
+    // launch station exercises real commits, retry and a process restart.
+    use_state(|s| {
+        let board = s.board().clone();
+        assert!(board.0[&Calendar].x < 650);
+        assert_eq!(board.0[&Cup].x, 15);
+        s.main_page(Some(Tab::Tools));
+        assert_eq!(s.desk_draft.as_ref(), Some(&board));
+        s.main_page(None);
+        s.perform(Op::Desk(Arrange));
+        assert_eq!(*s.board(), board);
+        s.perform(Op::Desk(Cancel));
+        assert!(s.desk_draft.is_none() && s.cfg.desk.is_none());
+        s.cfg.desk = Some(board);
+        s.arrange(false);
+    });
+    capture(h, "launch-desk-custom");
+    tap(Op::ToggleExpand);
+    capture(h, "launch-desk-today");
+    for (tab, name) in [(Tab::Monitor, "monitor"), (Tab::Tools, "tools")] {
+        use_state(|s| s.main_page(Some(tab)));
+        capture(h, &format!("launch-desk-{name}"));
+    }
+    use_state(|s| {
+        s.main_page(None);
+        s.query = "设置".into();
+        window::set(s.edits[0], &s.query);
+        s.refresh();
+        assert!(s.search() && s.count() > 0);
+    });
+    capture(h, "launch-desk-search");
+    use_state(|s| s.perform(Op::Settings));
+    capture(h, "launch-desk-settings");
+    use_state(|s| {
+        s.perform(Op::Appearance(AppearancePage::Choose(
+            space_theme::Module::Host,
+        )));
+        assert_eq!(s.gallery(), Some(space_theme::Module::Host));
+        let index = s.options.themes().position(|t| t.id == "Desk").unwrap();
+        s.gallery_step(index as isize - s.options.find_selected as isize);
+    });
+    capture(h, "launch-desk-gallery");
+    use_state(|s| {
+        s.settings_back();
+        s.perform(Op::Appearance(AppearancePage::Typography));
+    });
+    unsafe { super::super::fixture() }
+    capture(h, "launch-desk-typography");
+    use_state(|s| {
+        s.settings_back();
+        (s.theme, s.cfg) = saved;
+        s.main_page(None);
+        s.visits.clear();
+    });
+}
+
+fn desk_layout_matrix(h: HWND, ids: &[String], capture: &impl Fn(HWND, &str)) {
+    let original = preferences::style();
+    let cfg = use_state(|s| s.cfg.clone()).unwrap();
+    for (body, secondary, numbers) in [(13, 11, 18), (20, 17, 20), (30, 26, 32)] {
+        let mut style = original.clone();
+        (style.body, style.secondary, style.numbers) = (body, secondary, numbers);
+        preferences::apply(style);
+        for columns in 6..=12 {
+            for rows in [1, 2] {
+                use_state(|s| {
+                    s.cfg.min_columns = columns;
+                    s.cfg.max_columns = columns;
+                    s.cfg.pin_rows = rows;
+                    s.cfg.show_summary = columns % 2 == 0;
+                    s.cfg.pins = ids.to_vec();
+                    s.main_page(None);
+                    s.perform(Op::Desk(desk::Action::Open(1)));
+                    let layout = s.layout();
+                    assert_eq!((layout.cols, layout.rows), (columns, rows));
+                    let row_hits: Vec<_> = s
+                        .hits
+                        .iter()
+                        .filter(|hit| matches!(hit.op, Op::Row(_)))
+                        .collect();
+                    assert_eq!(row_hits.len(), columns * rows);
+                    for (i, hit) in row_hits.iter().enumerate() {
+                        let Box2(x, y, w, h) = hit.area;
+                        assert_eq!(hit.op, Op::Row(s.results.top + i));
+                        assert_eq!(s.at(x + w / 2, y + h / 2).map(|a| a.op), Some(hit.op));
+                        assert!(
+                            x > 0
+                                && y > 85
+                                && w > 40
+                                && h > 47
+                                && x + w < s.dimensions.0
+                                && y + h < desk::HEIGHT
+                        );
+                    }
+                    assert!(s.hits.iter().any(|hit| hit.op == Op::Browse(Page::Pins)));
+                    s.desk.advance(Instant::now() + Duration::from_secs(1));
+                });
+            }
+        }
+        if body == 30 {
+            use_state(|s| {
+                let mut first = (*s.results.rows[s.results.top]).clone();
+                first.name = "这是一项附带补充说明的长应用名称（测试）".into();
+                s.results.rows[s.results.top] = Arc::new(first);
+            });
+            fixture_scale(1.25);
+            capture(h, "launch-desk-large");
+        }
+    }
+    preferences::apply(original);
+    use_state(|s| {
+        s.cfg = cfg.clone();
+        s.cfg.show_summary = false;
+        s.cfg.show_recent = false;
+        s.cfg.pins.clear();
+        s.main_page(None);
+        s.perform(Op::Desk(desk::Action::Close));
+        assert_eq!(s.count(), 0);
+        assert!(s
+            .hits
+            .iter()
+            .all(|h| !matches!(h.op, Op::Summary(_) | Op::Desk(desk::Action::Open(0)))));
+        s.perform(Op::Desk(desk::Action::Open(1)));
+        assert!(s.hits.iter().any(|h| h.op == Op::Browse(Page::All)));
+        assert_eq!(s.number_index(1, 0), None);
+        assert_eq!(s.quick_selection(), Some(Op::Browse(Page::All)));
+        s.desk.advance(Instant::now() + Duration::from_secs(1));
+    });
+    fixture_scale(1.);
+    capture(h, "launch-desk-empty");
+    use_state(|s| {
+        s.perform(Op::Desk(desk::Action::Close));
+        s.cfg = cfg;
+        s.main_page(None);
+        s.stop_icons();
+        s.animate_desk(desk::Event::Open(0));
+        s.sync_icons(space_theme::Motion::Natural);
+        s.advance_icons(Instant::now() + Duration::from_secs(1));
+        assert!(s.desk.animation.is_none() && !s.feedback.ticking);
+        s.animate_desk(desk::Event::Open(1));
+        s.sync_icons(space_theme::Motion::Off);
+        assert!(s.desk.animation.is_none() && !s.feedback.ticking);
+    });
+    println!("PASS Desk columns 6-12, one and two rows, three type sizes, empty case, hidden summary and interruptible timer");
+}
+
 fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
     let (original, ids) = use_state(|s| {
         let ids = s
@@ -1038,7 +1379,13 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
                 Metric::DownRate,
             ];
             s.main_page(None);
-            assert_eq!(s.dimensions, (828, 482));
+            assert_eq!(
+                s.dimensions,
+                if s.on_desk() { (900, 560) } else { (828, 482) }
+            );
+            if s.on_desk() {
+                s.desk.opened = Some(1)
+            }
             assert_eq!((s.results.top, s.count()), (8, 22));
             assert_eq!(s.number_index(0, 8), None);
             assert_eq!(s.number_index(1, 8), Some(16));
@@ -1054,7 +1401,9 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             s.arrange(false);
         });
         capture(h, &format!("launch-double-{theme}"));
-        verify_overview_link(h, theme, capture);
+        if !draw::palette(theme).tactile() {
+            verify_overview_link(h, theme, capture);
+        }
         hover_card(h, Op::Settings, &format!("hint-settings-{theme}"));
         hover_card(h, Op::Row(13), &format!("hint-pin-{theme}"));
         if theme == "Nord" {
@@ -1131,7 +1480,10 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             s.cfg.pins = ids[..3].to_vec();
             s.cfg.max_columns = 12;
             s.main_page(None);
-            assert_eq!(s.dimensions, (630, 434));
+            assert_eq!(
+                s.dimensions,
+                if s.on_desk() { (900, 560) } else { (630, 434) }
+            );
             assert_eq!((s.results.top, s.count()), (6, 9));
             s.feedback.active = Some(0);
             s.arrange(false);
@@ -1142,7 +1494,14 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
             s.cfg.pins = ids.clone();
             s.main_page(None);
             assert_eq!((s.results.top, s.count()), (12, 36));
-            assert_eq!(s.dimensions, (1116, 482));
+            assert_eq!(
+                s.dimensions,
+                if s.on_desk() {
+                    (1182, 560)
+                } else {
+                    (1116, 482)
+                }
+            );
             assert!(s.layout().more_pins);
             assert_eq!(s.number_index(0, 10), None);
             assert_eq!(s.number_index(1, 9), Some(21));
@@ -1160,6 +1519,9 @@ fn adaptive_home(h: HWND, search: HWND, capture: &impl Fn(HWND, &str)) {
                 (1068, 51),
             ],
         );
+        if draw::palette(theme).tactile() {
+            desk_layout_matrix(h, &ids, capture);
+        }
         if theme == "Glass" {
             // Cross the width of the panel, with the keyboard selection
             // remaining on the first item of the other row.
@@ -2034,7 +2396,12 @@ fn verify_toolbar(h: HWND, theme: &str, capture: &impl Fn(HWND, &str)) {
     let move_to = |op: Op| {
         let point = use_state(|s| {
             let hit = s.hits.iter().find(|hit| hit.op == op && hit.icon).unwrap();
-            assert_eq!((hit.area.2, hit.area.3), (38, 38));
+            let side = if s.is_desk() && op == Op::Settings {
+                78
+            } else {
+                38
+            };
+            assert_eq!((hit.area.2, hit.area.3), (side, side));
             assert!(s.tip_for(op).is_some());
             let r = hit.area.rect(s.scale);
             ((r.left + r.right) / 2 | (((r.top + r.bottom) / 2) << 16)) as isize
@@ -2250,6 +2617,33 @@ fn verify_hover(h: HWND, points: &[(i32, i32)]) {
 }
 // Measure at the end of the paint path on this thread. Cross-process window
 // messages can return before WM_PAINT and do not measure rendering time.
+// Deterministic phases let the optional timing run distinguish a first
+// decode from hinge motion and from a completely open, idle container.
+fn measure_containers(h: HWND) {
+    for (group, name) in [(1, "pencil"), (0, "index")] {
+        for pass in 1..=2 {
+            use_state(|s| s.perform(Op::Desk(desk::Action::Open(group))));
+            let mut times = Vec::new();
+            for phase in 0..=10 {
+                use_state(|s| {
+                    if let Some(animation) = s.desk.animation.as_mut() {
+                        animation.progress = f64::from(phase) * 0.1;
+                    }
+                });
+                let start = Instant::now();
+                frame::invalidate(h);
+                unsafe {
+                    RedrawWindow(h, null(), 0, RDW_UPDATENOW | RDW_ALLCHILDREN);
+                    GdiFlush();
+                }
+                times.push(start.elapsed().as_micros());
+            }
+            use_state(|s| s.perform(Op::Desk(desk::Action::Close)));
+            println!("DESK {name} pass={pass} phases_us={times:?}");
+        }
+    }
+}
+
 fn measure_transitions(h: HWND) {
     let Some(rounds) = std::env::var("SPACE_PANEL_ROUNDS")
         .ok()
@@ -2265,11 +2659,37 @@ fn measure_transitions(h: HWND) {
             s.main_page(None);
         });
         let mut samples = std::collections::BTreeMap::<&str, Vec<(u128, u128)>>::new();
-        for _ in 0..rounds + 2 {
+        let desk = draw::palette(theme).tactile();
+        for round in 0..rounds + 2 {
+            if desk {
+                // Compare a cold paint, a full repaint, and a repeat show
+                // after dropping all decoded source sheets.
+                desk::art::release();
+                for name in ["reopen", "cached", "resume"] {
+                    if name == "resume" {
+                        desk::art::park();
+                    }
+                    let t = Instant::now();
+                    frame::invalidate(h);
+                    unsafe {
+                        RedrawWindow(h, null(), 0, RDW_UPDATENOW | RDW_ALLCHILDREN);
+                        GdiFlush();
+                    }
+                    samples
+                        .entry(name)
+                        .or_default()
+                        .push((0, t.elapsed().as_micros()));
+                    if round == 0 && name != "cached" {
+                        let (raw, wood, tiles, images) = desk::art::usage();
+                        let (scale, size) = use_state(|s| (s.scale, s.dimensions)).unwrap();
+                        println!("DESK {name} {scale:.3}x {size:?} raw={raw} wood={wood} tiles={tiles} bitmaps={images}");
+                    }
+                }
+            }
             for (name, x, y, click) in [
-                ("hoverGrid", 68, 171, false),
-                ("hoverGrid", 171, 171, false),
-                ("expand", 777, 405, true),
+                ("hoverGrid", if desk { 310 } else { 68 }, 171, false),
+                ("hoverGrid", if desk { 570 } else { 171 }, 171, false),
+                ("expand", 777, if desk { 196 } else { 405 }, true),
                 ("hoverTab", 167, 102, false),
                 ("hoverHour", 146, 246, false),
                 ("hoverHour", 466, 246, false),
@@ -2315,6 +2735,9 @@ fn measure_transitions(h: HWND) {
                 }
             }
             assert!(use_state(|s| s.home() && s.expanded.is_none()).unwrap());
+        }
+        if desk {
+            measure_containers(h);
         }
         for (name, times) in samples {
             let n = times.len() / (rounds + 2);
@@ -2593,10 +3016,12 @@ fn exercise_large_catalog(h: HWND, capture: &impl Fn(HWND, &str)) {
         assert_eq!(visible(s), ["样本 10"]);
         s.options.sample_catalog.clear();
         s.perform(Op::ClearThemeSearch);
-        assert_eq!(
-            visible(s),
-            space_theme::available().map(|t| t.id).collect::<Vec<_>>()
-        );
+        let ids = space_theme::available().map(|t| t.id).collect::<Vec<_>>();
+        for (n, items) in ids.chunks(THEMES_PER_PAGE).enumerate() {
+            s.perform(Op::ThemePage(n));
+            assert_eq!(visible(s), items);
+        }
+        s.perform(Op::ThemePage(0));
         println!("PASS gallery with 11 temporary entries, 3 pages, keyboard and side buttons, filtering and return");
     });
 }

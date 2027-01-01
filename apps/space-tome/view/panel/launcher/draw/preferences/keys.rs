@@ -13,8 +13,12 @@ impl Painter<'_> {
             crate::view::panel::keycap_layout(label, right, mid, self.style.secondary)
         {
             let Box2(x, y, w, h) = area;
-            self.c.surface(Box2(x, y + 1, w, h), border, 5);
-            self.c.plate(area, fill, border, 5);
+            if p.tactile() {
+                self.c.press_key(area, false, hot, 5);
+            } else {
+                self.c.surface(Box2(x, y + 1, w, h), border, 5);
+                self.c.plate(area, fill, border, 5);
+            }
             self.text(
                 area,
                 part,
@@ -32,16 +36,20 @@ impl Painter<'_> {
         let group = o.key_group;
         self.button(Box2(611, 90, 119, 34), "恢复本类", Op::ResetGroup);
         self.button(Box2(739, 90, 127, 34), "恢复全部", Op::ResetFunctions);
-        self.c.surface(
-            Box2(240, 131, 626, 44),
-            art::blend(p.line, p.settings, 0.38),
-            12,
-        );
+        let rail = Box2(240, 131, 626, 44);
+        if p.tactile() {
+            self.c.finish(rail, Finish::Inset, 12);
+        } else {
+            self.c
+                .surface(rail, art::blend(p.line, p.settings, 0.38), 12);
+        }
         for (i, g) in KeyGroup::ALL.into_iter().enumerate() {
             let r = Box2(244 + 207 * i as i32, 135, 204, 36);
             let active = group == g;
             let hot = self.area(r, Op::KeyScope(g));
-            if active {
+            if p.tactile() {
+                self.c.press_key(r, active, hot, 9);
+            } else if active {
                 self.elevate(r, 9);
                 self.c.plate(r, p.card, p.line, 9);
             } else if hot {
@@ -74,10 +82,7 @@ impl Painter<'_> {
             let r = Box2(240 + i as i32 * 84, 185, 78, 32);
             let selected = o.key_filter == filter;
             let hover = self.area(r, Op::FilterKeys(filter));
-            if selected || hover {
-                self.c
-                    .surface(r, if selected { p.selected } else { p.hover }, 8);
-            }
+            self.segment(r, selected, hover, 8);
             self.text(
                 r,
                 label,
@@ -381,7 +386,11 @@ impl Painter<'_> {
             } else {
                 (p.card, if hover { p.strong } else { p.rim })
             };
-            self.c.plate(r, fill, rim, 7);
+            if p.tactile() && d.enabled {
+                self.c.press_key(r, selected, hover, 7);
+            } else {
+                self.c.plate(r, fill, rim, 7);
+            }
             self.text(r, label, 14, ink, selected, true);
         }
         self.center(Box2(570, mid - 16, 80, 32), "＋ 数字", 14, p.soft);
@@ -503,7 +512,11 @@ impl Painter<'_> {
                 self.keycaps(809, mid, &label, true);
             } else {
                 let r = Box2(645, mid - 16, 164, 32);
-                self.c.surface(r, p.strong, 8);
+                if p.tactile() {
+                    self.c.finish(r, Finish::Teal, 8);
+                } else {
+                    self.c.surface(r, p.strong, 8);
+                }
                 self.center(
                     r,
                     if o.exchange.is_some() {
@@ -517,8 +530,13 @@ impl Painter<'_> {
             }
         } else if key == prefs::NONE {
             let r = Box2(711, mid - 15, 98, 30);
-            self.c
-                .plate(r, if hot { p.card } else { p.settings }, p.line, 8);
+            if p.tactile() {
+                self.c
+                    .finish(r, if hot { Finish::Amber } else { Finish::Inset }, 8);
+            } else {
+                self.c
+                    .plate(r, if hot { p.card } else { p.settings }, p.line, 8);
+            }
             self.center(
                 r,
                 if hotkey::is_prefix(id) {

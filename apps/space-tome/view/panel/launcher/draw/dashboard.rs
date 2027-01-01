@@ -62,7 +62,16 @@ impl Painter<'_> {
             let active = page == tab;
             let rect = Box2(x, 86, 99, 36);
             let hot = self.area(rect, Op::Tab(page));
-            if active && p.continuous() {
+            if p.tactile() {
+                let tint = if active {
+                    Finish::Teal
+                } else if hot {
+                    Finish::Ivory
+                } else {
+                    [Finish::Amber, Finish::Mint, Finish::Ivory][i]
+                };
+                self.c.keycap(rect, tint, 7);
+            } else if active && p.continuous() {
                 self.c.tab_edge(p, rect)
             } else if active || hot {
                 self.c.surface(
@@ -92,7 +101,11 @@ impl Painter<'_> {
             self.text(Box2(x + 43, 86, 48, 36), title, 16, color, active, false);
         }
         self.back_to_home();
-        if p.continuous() {
+        if p.tactile() {
+            self.c
+                .plate(Box2(14, 133, 800, 441), 0xfff9e9, 0xe0c9a3, 10);
+            self.c.overlay(Box2(18, 133, 792, 11), 0x986437, 5, 0.06);
+        } else if p.continuous() {
             self.c.surface(Box2(26, 132, 776, 1), p.line, 0);
             if tab == Tab::Today {
                 self.c.surface(Box2(26, 472, 776, 1), p.line, 0);
@@ -115,6 +128,13 @@ impl Painter<'_> {
             Tab::Tools => self.tools(),
         }
         self.footer(583);
+        if p.tactile() {
+            self.turn_page();
+            for x in [374, 406, 438, 556, 588, 620] {
+                self.c.plate(Box2(x - 2, 134, 10, 9), 0x70442b, 0xfff2d5, 4);
+                self.c.keycap(Box2(x, 112, 7, 27), Finish::Brass, 3);
+            }
+        }
     }
     pub(super) fn summary(&mut self, footer: Box2) {
         let s = self.state;
@@ -122,7 +142,7 @@ impl Painter<'_> {
         let metrics = &s.cfg.summary;
         let net = s.stats.monitor.as_deref();
         let n = metrics.len() as i32;
-        let available = footer.2 - 90;
+        let available = if s.on_desk() { footer.2 } else { footer.2 - 90 };
         let label = (self.style.secondary * 2 + 8).max(40);
         let room = label + 110;
         let prefix = if (available - label - 12) / n >= room {
@@ -130,13 +150,17 @@ impl Painter<'_> {
         } else {
             0
         };
-        let step = ((available - prefix) / n).min(235);
+        let step = if s.on_desk() {
+            (available - prefix) / n
+        } else {
+            ((available - prefix) / n).min(235)
+        };
         let y = footer.1 + footer.3 / 2;
         let with_icons = step >= room;
         let stacked = step < label + 92;
         if prefix > 0 {
             self.label(
-                Box2(26, y - 17, label, 34),
+                Box2(footer.0 + 6, y - 17, label, 34),
                 if metrics.iter().any(Metric::live) {
                     "摘要"
                 } else {
@@ -257,7 +281,20 @@ impl Painter<'_> {
         for (i, title) in titles.into_iter().enumerate() {
             let active = if s.hour.is_some() { i == 0 } else { i == row };
             let r = Box2(25, 384 + i as i32 * 40, 76, 33);
-            if self.area(r, Op::Period(i == 1)) || active {
+            let hot = self.area(r, Op::Period(i == 1));
+            if p.tactile() {
+                self.c.keycap(
+                    r,
+                    if active {
+                        Finish::Teal
+                    } else if hot {
+                        Finish::Mint
+                    } else {
+                        Finish::Ivory
+                    },
+                    5,
+                );
+            } else if hot || active {
                 self.c
                     .surface(r, if active { p.strong } else { p.hover }, 11)
             }
@@ -277,7 +314,21 @@ impl Painter<'_> {
             let x = 111 + i as i32 * 174;
             let ink = if i < 2 { print::series(p)[i] } else { p.ink };
             let cell = Box2(x, 347, 171, 116);
-            if self.area(cell, Op::Figure(i)) {
+            let hot = self.area(cell, Op::Figure(i));
+            if p.tactile() {
+                self.c.plate(
+                    Box2(x + 2, 350, 167, 113),
+                    if hot { p.hover } else { 0xfffcf0 },
+                    0xe4cdab,
+                    5,
+                );
+                self.c.surface(
+                    Box2(x + 10, 354, 151, 24),
+                    art::blend(Finish::index(i), 0xfffced, 0.52),
+                    4,
+                );
+                self.c.surface(Box2(x + 9, 419, 153, 1), p.line, 0);
+            } else if hot {
                 self.c.surface(cell, p.hover, 12)
             }
             if i < 2 {
@@ -322,7 +373,10 @@ impl Painter<'_> {
             }
         }
         let tools = Box2(14, 486, 800, 80);
-        if !p.continuous() {
+        if p.tactile() {
+            self.c.finish(tools, Finish::Maple, 12);
+            self.c.finish(Box2(21, 492, 786, 66), Finish::Inset, 10);
+        } else if !p.continuous() {
             self.c.plate(tools, p.card, p.line, 15);
         }
         for (i, id) in s.cfg.featured.iter().enumerate() {
@@ -340,10 +394,28 @@ impl Painter<'_> {
                 if hot {
                     self.c.surface(r, bg, 12)
                 }
-                self.icon(item, Box2(x + 23, 506, 35, 35), bg);
+                if p.tactile() {
+                    let turn = s
+                        .board()
+                        .0
+                        .iter()
+                        .find(|(piece, _)| piece.slot() == Some(i))
+                        .map_or(0, |(_, pose)| pose.turn);
+                    desk::art::miniature(
+                        &self.c,
+                        desk::art::Art::tool(&item.id),
+                        Box2(x + 13, 500, 48, 46),
+                        turn,
+                        3,
+                    );
+                } else {
+                    self.icon(item, Box2(x + 23, 506, 35, 35), bg);
+                }
                 self.text(
                     Box2(x + 69, 492, 110, 63),
-                    if action == frame::HELP_ACTION {
+                    if p.tactile() {
+                        table::tool_label(item)
+                    } else if action == frame::HELP_ACTION {
                         "操作表"
                     } else {
                         &item.name
@@ -386,7 +458,10 @@ impl Painter<'_> {
             "机况设置  ›",
             Op::MonitorSettings(0),
         );
-        if p.continuous() {
+        if p.tactile() {
+            self.c.finish(Box2(25, 188, 778, 101), Finish::Inset, 10);
+            self.c.plate(Box2(30, 193, 768, 91), 0xe5ebcc, 0xa29f78, 7);
+        } else if p.continuous() {
             self.c.surface(Box2(26, 289, 776, 1), p.line, 0);
         } else {
             self.c.plate(Box2(25, 188, 778, 101), p.card, p.line, 14);
@@ -468,7 +543,10 @@ impl Painter<'_> {
         {
             let r = Box2(26 + i as i32 * 157, 526, 147, 39);
             let hot = self.entry(r, op);
-            if !p.continuous() || hot {
+            if p.tactile() {
+                self.c
+                    .keycap(r, if hot { Finish::Mint } else { Finish::Ivory }, 9);
+            } else if !p.continuous() || hot {
                 self.c.surface(r, if hot { p.hover } else { p.card }, 10);
             }
             self.center(r, name, 14, p.accent);
@@ -540,7 +618,12 @@ impl Painter<'_> {
         };
         let hot = self.entry(r, Op::Command(id));
         let bg = if hot { self.p.hover } else { self.p.card };
-        if hot || !self.p.continuous() {
+        if self.p.tactile() {
+            self.c
+                .finish(r, if hot { Finish::Mint } else { Finish::Inset }, 10);
+            self.c
+                .surface(Box2(r.0 + 3, r.1 + 4, r.2 - 6, r.3 - 8), bg, 7);
+        } else if hot || !self.p.continuous() {
             self.group(
                 Box2(r.0 + 1, r.1 + 1, r.2 - 2, r.3 - 2),
                 hot,
@@ -550,20 +633,39 @@ impl Painter<'_> {
         }
         let key = catalog::shortcut(id);
         let offset = if key.is_some() { 0 } else { 11 };
-        self.icon(
-            item,
-            Box2(r.0 + (r.2 - 30) / 2, r.1 + 10 + offset, 30, 30),
-            bg,
-        );
+        if self.p.tactile() {
+            let size = if hot { 43 } else { 39 };
+            desk::art::sprite(
+                &self.c,
+                desk::art::Art::tool(&item.id),
+                Box2(r.0 + (r.2 - size) / 2, r.1 + 5 + offset, size, size),
+                -4,
+                if hot { 4 } else { 2 },
+            );
+        } else {
+            self.icon(
+                item,
+                Box2(r.0 + (r.2 - 30) / 2, r.1 + 10 + offset, 30, 30),
+                bg,
+            );
+        }
         self.center(
             Box2(r.0 + 2, r.1 + 41 + offset, r.2 - 4, 28),
-            &item.name,
+            if self.p.tactile() {
+                table::tool_label(item)
+            } else {
+                &item.name
+            },
             15,
             self.p.ink,
         );
         if let Some(key) = key {
             let cap = Box2(r.0 + (r.2 - 84) / 2, r.1 + 69, 84, 20);
-            self.c.surface(cap, self.p.even, 6);
+            if self.p.tactile() {
+                self.c.keycap(cap, Finish::Ivory, 6);
+            } else {
+                self.c.surface(cap, self.p.even, 6);
+            }
             self.center(cap, &key, 12, self.p.soft);
         }
     }
@@ -622,6 +724,21 @@ impl Painter<'_> {
                 }
                 self.label(Box2(x + 9, y + 10, r.2 - 55, 36), name, 14, p.soft);
                 let x = x + r.2 - 38;
+                if p.tactile() {
+                    self.c
+                        .finish(Box2(x - 3, y + 18, 35, 21), Finish::Inset, 10);
+                    self.c.surface(
+                        Box2(x - 1, y + 20, 31, 17),
+                        if on { p.strong } else { p.rim },
+                        8,
+                    );
+                    self.c.keycap(
+                        Box2(x + if on { 14 } else { -1 }, y + 20, 16, 16),
+                        Finish::Ivory,
+                        8,
+                    );
+                    continue;
+                }
                 self.c.surface(
                     Box2(x, y + 20, 30, 16),
                     if on {
@@ -685,6 +802,9 @@ impl Painter<'_> {
             .fold(1., f64::max);
         let n = Local::now().hour() as usize + 1;
         let p = self.p;
+        if p.tactile() {
+            self.c.graph_paper(r);
+        }
         self.c.surface(Box2(r.0, r.1 + r.3, r.2, 1), p.line, 0);
         for i in 0..=6 {
             let x = r.0 + (r.2 * i) / 6;

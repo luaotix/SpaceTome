@@ -203,6 +203,7 @@ impl State {
                 ink: p.ink,
                 muted: p.soft,
                 key_bg: p.selected,
+                paper: p.tactile(),
                 key_ink: p.strong,
                 wash: p.surface(0),
                 motion: crate::view::appearance::resolved(space_theme::Module::Clip)

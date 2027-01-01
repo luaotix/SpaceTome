@@ -71,12 +71,29 @@ fn search_limits_keep_their_labels_values_and_bounds() {
 
 impl State {
     fn apply_appearance(&mut self) {
+        let was_desk = self.is_desk();
+        let arranging = self.decorating();
         self.theme.clone_from(&self.appearance.settings().theme);
+        if was_desk != self.is_desk() {
+            self.put_desk_away();
+            self.hover = None;
+            self.down = None;
+            self.stop_icons();
+            if was_desk {
+                unsafe {
+                    KillTimer(self.h, window::DROP_TILES);
+                }
+                desk::art::release()
+            }
+        }
         self.highlight_current_theme();
         self.recolor_tip();
         crate::view::appearance::install(self.appearance.settings());
         self.publish_appearance();
         self.recolor();
+        if arranging && !self.decorating() {
+            self.focus()
+        }
         crate::view::appearance::repaint();
     }
     pub(super) fn refresh_appearance(&mut self) {

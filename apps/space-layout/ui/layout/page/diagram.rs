@@ -79,7 +79,18 @@ impl<S: Surface> PageLayout<'_, S> {
             let screen = *z;
             left = left.min(screen.x);
             let rim = r(screen.x - 6, screen.y - 6, screen.w + 12, screen.h + 12);
-            self.out.overlay(rim, backdrop.paper, 154);
+            if self.p.tactile() {
+                self.out.finish(rim, space_theme::Finish::Inset, 4);
+                self.out.fill(screen, 0xfffcf3);
+                for x in (screen.x + 14..screen.x + screen.w).step_by(14) {
+                    self.out.fill(r(x, screen.y, 1, screen.h), 0xe1e9de);
+                }
+                for y in (screen.y + 14..screen.y + screen.h).step_by(14) {
+                    self.out.fill(r(screen.x, y, screen.w, 1), 0xe1e9de);
+                }
+            } else {
+                self.out.overlay(rim, backdrop.paper, 154);
+            }
             self.outline(rim, backdrop.rim, 1);
             self.outline(screen, backdrop.soft, 1);
             if let Some((full, work)) = pairs.get(idx) {
@@ -130,11 +141,27 @@ impl<S: Surface> PageLayout<'_, S> {
             let e = &s.entries[i];
             let active = i == sel;
             let color = self.p.group(i);
-            self.out.overlay(
-                a,
-                if active { backdrop.selected } else { color },
-                if active { 188 } else { 29 },
-            );
+            if self.p.tactile() && a.w > 8 && a.h > 8 {
+                self.out
+                    .tile(r(a.x + 2, a.y + 3, a.w, a.h), 0xc6aa7e, 0xbca07c, 4);
+                self.out.tile(
+                    a,
+                    mix(space_theme::Finish::index(i), 0xfffced, 110),
+                    color,
+                    5,
+                );
+                self.out.fill(r(a.x + 2, a.y + 2, a.w - 4, 1), 0xfff9e7);
+                self.out.fill(
+                    r(a.x + 2, a.y + a.h - 3, a.w - 4, 2),
+                    space_theme::Finish::index(i),
+                );
+            } else {
+                self.out.overlay(
+                    a,
+                    if active { backdrop.selected } else { color },
+                    if active { 188 } else { 29 },
+                );
+            }
             self.outline(a, color, if active { 2 } else { 1 });
             if !editing {
                 self.hit(a, Row(i))
@@ -186,6 +213,18 @@ impl<S: Surface> PageLayout<'_, S> {
                 if labels && w >= 96 {
                     let line = |x: i32, y: i32, width: i32, t: &str, c: &mut Self| {
                         let mid = x + width / 2;
+                        if c.p.tactile() {
+                            // Knock the ticks out behind the dimension. The
+                            // number should stay legible above the top ruler.
+                            c.out
+                                .tile(r(x - 2, y - 9, width + 4, 18), 0xfffae8, 0xcda66d, 4);
+                            for end in [x + 3, x + width - 4] {
+                                c.out.fill(r(end, y - 3, 1, 7), backdrop.soft);
+                            }
+                            c.out
+                                .label(r(x, y - 9, width, 18), t, 12, false, white, true);
+                            return;
+                        }
                         c.out.fill(r(x, y, width / 2 - 26, 1), backdrop.soft);
                         c.out.fill(r(mid + 26, y, width / 2 - 26, 1), backdrop.soft);
                         c.out

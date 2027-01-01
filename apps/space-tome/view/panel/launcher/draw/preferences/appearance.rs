@@ -30,6 +30,10 @@ impl Painter<'_> {
     // A small real palette sample, using the same art, field, cards and
     // selection colors as the main panel. No bitmap per installed theme.
     fn sample(&mut self, r: Box2, p: Palette) {
+        if p.art == space_theme::Art::Desktop {
+            self.desk_sample(r);
+            return;
+        }
         if !self.c.visible(r) {
             return;
         }

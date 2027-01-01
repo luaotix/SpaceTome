@@ -410,6 +410,8 @@ pub const RULES: &[Rule] = &[
     // One-shot jobs. Two bounded searches explicitly allow retry loops.
     ("apps/space-tome/host/desktop.rs", "wrap_selection", Short, &["pairs::wrap("]),
     ("apps/space-tome/view/panel/launcher/content.rs", "scan", Short, &["catalog::scan("]),
+    ("apps/space-tome/view/panel/launcher/desk/art.rs", "background", Short, &[
+        "std::thread::scope(", "spawn_scoped(scope,", "Self::sheet(", "tile::prepare(", "worker.join()"]),
     ("apps/space-tome/view/panel/launcher/interaction.rs", "dispatch", Short, &["shell("]),
     ("apps/space-monitor/layout/space.rs", "observe", Short, &["Connection::open(", ".hwnd)"]),
     ("apps/space-data/devices/window/task.rs", "run", Short, &["spawn_scoped(", "Update::Done("]),

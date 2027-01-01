@@ -34,10 +34,7 @@ impl Painter<'_> {
             let r = Box2(397 + (n as i32 - 1) * 60, 279, 58, 30);
             let active = n == cfg.pin_rows;
             let hot = self.area(r, Op::PinRows(n));
-            if active || hot {
-                self.c
-                    .surface(r, if active { p.selected } else { p.hover }, 6);
-            }
+            self.segment(r, active, hot, 6);
             self.text(
                 r,
                 &format!("{n} 排"),
@@ -50,7 +47,11 @@ impl Painter<'_> {
         self.preview_home();
         self.note(
             330,
-            "宽度随固定项数量变化。最少和最多列数相同即可固定宽度。",
+            if s.is_desk() {
+                "列数和排数控制收纳容量。桌面会为摆件保留足够宽度。"
+            } else {
+                "宽度随固定项数量变化。最少和最多列数相同即可固定宽度。"
+            },
         );
         for (i, (name, on, op)) in [
             ("最近使用", cfg.show_recent, Op::ToggleRecent),
@@ -89,11 +90,21 @@ impl Painter<'_> {
                 } else {
                     p.card
                 };
-                self.c.plate(r, bg, if hot { p.accent } else { p.line }, 9);
+                if p.tactile() {
+                    self.c.press_key(r, active, hot, 9);
+                } else {
+                    self.c.plate(r, bg, if hot { p.accent } else { p.line }, 9);
+                }
                 let check = Box2(r.0 + 13, r.1 + 10, 16, 16);
                 if active {
-                    self.c.surface(check, p.strong, 4);
+                    if p.tactile() {
+                        self.c.finish(check, Finish::Teal, 4);
+                    } else {
+                        self.c.surface(check, p.strong, 4);
+                    }
                     self.text(check, "✓", 12, p.on_accent(), true, true);
+                } else if p.tactile() {
+                    self.c.finish(check, Finish::Inset, 4);
                 } else {
                     self.c.plate(check, p.field, p.rim, 4);
                 }
@@ -106,8 +117,16 @@ impl Painter<'_> {
             }
             self.slots(Slots::Summary, 572, cfg.summary.len());
         } else {
-            self.caption(448, "底部数据摘要已隐藏");
-            self.note(480, "重新开启后保留原项目和顺序。概览入口移到搜索框右侧。");
+            if s.is_desk() {
+                self.caption(448, "摘要记录纸已收起");
+                self.note(
+                    480,
+                    "再次开启会保留原项目、顺序和位置。点桌历仍可查看概览。",
+                );
+            } else {
+                self.caption(448, "底部数据摘要已隐藏");
+                self.note(480, "重新开启后保留原项目和顺序。概览入口移到搜索框右侧。");
+            }
         }
         self.button(Box2(706, 671, 160, 35), "恢复默认布局", Op::ResetHome);
     }
@@ -117,6 +136,17 @@ impl Painter<'_> {
         let p = self.p;
         let g = s.layout();
         self.sheet(Box2(549, 168, 317, 158), 13);
+        if s.is_desk() {
+            let width = desk::width(g) * 118 / desk::HEIGHT;
+            self.desk_sample(Box2(707 - width / 2, 175, width, 118));
+            self.center(
+                Box2(554, 290, 307, 30),
+                &format!("{} 列  ·  固定 {} 排  ·  贴纸册可布置", g.cols, g.rows),
+                13,
+                p.soft,
+            );
+            return;
+        }
         let scale = (280. / g.width as f64).min(106. / g.height as f64);
         let u = |n: i32| (scale * n as f64).round() as i32;
         let x = 707 - u(g.width) / 2;

@@ -15,6 +15,7 @@ pub(super) fn hint_style(dpi: i32) -> Style<'static> {
         size: 14,
         bold: false,
         surface: skin::controls().map_or(0xf7f9fc, |p| p.card),
+        paper: skin::controls().is_some_and(|p| p.tactile()),
         border: skin::ui().line,
         ink: skin::ui().text,
         muted: skin::ui().ink,

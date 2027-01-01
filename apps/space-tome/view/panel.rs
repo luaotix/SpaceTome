@@ -227,8 +227,8 @@ pub fn with_missing_fonts(render: impl FnOnce()) {
     render();
     preferences::apply(old);
 }
-#[cfg(test)]
 pub fn example_at(tm: usize) {
+    #[cfg(test)]
     print::CLOCK.with(|s| s.set(tm));
     let mut day: [[u64; 24]; 2] = [
         [

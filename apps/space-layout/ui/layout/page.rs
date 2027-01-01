@@ -67,8 +67,14 @@ pub(in crate::ui) trait Surface {
     fn symbol(&self, _: R, _: Glyph, _: u32, _: (i32, i32)) {}
     fn window_icon(&mut self, _: R, _: Act, _: bool, _: u32) {}
     fn landscape(&self, _: R) {}
+    fn veneer(&self, _: R) {}
     fn overlay(&self, _: R, _: u32, _: u8) {}
     fn gradient(&self, _: R, _: space_theme::Mesh, _: i32) {}
+    fn finish(&self, b: R, surface: space_theme::Finish, radius: i32) {
+        let (light, edge) = surface.edges();
+        self.tile(b, light, edge, radius);
+        self.gradient(b, surface.mesh(), radius);
+    }
     fn begin_clip(&self, _: R) {}
     fn end_clip(&self) {}
 }

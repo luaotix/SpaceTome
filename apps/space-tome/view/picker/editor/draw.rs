@@ -4,7 +4,7 @@ use space_platform::{
     gdi::{Layer, Paint, Selection},
     gdiplus::{Graphics, Path},
 };
-use space_theme::{mix, Palette};
+use space_theme::{mix, Finish, Palette};
 use std::collections::BTreeMap;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
 pub(super) fn palette() -> Palette {
@@ -127,6 +127,63 @@ impl Canvas<'_> {
     fn rect(&self, b: B, c: u32, r: i32) {
         self.tint(b, c, r, 255);
     }
+    fn finish(&self, b: B, material: Finish, radius: i32) {
+        let r = b.rect(self.k);
+        let px = (self.k * radius as f64).round() as i32;
+        if !gdi::bevel(self.dc, r, material.mesh(), material.edges(), px) {
+            self.rect(b, material.edges().1, radius);
+            gdi::gradient(self.dc, r, material.mesh(), px);
+        }
+    }
+    fn bed(&self, b: B, radius: i32, alpha: u32) {
+        if self.p.tactile() {
+            self.finish(
+                B(b.0 - 2, b.1 - 2, b.2 + 4, b.3 + 6),
+                Finish::Inset,
+                radius + 2,
+            );
+            self.rect(b, self.p.card, radius);
+        } else {
+            self.tint(b, self.p.card, radius, alpha);
+        }
+    }
+    fn paints(&mut self, page: Page) {
+        // Real paint wells. Reuse the harmony/undo path while editing, and
+        // the library's colour-family filters on the other two pages.
+        let editing = page == Page::Edit;
+        self.finish(B(17, 297, 54, 274), Finish::Inset, 22);
+        for (i, (paint, tone)) in [
+            (0xed7357, 0),
+            (0xf5bc4a, 2),
+            (0x77b876, 3),
+            (0x32aba0, 4),
+            (0x558bc7, 5),
+            (0xb78bd3, 6),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = 306 + i as i32 * 44;
+            let action = if editing {
+                A::Harmony(paint)
+            } else {
+                A::Tone(tone)
+            };
+            self.hit(B(21, y - 3, 46, 42), action);
+            self.finish(
+                B(25, y, 38, 38),
+                if self.hot == Some(action) {
+                    Finish::Amber
+                } else {
+                    Finish::Ivory
+                },
+                19,
+            );
+            self.rect(B(28, y + 3, 32, 31), mix(paint, 0x482c20, 0.4), 16);
+            self.rect(B(29, y + 4, 30, 27), paint, 14);
+            self.tint(B(34, y + 7, 12, 5), 0xffffff, 3, 141);
+        }
+    }
     fn tint(&self, b: B, c: u32, r: i32, alpha: u32) {
         unsafe {
             if r == 0 {
@@ -186,7 +243,20 @@ impl Canvas<'_> {
     }
     fn button(&mut self, b: B, a: A, active: bool) {
         self.hit(b, a);
-        if active || self.hot == Some(a) {
+        if self.p.tactile() {
+            let face = if self.hot == Some(a) {
+                if a == A::Close {
+                    Finish::Coral
+                } else {
+                    Finish::Amber
+                }
+            } else if active {
+                Finish::Mint
+            } else {
+                Finish::Ivory
+            };
+            self.finish(b, face, 10);
+        } else if active || self.hot == Some(a) {
             self.rect(
                 b,
                 if active {
@@ -203,6 +273,10 @@ impl Canvas<'_> {
     fn header(&mut self, s: &Studio, t: &State) {
         let p = self.p;
         let pinned = s.pinned.get();
+        if p.tactile() {
+            self.rect(B(88, 6, 818, 572), p.paper, 21);
+            self.paints(t.visit.page);
+        }
         // Same geometry as SpaceColor.svg. Use the current theme for the shell.
         self.rect(B(30, 12, 28, 28), p.accent, 6);
         unsafe {
@@ -334,7 +408,19 @@ impl Canvas<'_> {
             let a = A::Page(*page);
             let b = B(10, y, 68, 68);
             self.hit(b, a);
-            if selected || self.hot == Some(a) {
+            if p.tactile() {
+                self.finish(
+                    b,
+                    if self.hot == Some(a) {
+                        Finish::Amber
+                    } else if selected {
+                        Finish::Mint
+                    } else {
+                        Finish::Ivory
+                    },
+                    16,
+                );
+            } else if selected || self.hot == Some(a) {
                 self.tint(b, if selected { p.selected } else { p.hover }, 20, 215);
             }
             let c = if selected { p.strong } else { p.soft };
@@ -350,6 +436,9 @@ impl Canvas<'_> {
             );
         }
         let val = t.hsv.rgb();
+        if p.tactile() {
+            self.finish(B(101, 59, 276, 54), Finish::Inset, 16);
+        }
         self.rect(B(104, 62, 270, 48), val, 13);
         self.rect(B(104, 62, 78, 48), t.original, 13);
         self.rect(B(143, 62, 39, 48), t.original, 0);
@@ -402,6 +491,8 @@ impl Canvas<'_> {
                     }
                 }
                 Some(A::Original) => "恢复初始颜色",
+                Some(A::Harmony(_)) if p.tactile() => "用这格颜料调色",
+                Some(A::Tone(_)) if p.tactile() => "按色系筛选，再点一次取消",
                 _ => "",
             }
         };
@@ -430,15 +521,19 @@ impl Canvas<'_> {
         }
         let b = B(772, 65, 124, 42);
         self.hit(b, A::Sample);
-        self.rect(
-            b,
-            if self.hot == Some(A::Sample) {
-                mix(p.accent, p.ink, 0.13)
-            } else {
-                p.accent
-            },
-            12,
-        );
+        if p.tactile() && self.hot != Some(A::Sample) {
+            self.finish(b, Finish::Teal, 12);
+        } else {
+            self.rect(
+                b,
+                if self.hot == Some(A::Sample) {
+                    mix(p.accent, p.ink, 0.13)
+                } else {
+                    p.accent
+                },
+                12,
+            );
+        }
         self.icon(B(783, 65, 27, 42), "\u{ef3c}", 17, p.on_accent());
         self.label(B(806, 65, 82, 42), "屏幕取色", -14, p.on_accent());
     }
@@ -468,6 +563,9 @@ impl Canvas<'_> {
         }
     }
     fn ring(&self, x: i32, y: i32, c: u32) {
+        if self.p.tactile() {
+            self.finish(B(x - 13, y - 13, 26, 26), Finish::Brass, 13);
+        }
         for (r, col) in [(10, 0x102020), (8, 0xffffff), (6, c)] {
             self.rect(B(x - r, y - r, 2 * r, 2 * r), col, r);
         }
@@ -528,6 +626,21 @@ impl Canvas<'_> {
             self.scene.key = key;
         }
         self.bitmap(r, n, &self.scene.wheel);
+        if p.tactile() {
+            // Keep the hue bitmap and all sample swatches unshaded.
+            for step in 0..72 {
+                let a = std::f64::consts::TAU * step as f64 / 72.;
+                let big = step % 6 == 0;
+                let d = if big { 4 } else { 2 };
+                let x = 278 + (a.sin() * 135.).round() as i32;
+                let y = 331 - (a.cos() * 135.).round() as i32;
+                self.rect(
+                    B(x - d / 2, y - d / 2, d, d),
+                    if big { 0x874822 } else { 0xcfad83 },
+                    d / 2,
+                );
+            }
+        }
         self.hit(B(150, 203, 256, 256), A::Control(0));
         let angle = hsv.0.to_radians();
         self.ring(
@@ -547,6 +660,9 @@ impl Canvas<'_> {
                 DT_RIGHT,
             );
             let r = B(150, y - 9, 256, 18).rect(self.k);
+            if p.tactile() {
+                self.finish(B(147, y - 12, 262, 24), Finish::Inset, 12);
+            }
             unsafe {
                 let old = SaveDC(self.dc);
                 let size = r.bottom - r.top;
@@ -578,7 +694,7 @@ impl Canvas<'_> {
     }
     fn editor(&mut self, t: &State) {
         let p = self.p;
-        self.tint(B(104, 120, 792, 56), p.card, 18, 177);
+        self.bed(B(104, 120, 792, 56), 18, 177);
         let groups: [(&str, &[i32]); 4] = [
             ("互补色", &[180]),
             ("类似色", &[-30, 30]),
@@ -596,13 +712,16 @@ impl Canvas<'_> {
                 let mut h = t.hsv;
                 h.0 += f64::from(*d);
                 let b = B(x + 79 + j as i32 * step, 133, step - 5, 30);
+                if p.tactile() {
+                    self.finish(B(b.0 - 2, 131, b.2 + 4, 34), Finish::Inset, 9);
+                }
                 self.rect(b, h.rgb(), 7);
                 self.hit(b, A::Harmony(h.rgb()));
             }
         }
-        self.rect(B(104, 186, 348, 386), p.card, 19);
+        self.bed(B(104, 186, 348, 386), 19, 255);
         self.wheel(t.hsv);
-        self.tint(B(466, 186, 430, 386), p.card, 19, 228);
+        self.bed(B(466, 186, 430, 386), 19, 228);
         self.label(B(480, 197, 74, 31), "颜色数值", -16, p.ink);
         self.text(
             B(580, 197, 298, 31),
@@ -644,7 +763,7 @@ impl Canvas<'_> {
         let v = &mut t.visit;
         let p = self.p;
         let heritage = v.page == Page::Library;
-        self.tint(B(104, 120, 792, 452), p.card, 19, 200);
+        self.bed(B(104, 120, 792, 452), 19, 200);
         if heritage {
             for (i, name) in ["故宫 24 节气", "中国传统色", "日本传统色"]
                 .iter()
@@ -772,6 +891,9 @@ impl Canvas<'_> {
                         let x = 123 + i as i32 * 94;
                         let b = B(x, y + 3, 86, 53);
                         self.hit(b, A::Tile(*e));
+                        if p.tactile() {
+                            self.finish(B(x - 2, y + 1, 90, 59), Finish::Ivory, 11);
+                        }
                         if self.hot == Some(A::Tile(*e)) {
                             self.rect(B(x - 2, y + 1, 90, 57), p.strong, 11);
                         }
@@ -821,7 +943,9 @@ pub(super) unsafe fn paint(s: &Studio, external: isize) {
         .rim()
         .level();
     let frame = (external == 0).then(|| motion::Frame::begin(h, dc, rect, level));
-    if let Some(mesh) = p.surface(hgt) {
+    if p.tactile() {
+        gdi::texture(dc, rect, Finish::veneer());
+    } else if let Some(mesh) = p.surface(hgt) {
         gdi::gradient(dc, rect, mesh, 0);
     } else {
         let bg = Object::solid(rgb(p.paper));

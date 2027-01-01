@@ -26,6 +26,7 @@ APPEARANCES = {
     "Glass": (3, 0xeaf1fc, 0xe1eafa, 0xf6f9ff, 2),
     "Senyu": (5, 0xeff8f1, 0xf8f8f2, 0xf8f8f2, 1),
     "NordLight": (6, 0xd2deea, 0xbfcfe0, 0xbfcfe0, 1),
+    "Desk": (7, 0xf8edda, 0xfff5df, 0xfff5df, 1),
 }
 ROTATION = (*list(APPEARANCES)[1:], "Nord")
 
@@ -97,6 +98,89 @@ def launch_everything(work):
     return client
 
 
+def desk_preview(work, owner):
+    """The uninstalled trial never starts a Host or uses the paired Profile."""
+    folder = work / "desk-preview"
+    folder.mkdir()
+    exe = folder / "SpaceTome.exe"
+    shutil.copyfile(work / exe.name, exe)
+    path = folder / "Trial/Desk/Config/SpaceKeys/launcher.json"
+    direct = work / CONFIG
+    before = direct.read_bytes()
+    prop = _api(u, "GetPropW", w.HANDLE, w.HWND, w.LPCWSTR)
+    for fresh in (True, False):
+        app = Child(exe, "--desk-preview")
+        try:
+            panel = wait(lambda: find("SpaceTome.Launcher", None), "trial panel")
+            assert owner(panel) == app.pid
+
+            def value(name):
+                return prop(panel, "SpaceTome.Fixture." + name) or 0
+
+            wait(lambda: visible(panel) and value("View") == 1 and value("Focus"), "trial focus")
+            assert value("Theme") == APPEARANCES["Desk"][0] and value("QuickItems") == 16
+            assert value("Keys") == 6868 and value("Clicks") == 3258
+            assert not find("SpaceTome.Host", None)
+            edit = get_child(panel, 700)
+            assert owner(edit) == app.pid
+            scale = dims(panel)[0] / 900
+
+            def point(x, y):
+                return round(scale * x) | (round(scale * y) << 16)
+
+            def tap(x, y, drag=None):
+                assert owner(panel) == app.pid
+                pos = point(x, y)
+                _check(post(panel, 0x201, 1, pos))
+                if drag:
+                    pos = point(*drag)
+                    _check(post(panel, 0x200, 1, pos))
+                _check(post(panel, 0x202, 0, pos))
+
+            if fresh:
+                _check(post(edit, 0x100, 32, 0))
+                wait(lambda: value("Numbers") == 1, "trial space prefix")
+                _check(post(edit, 0x101, 32, 0))
+                wait(lambda: not value("Numbers"), "trial release")
+                tap(800, 475)
+                wait(lambda: not visible(edit), "arrange in trial")
+                tap(84, 168, (52, 160))
+                tap(823, 45)
+                wait(lambda: visible(edit) and path.is_file(), "trial save")
+                assert json.loads(path.read_bytes())["Desk"]["Cup"]["x"] == 15
+                _check(post(panel, 0x205, 0, point(830, 44)))
+                wait(lambda: value("Theme") == APPEARANCES["Nord"][0], "trial theme stamp")
+            else:
+                assert prop(panel, "SpaceTome.Launcher.ConfigLoaded") == 1
+                tap(800, 475)
+                wait(lambda: not visible(edit), "arrange again after restart")
+                # The moved cup now covers x=24. A default cup would miss it.
+                tap(24, 172, (56, 172))
+                tap(823, 45)
+                wait(lambda: visible(edit), "second save")
+                assert 46 <= json.loads(path.read_bytes())["Desk"]["Cup"]["x"] <= 48
+                tap(303, 178)
+                wait(lambda: value("Selected") == 9, "trial opens pins")
+                generation = value("Generation")
+                tap(82, 315)
+                wait(lambda: visible(panel) and value("View") == 1 and value("Generation") != generation,
+                     "trial returns to the desk after a simulated launch")
+                sample = json.loads(path.read_bytes())
+                assert sample["Recent"][0] == sample["Pins"][0]
+                assert sample["Recent"][0].endswith("charmap.exe")
+                query = c.create_unicode_buffer("设置")
+                _check(send(edit, 0x0C, 0, c.addressof(query)))
+                wait(lambda: value("Matches") and value("View") == 0, "trial searches real tools")
+            _check(post(panel, 0x10, 0, 0))
+            assert app.wait(6) == 0
+        finally:
+            if app.poll() is None:
+                app.kill()
+                app.wait(4)
+    assert direct.read_bytes() == before and not (folder / "Profile").exists()
+    print("PASS standalone desk trial: prefix, drag, theme, restart, search, no resident host")
+
+
 def exercise():
     work = begin("launcher")
     assert (work / "prepared").read_text() == "daily-private"
@@ -144,6 +228,7 @@ def exercise():
             _check(get_pid(hwnd, c.byref(pid)))
         return pid.value
 
+    desk_preview(work, owner)
     host = Child(work / "SpaceTome.exe")
     client = None
     frame = None
@@ -309,7 +394,8 @@ def exercise():
 
         def options():
             generation = value("Generation")
-            tap((value("LogicalWidth") or 828) - 43, 44)
+            width = value("LogicalWidth") or 828
+            tap(width - (70 if value("Theme") == APPEARANCES["Desk"][0] else 43), 44)
             shown(896, 724)
             wait(lambda: value("Generation") not in (0, generation) and value("Dashboard")
                  and visible(search) and not visible(query), "new settings page ready")
@@ -1011,7 +1097,7 @@ def exercise():
             _check(post(layout,0x202,0,pt))
             wait(lambda:visible(layout) and get_style(layout,-20)&0x40088==0x40000,"pin layout for theme sync")
         def layout_theme(expected):
-            index=("Nord","Mist","Glass","White","Senyu","NordLight").index(expected)+1
+            index=APPEARANCES[expected][0]
             wait(lambda: visible(layout) and prop(layout,"SpaceLayout.Theme")==index,
                  "layout follows "+expected, 3)
         initial_theme=cfg()["Theme"]
@@ -1081,6 +1167,12 @@ def exercise():
         for level in ("Off","Natural","Subtle"):
             motion(level)
         print("PASS legacy theme preferences, all three motion choices, saved without leaving appearance page")
+        def rotate_stamp():
+            width = value("LogicalWidth") or 828
+            ratio = dims(panel)[0] / width
+            x = width - (70 if value("Theme") == APPEARANCES["Desk"][0] else 43)
+            post_to(panel, 0x205, 0, round(x * ratio) + (round(44 * ratio) << 16))
+
         for theme in ROTATION:
             appearance_card(696,283,3)
             wait(lambda:value("ThemeResults")==len(APPEARANCES)+1,"all available themes")
@@ -1088,7 +1180,7 @@ def exercise():
                 set_edit(search,"晨雾青")
                 wait(lambda:value("ThemeResults")==1,"parked theme is absent")
                 set_edit(search,"浅色")
-                wait(lambda:value("ThemeResults")==4,"three light themes")
+                wait(lambda:value("ThemeResults")==5,"four light themes")
                 set_edit(search,"浅色 玻璃")
                 wait(lambda:value("ThemeResults")==2,"only active light theme matches")
                 key(13,search)
@@ -1100,7 +1192,13 @@ def exercise():
                 set_edit(search,"Nord 浅色")
                 wait(lambda:value("ThemeResults")==2,"Nord light only")
                 key(13,search)
+            elif theme=="Desk":
+                set_edit(search,"拟物")
+                wait(lambda:value("ThemeResults")==2,"only Desk matches")
+                key(13,search)
             else:
+                set_edit(search,"Nord 深色")
+                wait(lambda:value("ThemeResults")==2,"Nord dark only")
                 tap(391,294)
             wait(lambda: appearance_path.is_file() and suite_theme()["Theme"]==theme,"theme applied")
             assert cfg()["Theme"]==initial_theme,"theme leaked into launcher history"
@@ -1141,14 +1239,43 @@ def exercise():
             layout_theme(theme)
             frosted = check_outline(panel, owned("Launcher.Glass"), theme)
             tap(39,37)
-            shown(828,434)
+            home_size = (900,560) if theme=="Desk" else (828,434)
+            shown(*home_size)
             snap(theme)
             assert check_outline(panel, owned("Launcher.Glass"), theme) == frosted
-            tap(775,405)
+            if theme=="Desk":
+                tap(786,180)
+            else:
+                tap(775,405)
             shown(828,640)
             assert check_outline(panel, owned("Launcher.Glass"), theme) == frosted
             tap(775,105)
-            shown(828,434)
+            shown(*home_size)
+            if theme=="Desk":
+                tap(800,475)
+                wait(lambda:not visible(query),"decoration shelf owns focus")
+                tap(193,45)
+                tap(115,165)  # Paper plane on the sticker page.
+                tap(393,45)
+                mouse(panel,84,168,900,drag=(52,160))
+                # An open handle without FILE_SHARE_DELETE blocks this one
+                # replacement, leaving the original readable and retryable.
+                with pref.open('rb') as held:
+                    before=held.read()
+                    tap(823,45)
+                    shown(900,602)
+                    assert not visible(query) and pref.read_bytes()==before
+                tap(823,45)
+                wait(lambda:visible(query) and "Plane" in cfg().get("Desk",{}),"saved paper plane")
+                desk=cfg()["Desk"]
+                assert desk["Plane"]["turn"]==15 and desk["Cup"]["x"]==15
+                tap(800,475)
+                wait(lambda:not visible(query),"reopen arrangement")
+                tap(625,45)
+                tap(737,45)
+                wait(lambda:visible(query),"discard reset")
+                assert cfg()["Desk"]==desk
+                print("PASS Desk retries the same draft after a failed write, saves rotation and edge snap, cancels reset")
             print("PASS native corners on settings, quick and expanded", theme, "DWM layer", frosted)
             if theme in ("Nord","Senyu","NordLight"):
                 # The full-window panorama also underlies the native EDIT.
@@ -1163,8 +1290,7 @@ def exercise():
                 wait(lambda: dims(query)[0] == home_width, "search width restored")
             if theme == "Nord":
                 for expected in ROTATION * 2:
-                    scale = dims(panel)[0] / 828
-                    post_to(panel, 0x205, 0, round(785 * scale) + (round(44 * scale) << 16))
+                    rotate_stamp()
                     # Don't repeatedly open the destination while the host is
                     # replacing it. Check both the live consumer and saved file.
                     layout_theme(expected)
@@ -1178,8 +1304,7 @@ def exercise():
                 selected=send(query,0xb0,0,0)
                 generation=value("Generation")
                 for expected in ROTATION:
-                    scale=dims(panel)[0]/828
-                    post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+                    rotate_stamp()
                     layout_theme(expected)
                     assert text(query)=="网盘" and value("Focus") and send(query,0xb0,0,0)==selected
                     assert value("Generation")==generation and value("Matches")==12
@@ -1254,6 +1379,56 @@ def exercise():
         key(69, modifier=17)
         shown(630,482)
         print("PASS single-row overflow, two-row drag, arrow keys, Tab, Shift+Tab and Ctrl+E")
+        # Exercise the same rows through the desk presentation while the
+        # launcher is still set to six columns. This station intercepts
+        # launches and commits only the synthetic MRU/usage transaction.
+        for expected in ROTATION[:-1]:
+            rotate_stamp()
+            wait(lambda:value("Theme")==APPEARANCES[expected][0],"rotate to "+expected)
+        shown(900,560)
+        assert value("QuickItems")==14 and cfg()["Desk"]==desk
+        tap(302,182)
+        wait(lambda:value("Selected")==7 and value("Focus"),"open case on first pin")
+        edge(32,1)
+        wait(lambda:value("Numbers")==1,"hold over pins to preview recents")
+        edge(32,0)
+        wait(lambda:not value("Numbers") and visible(panel),"release restores pins")
+        mouse(panel,202,270,900,(330,350))
+        wait(lambda:cfg()["Pins"]==pins[1:]+pins[:1],"desk drop across rows")
+        mouse(panel,301,350,900,(176,270))
+        wait(lambda:cfg()["Pins"]==pins and value("Selected")==7,"desk reorder restores selection")
+        tap(25,492)
+        key(9)
+        wait(lambda:value("Selected")==8,"Tab reopens the selected container")
+        key(27)
+        assert visible(panel) and value("Focus")
+        set_edit(query,"知乎")
+        wait(lambda:value("Matches") and value("View")==0,"desk Chinese search")
+        post_to(query,0x10d)
+        key(13)
+        assert visible(panel) and text(query)=="知乎"
+        post_to(query,0x10e)
+        set_edit(query,"")
+        shown(900,560)
+        for chord, item in [((32,50),cfg()["Recent"][1]),((0xa2,32,49),pins[0])]:
+            uses=cfg()["Uses"].get(item,0)
+            mapped(*chord)
+            wait(hidden,"desk direct launch")
+            wait(lambda:cfg()["Recent"][0]==item and cfg()["Uses"].get(item)==uses+1,
+                 "desk launches correct application once")
+            toggle_launcher()
+            shown(900,560)
+            wait(lambda:value("Selected")==1 and value("Focus"),"desk ready again")
+        open_selected(first_pin(),reopen=toggle_launcher)
+        tap(583,175)
+        tap(203,338)
+        wait(hidden,"launch a recent by clicking its card")
+        toggle_launcher()
+        shown(900,560)
+        rotate_stamp()
+        shown(630,482)
+        assert cfg()["Pins"]==pins and cfg()["Desk"]==desk
+        print("PASS Desk cross-row drag, held prefix restore, Tab, Esc, IME, both digit shortcuts, space and card click")
         options()
         home_settings()
         tap(340,397)
@@ -1739,8 +1914,7 @@ def exercise():
             print("LIVE_THEME",theme,"HWND",all_windows,"header RGB",colors,"studio RGB",hex(prop(studio,"SpaceTome.Color.Surface")-1),flush=True)
         verify_theme("Nord")
         for expected in ROTATION:
-            scale=dims(panel)[0]/828
-            post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+            rotate_stamp()
             verify_theme(expected)
         # Exclude the already visible sound popup, switch the host and restore
         # its policy while the other windows continue following.
@@ -1756,18 +1930,20 @@ def exercise():
         tap(466,165)
         wait(lambda:suite_theme()["Modules"].get("SpaceSound",{}).get("Theme")=="Nord","fix sound")
         leave_modules()
-        post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+        rotate_stamp()
         verify_theme("Glass",sound_fixed=True)
-        post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+        rotate_stamp()
         verify_theme("Senyu",sound_fixed=True)
         module_page()
         tap(310,165)
         wait(lambda:"SpaceSound" not in suite_theme()["Modules"],"sound follows")
         leave_modules()
         verify_theme("Senyu")
-        post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+        rotate_stamp()
         wait(lambda:suite_theme()["Theme"]=="NordLight","rotate through winter fjord")
-        post_to(panel,0x205,0,round(785*scale)+(round(44*scale)<<16))
+        rotate_stamp()
+        verify_theme("Desk")
+        rotate_stamp()
         verify_theme("Nord")
         print("PASS same visible mixer freezes its actual header on Nord and rejoins Senyu")
         options()
@@ -1775,12 +1951,15 @@ def exercise():
         appearance_home()
         assert suite_theme()["Motion"]=="Subtle"
         if rendered_motion(panel)!=4:
-            for seq,(level,ix) in enumerate((("Off",0),("Natural",2),("Subtle",1)),len(snapshots)+1):
+            # A print synchronizes the animation policy even when WM_PAINT
+            # is suppressed. Reuse the last slot after each transient check.
+            for level,ix in (("Off",0),("Natural",2),("Subtle",1)):
                 motion(level)
                 wait(lambda:prop(panel,"SpaceTome.Launcher.ThemeMotion")==ix+1,"live launcher motion")
                 wait(lambda:prop(studio,"SpaceTome.Color.Motion")==ix+1,"live picker motion")
-                for win in (panel,sound,network):
-                    assert send(win,0x8000+620,seq,0)
+                for win, module in ((panel,"Host"),(sound,"Sound"),(network,"Network")):
+                    assert send(win,0x8000+620,12,0)
+                    (frames/f"12-{module}.bmp").unlink()
                 wait(lambda:all(rendered_motion(win)==ix+1 for win in (sound,network,layout)),"live panel motion")
                 if not ix:
                     assert all((prop(win,"SpaceTome.Motion.Interval") or 0)<=1 for win in (panel,sound,network,layout))
@@ -1827,6 +2006,12 @@ def exercise():
                 assert page_is(1) and rendered(studio,0x236a8e)
                 seq+=1
                 shutil.copyfile(capture_studio(seq),frames/f"{name}-wheel.png")
+                if name=="Desk":
+                    studio_click(44,325)
+                    wait(lambda:rendered(studio,0xed7357),"coral paint well")
+                    studio_click(702,86)
+                    wait(lambda:rendered(studio,0x236a8e),"undo paint well")
+                    print("PASS Desk paint well changes the editor sample and supports undo")
             post_to(studio,0x8000+504,9)
             wait(lambda:page_is(3),"color favorites displayed")
             for name in reversed(APPEARANCES):
@@ -1865,7 +2050,7 @@ def exercise():
         # Hold an unsaved clip draft while committing the host preference.
         post_to(frame,0x8001,50)
         clip=wait(lambda:owned("Clip"),"open collection for live fonts")
-        from clip_station import card_text, metric
+        from clip_station import card_text, metric, snapshot
         clip_text=get_child(clip,503)
         wait(lambda:visible(clip) and card_text(clip,work/'Profile')==body(tags[1]),"initial collection")
         with recording_state(17):
@@ -2043,6 +2228,30 @@ def exercise():
             key(13)
             wait(lambda:not visible(panel) and visible(h),"launch "+term)
             assert owned("Clip")==h and not find("SpaceNotes.Snippets",None)
+        # Use a real independently pinned clipboard with a different host.
+        prefs=suite_theme()
+        prefs["Modules"]["SpaceClip"]={"Mode":"Fixed","Theme":"Desk"}
+        def maple(rgb):
+            # Inside the wooden top rail. Its colour varies slightly with DPI.
+            red,green,blue = rgb>>16, (rgb>>8)&255, rgb&255
+            return red>=210 and red-green>=15 and green-blue>=38 and 82<=blue<=190
+        try:
+            replace_appearance(json.dumps(prefs).encode("utf-8"))
+            launch_collection("文匣")
+            wait(lambda:card_text(h,work/'Profile')==body(tags[1]),"Desk collection")
+            header=snapshot(h,work,11,"desk-collection.png")
+            assert maple(header),hex(header)
+            assert prop(panel,"SpaceTome.Launcher.ThemePaper")==APPEARANCES["Nord"][1]+1
+            post_to(h,0x10)
+            wait(lambda:not visible(h),"hide after Desk collection")
+            launch_collection("剪藏")
+            header=snapshot(h,work,12,"desk-clip.png")
+            assert maple(header),hex(header)
+            post_to(h,0x10)
+            wait(lambda:not visible(h),"hide after Desk history")
+        finally:
+            replace_appearance(original_appearance)
+        print("PASS independent Desk clip and collection with the host still on Nord")
         for term,expected in [("文匣",tags[1]),(tags[1],tags[1]),("重点收藏",tags[1]),("我的收藏",tags[1])]:
             launch_collection(term)
             wait(lambda:card_text(h,work/'Profile')==body(expected),"first collection entry for "+term)
@@ -2169,7 +2378,8 @@ def exercise():
         key(0x77)
         wait(lambda:value("Selected")==2,"remapped Tab after restart")
         expect_prefix(68,17)
-        assert all(cfg()[k]==saved[k] for k in ("Summary","Pins","History","ModuleKeys","PanelKeys","Hotkey","ResumeSeconds"))
+        assert all(cfg()[k]==saved[k] for k in ("Summary","Pins","History","ModuleKeys","PanelKeys","Hotkey","ResumeSeconds","Desk"))
+        assert cfg()["Desk"]==desk, "saved desk survives a resident restart and later writes"
         assert cfg()["ResumeSeconds"]==60
         # Hold the actual shared prefix through its number hint, including a
         # hold longer than the queue timeout. Only the completed gesture ages.

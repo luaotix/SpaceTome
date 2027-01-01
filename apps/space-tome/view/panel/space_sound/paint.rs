@@ -1,4 +1,5 @@
 use super::*;
+use space_theme::Finish;
 
 pub(super) fn draw(c: &Canvas, v: &View) {
     let skin = crate::view::appearance::colors(space_theme::Module::Sound);
@@ -6,7 +7,11 @@ pub(super) fn draw(c: &Canvas, v: &View) {
     let size = st.text_size(11);
     c.block(Box2(0, 0, WIDTH + 1, v.height() + 1), skin.card, 0);
     let divider = v.app_top() - 5;
-    if skin.continuous() {
+    if skin.tactile() {
+        c.instrument(WIDTH, v.height(), v.app_top() - 5, skin.bar);
+        c.finish(Box2(7, divider - 2, WIDTH - 14, 5), Finish::Brass, 2);
+        c.screws(WIDTH, divider);
+    } else if skin.continuous() {
         c.glaze(Box2(0, 0, WIDTH + 1, v.height() + 1), skin, 0);
         c.block(Box2(12, divider, WIDTH - 24, 1), skin.line, 0);
     } else {
@@ -90,7 +95,13 @@ pub(super) fn draw(c: &Canvas, v: &View) {
     }
     let button = |area: Box2, action: Hit, symbol: &str, enabled: bool| {
         let active = enabled && v.hover == Some(action);
-        if active {
+        if skin.tactile() {
+            c.keycap(
+                Box2(area.0 + (area.2 - 22) / 2, 4, 22, 22),
+                if active { Finish::Mint } else { Finish::Ivory },
+                6,
+            );
+        } else if active {
             c.surface(Box2(area.0 + (area.2 - 22) / 2, 5, 22, 22), skin.line, 6);
         }
         preferences::ink(
@@ -154,7 +165,49 @@ fn draw_row(c: &Canvas, v: &View, i: usize, st: &Style) {
     let cy = y + STEP / 2;
     let level = row.level;
     let active = v.selected() == Some(i);
-    if active {
+    if skin.tactile() {
+        let face = Box2(7, y + 1, WIDTH - 14, STEP - 2);
+        c.plate(
+            face,
+            if active {
+                skin.selected
+            } else if master {
+                0xf8dfab
+            } else {
+                skin.card
+            },
+            0xe5c898,
+            5,
+        );
+        let button = Box2(10, cy - 12, 24, 24);
+        if level.muted {
+            c.finish(button, Finish::Amber, 6);
+        } else {
+            c.keycap(button, if master { Finish::Mint } else { Finish::Ivory }, 6);
+        }
+        c.finish(
+            Box2(TRACK - 5, cy - 4, END - TRACK + 10, 9),
+            Finish::Inset,
+            4,
+        );
+        for tick in 0..=20 {
+            let length = if tick % 5 == 0 { 6 } else { 3 };
+            c.surface(
+                Box2(
+                    TRACK + (END - TRACK) * tick / 20,
+                    cy - 6 - length,
+                    1,
+                    length,
+                ),
+                0x896e54,
+                0,
+            );
+        }
+        c.surface(Box2(TRACK - 2, cy + 8, END - TRACK + 5, 6), 0x483924, 2);
+        for x in (0..END - TRACK).step_by(5) {
+            c.block(Box2(TRACK + x, cy + 9, 4, 3), 0x786548, 0);
+        }
+    } else if active {
         c.surface(
             Box2(5, y + 1, WIDTH - 10, STEP - 2),
             if master { skin.selected } else { skin.hover },
@@ -252,7 +305,15 @@ fn draw_row(c: &Canvas, v: &View, i: usize, st: &Style) {
     // travels farther than the user's volume setting.
     let peak = len(v.meters[i]);
     for x in (0..peak).step_by(5) {
-        let color = if x < 122 {
+        let color = if skin.tactile() {
+            if x < 122 {
+                0x59e2ad
+            } else if x < 158 {
+                0xffcf63
+            } else {
+                0xff7954
+            }
+        } else if x < 122 {
             skin.active()
         } else if x < 158 {
             skin.meter_mid()
@@ -268,7 +329,29 @@ fn draw_row(c: &Canvas, v: &View, i: usize, st: &Style) {
     } else {
         (6, 14)
     };
-    c.surface(Box2(TRACK + fill - w / 2, cy - h / 2, w, h), tone, w / 2);
+    if skin.tactile() {
+        let center = TRACK + fill;
+        c.keycap(
+            Box2(center - 7, cy - 11, 14, 18),
+            if master {
+                Finish::Coral
+            } else if active {
+                Finish::Amber
+            } else {
+                Finish::Ivory
+            },
+            4,
+        );
+        for dx in [-4, 0, 4] {
+            c.surface(
+                Box2(center + dx, cy - 7, 1, 10),
+                if dx == 0 { 0x482f23 } else { 0xb98d62 },
+                0,
+            );
+        }
+    } else {
+        c.surface(Box2(TRACK + fill - w / 2, cy - h / 2, w, h), tone, w / 2);
+    }
     preferences::ink(
         c,
         Box2(237, y, 31, STEP),

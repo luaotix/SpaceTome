@@ -134,6 +134,7 @@ fn snippets_refresh_pin_alias_and_removal() {
 impl Index {
     pub(super) fn new(cfg: &Config) -> Self {
         let mut index = Self {
+            fixed: false,
             apps: vec![],
             tools: catalog::tools(crate::view::MODEL.with(|m| m.borrow().modes.split)),
             sites: vec![],
@@ -212,6 +213,9 @@ impl Index {
         }
     }
     pub(super) fn scan(&mut self, cfg: &Config, h: HWND, force: bool) {
+        if self.fixed {
+            return;
+        }
         if !force
             && (self.pending.is_some()
                 || self
@@ -426,6 +430,7 @@ impl State {
             Page::Main if self.home() => {
                 if self.expanded.is_none() {
                     (self.results.rows, self.results.top) = self.quick_rows();
+                    self.align_desk_selection();
                 }
                 self.arrange(false);
                 return;
@@ -465,6 +470,8 @@ impl State {
                         self.results.last = last;
                         self.results.empty = if term.trim().is_empty() {
                             "输入文件名、路径或 Everything 表达式".into()
+                        } else if self.preview.is_some() {
+                            "试用中只搜索示例应用、网站和工具".into()
                         } else if self
                             .client
                             .get_or_insert_with(|| files::Client::start(self.h))
@@ -541,6 +548,7 @@ impl State {
             self.results.selected = self
                 .layout()
                 .vertical(self.results.top, self.count(), n, next);
+            self.desk_follow_selection();
         } else if next && n + 1 == self.count() || !next && n == 0 {
             self.change_page(next, !next);
         } else if next {
@@ -641,6 +649,9 @@ impl State {
             self.fetch(false);
             let r = match self.expanded {
                 Some(Tab::Monitor) => Box2(15, 136, 798, 378),
+                None if self.cfg.show_summary && self.on_desk() => {
+                    self.desk_area(desk::Piece::Summary)
+                }
                 None if self.cfg.show_summary => self.layout().footer.unwrap(),
                 _ => return,
             };
@@ -650,7 +661,7 @@ impl State {
         }
     }
     pub(super) fn fetch(&mut self, force: bool) {
-        if !self.visible {
+        if !self.visible || self.preview.is_some() {
             return;
         }
         // Replies, search results and icons post their own messages. Keep

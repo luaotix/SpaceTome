@@ -11,6 +11,7 @@ const INPUT_FOCUS: u32 = WM_APP + 305;
 const SCAN: u32 = WM_APP + 306;
 pub(super) const QUERY_CHANGED: u32 = WM_APP + 321;
 pub(super) const TIMER: usize = 15;
+pub(super) const DROP_TILES: usize = 19;
 const CONFIG_LOADED: &str = "SpaceTome.Launcher.ConfigLoaded";
 const PAPER: &str = "SpaceTome.Launcher.ThemePaper";
 const MATERIAL: &str = "SpaceTome.Launcher.ThemeMaterial";
@@ -133,7 +134,9 @@ impl Drop for Launcher {
         let mut state = STATE.with(|slot| slot.take());
         if let Some(s) = state.as_mut() {
             crate::activation::cancel(s.h);
+            desk::art::release();
             unsafe {
+                KillTimer(s.h, DROP_TILES);
                 s.dismiss_tip();
                 s.feedback.tip = Default::default();
                 for reg in s.bindings.registered.drain(..) {
@@ -319,12 +322,27 @@ pub(crate) fn open() {
 }
 
 /// One-shot trial of the real launcher. No Frame, services or global hotkeys.
-pub(crate) fn preview_snippets() -> Result<(), String> {
+pub(crate) fn preview(desk: bool) -> Result<(), String> {
     let root = editor::root();
     std::fs::create_dir_all(root.join("Config/SpaceKeys")).map_err(|e| e.to_string())?;
+    if desk {
+        let mut source = space_storage::theme::Source::open(&root, 0);
+        if source.settings().theme != "Desk" {
+            source
+                .update(|s| s.theme = "Desk".into())
+                .map_err(|e| e.to_string())?;
+        }
+    }
     let _drawing = unsafe { space_platform::gdiplus::Startup::new()? };
     let _popup = create(None)?;
     use_state(|s| {
+        if desk {
+            unsafe {
+                DragAcceptFiles(s.h, 0);
+            }
+            s.show_trial();
+            return;
+        }
         s.index.scanned = Some(Instant::now());
         s.index
             .tools
@@ -549,6 +567,9 @@ impl State {
         }
     }
     fn focus_target(&self) -> HWND {
+        if self.decorating() {
+            return self.h;
+        }
         if self.page == Page::Settings {
             if self.native_page.is_some() {
                 editor::edit_target().unwrap_or_else(settings_hwnd)
@@ -648,7 +669,7 @@ impl State {
         self.origin = origin;
         self.resume(None);
     }
-    fn reveal(&mut self, tab: Option<Tab>, options: bool) {
+    pub(super) fn reveal(&mut self, tab: Option<Tab>, options: bool) {
         if !self.modal {
             self.reset_view(options);
             if let Some(tab) = tab {
@@ -719,7 +740,11 @@ impl State {
     }
     fn resume(&mut self, closed: Option<resume::Closed>) {
         // Rebuild cannot move or size the old view before we choose the opening monitor.
+        unsafe {
+            KillTimer(self.h, DROP_TILES);
+        }
         self.visible = false;
+        self.put_desk_away();
         self.refresh_appearance();
         self.blurred = None;
         self.composing = false;
@@ -752,6 +777,7 @@ impl State {
             return;
         }
         self.visible = false;
+        self.put_desk_away();
         self.stop_icons();
         space_platform::gdi::motion::stop(self.h);
         // Preserve navigation, never an armed recorder, destructive prompt
@@ -776,6 +802,16 @@ impl State {
         }
         self.buffer.clear();
         draw::release();
+        // Only a recently used Desk keeps its scaled artwork. Reuse the
+        // configured return interval, up to 30 seconds. One eviction, no poll.
+        let delay = self.cfg.resume_seconds.min(resume::DEFAULT_SECONDS);
+        if !self.is_desk()
+            || delay == 0
+            || !desk::art::park()
+            || unsafe { SetTimer(self.h, DROP_TILES, delay * 1000, None) } == 0
+        {
+            desk::art::release();
+        }
         buffer::release_page();
         print::clear();
         self.change_generation();
@@ -1027,6 +1063,15 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             return 0;
         }
+        WM_TIMER if wp == DROP_TILES => {
+            KillTimer(h, DROP_TILES);
+            use_state(|s| {
+                if !s.visible {
+                    desk::art::release();
+                }
+            });
+            return 0;
+        }
         WM_TIMER if matches!(wp, feedback::NUMBERS | feedback::TIP | feedback::ICONS) => {
             use_state(|s| s.feedback_timer(wp));
             return 0;
@@ -1099,6 +1144,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_CAPTURECHANGED => {
             use_state(|s| {
+                s.desk.dragging = None;
                 s.down = None;
                 s.drag = false;
                 s.drop_at = None;
@@ -1115,6 +1161,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_CANCELMODE => {
             use_state(|s| {
+                if s.desk.dragging.is_some() {
+                    s.cancel_desk_drag();
+                    return;
+                }
                 s.dismiss_tip();
                 if let Some((op, _, _)) = s.down {
                     if s.hits.iter().any(|h| h.icon && h.op == op) {

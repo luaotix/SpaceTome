@@ -53,7 +53,15 @@ impl Painter<'_> {
         } else {
             self.p.paper
         };
-        if on || hot || (i % 2 == 1 && !self.p.continuous()) || self.p.frosted() {
+        if self.p.tactile() {
+            self.c
+                .surface(Box2(r.0 + 3, r.1 + r.3 + 1, r.2 - 6, 1), 0xe4cfae, 0);
+            if on || hot {
+                self.c.plate(r, bg, art::blend(bg, self.p.accent, 0.27), 6);
+                self.c
+                    .surface(Box2(r.0, r.1 + 4, 4, r.3 - 8), self.p.accent, 2);
+            }
+        } else if on || hot || (i % 2 == 1 && !self.p.continuous()) || self.p.frosted() {
             let radius = if r.3 > 40 { 11 } else { 8 };
             if on {
                 self.c

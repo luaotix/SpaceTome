@@ -1,6 +1,7 @@
 //! One click-through surface. All the visible notices are painted together;
 //! the timer only removes expired notices, it never delays a new one.
 use super::*;
+use space_theme::Finish;
 use std::{
     collections::VecDeque,
     mem::size_of,
@@ -89,9 +90,21 @@ impl Stack {
             let ink = if latest { skin.ink } else { skin.soft };
             let surface = if latest { skin.card } else { skin.even };
             let border = if latest { skin.rim } else { skin.line };
-            c.block(Box2(0, y, WIDTH, h), border, 10);
-            c.block(Box2(1, y + 1, WIDTH - 2, h - 2), surface, 9);
-            c.glaze(Box2(1, y + 1, WIDTH - 2, h - 2), skin, 9);
+            if skin.tactile() {
+                // The outside edge touches the window's transparency key.
+                // Keep that edge opaque and bevel only the parts on the paper.
+                c.block(Box2(0, y + 3, WIDTH, h - 3), 0x94633d, 9);
+                c.block(Box2(0, y, WIDTH, h - 3), 0xe2b678, 9);
+                c.block(Box2(1, y + 1, WIDTH - 2, h - 5), surface, 8);
+                c.block(Box2(66, y + 2, 1, h - 7), 0xe7bca1, 0);
+                for x in [8, WIDTH - 8] {
+                    c.finish(Box2(x - 2, y + 5, 5, 5), Finish::Brass, 2);
+                }
+            } else {
+                c.block(Box2(0, y, WIDTH, h), border, 10);
+                c.block(Box2(1, y + 1, WIDTH - 2, h - 2), surface, 9);
+                c.glaze(Box2(1, y + 1, WIDTH - 2, h - 2), skin, 9);
+            }
             let (badge, bg, fg) = match item.kind {
                 Kind::Toggle(key, _) => (
                     key,
@@ -102,9 +115,19 @@ impl Stack {
                 Kind::Warning => ("注意", skin.warning_fill(), skin.warning(0x8c402a)),
             };
             let key = Box2(13, y + (h - 28) / 2, 47, 28);
-            c.block(key, bg, 6);
-            if latest {
-                c.tab_edge(skin, key);
+            if skin.tactile() {
+                let cap = match item.kind {
+                    Kind::Toggle(..) if latest => Finish::Teal,
+                    Kind::Toggle(..) => Finish::Ivory,
+                    Kind::Info => Finish::Mint,
+                    Kind::Warning => Finish::Amber,
+                };
+                c.keycap(Box2(key.0, key.1 - 2, key.2, key.3 + 1), cap, 6);
+            } else {
+                c.block(key, bg, 6);
+                if latest {
+                    c.tab_edge(skin, key);
+                }
             }
             c.text(key, badge, 14, fg, true, true);
             if let Kind::Toggle(_, on) = item.kind {
@@ -117,9 +140,30 @@ impl Stack {
                 } else {
                     (skin.even, skin.soft)
                 };
-                c.block(tag, color, 14);
+                if skin.tactile() {
+                    c.finish(
+                        tag,
+                        if on && latest {
+                            Finish::Mint
+                        } else {
+                            Finish::Inset
+                        },
+                        10,
+                    );
+                    c.finish(
+                        Box2(tag.0 + 6, tag.1 + 10, 7, 7),
+                        if on { Finish::Teal } else { Finish::Coral },
+                        3,
+                    );
+                } else {
+                    c.block(tag, color, 14);
+                }
                 c.text(
-                    tag,
+                    if skin.tactile() {
+                        Box2(tag.0 + 9, tag.1, tag.2 - 9, tag.3)
+                    } else {
+                        tag
+                    },
                     if on { "已开启" } else { "已关闭" },
                     15,
                     text,

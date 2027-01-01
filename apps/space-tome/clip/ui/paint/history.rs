@@ -114,7 +114,36 @@ impl State {
             RULE
         };
         c.hit(b, Op::Select(id));
+        if theme().tactile() {
+            let thickness = if selected || hot { 4 } else { 2 };
+            c.rect(B(x + 1, y + thickness, w, h), 0xd2b187, 9);
+            c.rect(B(x + 1, y + thickness - 1, w - 1, h), 0xf6dab0, 9);
+        }
         c.border(b, if checked { SELECT } else { WHITE }, line, 10);
+        if theme().tactile() {
+            // Keep the folded clip on the paper edge, outside the source,
+            // action buttons and content preview.
+            let index = if self.history.query.shelf.collection() {
+                0
+            } else {
+                1
+            };
+            c.rect(B(x + 12, y - 1, 49, 4), Finish::index(index), 2);
+            if selected || e.rank > 0 || e.star {
+                let cx = x + 17;
+                c.border(B(cx + 3, y - 5, 13, 9), WHITE, RIM, 4);
+                c.finish(
+                    B(cx, y, 19, 7),
+                    if e.star { Finish::Coral } else { Finish::Teal },
+                    2,
+                );
+                c.rect(
+                    B(cx + 4, y + 3, 11, 1),
+                    if e.star { 0xfce8bf } else { 0x9fcac1 },
+                    0,
+                );
+            }
+        }
         if selected {
             c.rect(B(x + 1, y + 12, 3, h - 24), TEAL, 2);
         }

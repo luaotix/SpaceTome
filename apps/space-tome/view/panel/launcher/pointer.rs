@@ -9,18 +9,34 @@ pub(super) fn point(lp: LPARAM) -> POINT {
 }
 impl State {
     pub(in super::super) fn at(&self, x: i32, y: i32) -> Option<&Hit> {
-        self.hits.iter().rev().find(|hit| hit.area.hit(x, y))
+        self.hits.iter().rev().find(|hit| {
+            if let Op::Desk(desk::Action::Pick(id)) = hit.op {
+                if let Some(n) = id.decoration() {
+                    let Box2(l, t, w, h) = hit.area;
+                    if !Box2(l - 20, t - 20, w + 40, h + 40).hit(x, y) {
+                        return false;
+                    }
+                    return self.board().0.get(&id).is_some_and(|p| {
+                        desk::art::Art::collection(n).contains(hit.area, p.turn, x, y)
+                    });
+                }
+            }
+            hit.area.hit(x, y)
+        })
     }
     // Interactions repaint their previous and new target. Hovering a row
     // never hides the keyboard selection. Chart cursors update the values.
     pub(in super::super) fn damage(&self, op: Option<Op>) {
         let Some(op) = op else { return };
-        let dirty = |b: Box2| {
-            let r = Box2(b.0 - 3, b.1 - 3, b.2 + 6, b.3 + 6).rect(self.scale);
-            unsafe {
-                InvalidateRect(self.h, &r, 0);
-            }
-        };
+        if self.on_desk() && self.desk_group().is_some() {
+            // A case spans both rows and the shade underneath. Clipping the
+            // middle of a neighbouring application glyph changes its edge
+            // coverage at fractional DPI. Repaint the complete open layer.
+            self.invalidate();
+            return;
+        }
+        let pad = if self.on_desk() { 32 } else { 3 };
+        let dirty = |b: Box2| self.damage_area(b, pad);
         match op {
             Op::ResetFunction(_) => {
                 dirty(Box2(240, 218, 625, 40));
@@ -46,7 +62,24 @@ impl State {
             }
         }
     }
-    pub(super) fn pointer(&mut self, msg: u32, lp: LPARAM) {
+    pub(in super::super) fn damage_area(&self, b: Box2, pad: i32) {
+        if self.h != 0 {
+            let r = Box2(b.0 - pad, b.1 - pad, b.2 + 2 * pad, b.3 + 2 * pad).rect(self.scale);
+            unsafe {
+                InvalidateRect(self.h, &r, 0);
+            }
+        }
+    }
+    pub(in super::super) fn cancel_desk_drag(&mut self) {
+        self.desk.dragging = None;
+        self.down = None;
+        self.drag = false;
+        unsafe {
+            ReleaseCapture();
+        }
+        self.desk_rehit();
+    }
+    pub(in super::super) fn pointer(&mut self, msg: u32, lp: LPARAM) {
         let pt = point(lp);
         let x = (f64::from(pt.x) / self.scale).floor() as i32;
         let y = (f64::from(pt.y) / self.scale).floor() as i32;
@@ -55,6 +88,14 @@ impl State {
         match msg {
             WM_LBUTTONDOWN => {
                 self.dismiss_tip();
+                if self.on_desk()
+                    && matches!(op, Some(Op::Row(_) | Op::Desk(desk::Action::Interior)))
+                {
+                    // A mouse press takes over a momentary number preview.
+                    // Keep the row under the pointer until button-up.
+                    self.desk.opened = self.desk_group();
+                    self.align_desk_selection();
+                }
                 self.layer(None);
                 if hit.as_ref().is_some_and(|h| h.icon) {
                     self.damage(self.hover);
@@ -71,6 +112,16 @@ impl State {
             WM_MOUSEMOVE => {
                 if op == self.hover {
                     self.feedback.tip.moved(self.h, pt);
+                }
+                if let Some((Op::Desk(desk::Action::Pick(id)), dx, dy)) = self.down {
+                    if self.drag || (x - dx).abs() + (y - dy).abs() >= 6 {
+                        self.drag = true;
+                        self.desk_drag(id, (x - dx, y - dy));
+                        unsafe {
+                            SetCursor(LoadCursorW(0, IDC_SIZEALL));
+                        }
+                        return;
+                    }
                 }
                 if let Some((Op::Slot(group, _), dx, dy)) = self.down {
                     if self.drag || (x - dx).abs() + (y - dy).abs() >= 6 {
@@ -169,6 +220,9 @@ impl State {
                 }
                 if let Some((a, _, _)) = down {
                     if drag {
+                        if matches!(a, Op::Desk(desk::Action::Pick(_))) {
+                            self.desk_drop();
+                        }
                         if let (Op::Slot(group, from), Some((to, _))) = (a, dest) {
                             self.move_slot(group, from, to);
                         }

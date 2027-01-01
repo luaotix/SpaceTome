@@ -12,11 +12,13 @@ use windows_sys::Win32::{
     },
 };
 
+pub type Finish = (super::gdi::Gradient, (u32, u32));
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Colors {
     pub dark: bool,
     pub motion: u8,
     pub wash: Option<super::gdi::Gradient>,
+    pub relief: Option<[Finish; 5]>,
     pub paper: u32,
     pub field: u32,
     pub card: u32,
@@ -70,6 +72,45 @@ unsafe fn brush(dc: HDC, color: u32) -> HBRUSH {
     SetDCBrushColor(dc, rgb(color));
     GetStockObject(DC_BRUSH)
 }
+unsafe fn cap(dc: HDC, area: RECT, (mesh, edges): Finish, radius: i32) {
+    if !super::gdi::bevel(dc, area, mesh, edges, radius) {
+        super::gdi::gradient(dc, area, mesh, radius);
+    }
+}
+unsafe fn paper_edge(dc: HDC, r: RECT, wood: Finish, brass: Finish, unit: i32) {
+    let band = (4 * unit).clamp(5, 10);
+    for edge in [
+        RECT { bottom: 5, ..r },
+        RECT {
+            top: r.bottom - band,
+            ..r
+        },
+        RECT { right: band, ..r },
+        RECT {
+            left: r.right - band,
+            ..r
+        },
+    ] {
+        super::gdi::gradient(dc, edge, wood.0, 0);
+    }
+    for n in 0..6 {
+        let y = (r.bottom * (2 * n + 1)) / 12;
+        let hole = RECT {
+            left: 7 * unit,
+            right: 15 * unit,
+            top: y - 4 * unit,
+            bottom: y + 4 * unit,
+        };
+        cap(dc, hole, wood, 4 * unit);
+        let bar = RECT {
+            left: 0,
+            right: 13 * unit,
+            top: y - 3 * unit,
+            bottom: y + 3 * unit,
+        };
+        cap(dc, bar, brass, 3 * unit);
+    }
+}
 unsafe fn button(item: &DRAWITEMSTRUCT, colors: Colors) {
     let h = item.hwndItem;
     let dc = item.hDC;
@@ -86,19 +127,56 @@ unsafe fn button(item: &DRAWITEMSTRUCT, colors: Colors) {
     } else {
         colors.card
     };
-    FillRect(dc, &r, brush(dc, fill));
-    FrameRect(
-        dc,
-        &r,
-        brush(
+    if let Some([idle, hot, down, ..]) = colors.relief {
+        FillRect(dc, &r, brush(dc, colors.paper));
+        let unit = ((r.bottom - r.top) / 26).clamp(1, 4);
+        let radius = ((r.bottom - r.top) / 4).clamp(3, 24);
+        let face = if has(ODS_SELECTED) {
+            down
+        } else if has(ODS_HOTLIGHT) || has(ODS_FOCUS) {
+            hot
+        } else {
+            idle
+        };
+        r.bottom -= 2 * unit;
+        r.right -= unit;
+        let mut shadow = r;
+        OffsetRect(&mut shadow, unit, 2 * unit);
+        let region = super::gdi::Object::from_raw(CreateRoundRectRgn(
+            shadow.left,
+            shadow.top,
+            shadow.right + 1,
+            shadow.bottom + 1,
+            radius * 2,
+            radius * 2,
+        ));
+        if region.raw() != 0 {
+            FillRgn(dc, region.raw(), brush(dc, colors.line));
+        }
+        if has(ODS_SELECTED) {
+            OffsetRect(&mut r, 0, unit);
+        }
+        cap(dc, r, face, radius);
+        if has(ODS_FOCUS) {
+            let mut focus = r;
+            InflateRect(&mut focus, -4 * unit, -3 * unit);
+            DrawFocusRect(dc, &focus);
+        }
+    } else {
+        FillRect(dc, &r, brush(dc, fill));
+        FrameRect(
             dc,
-            if has(ODS_FOCUS) {
-                colors.strong
-            } else {
-                colors.line
-            },
-        ),
-    );
+            &r,
+            brush(
+                dc,
+                if has(ODS_FOCUS) {
+                    colors.strong
+                } else {
+                    colors.line
+                },
+            ),
+        );
+    }
     let mut text = [0u16; 256];
     let n = GetWindowTextW(h, text.as_mut_ptr(), text.len() as i32);
     let font = SendMessageW(h, WM_GETFONT, 0, 0);
@@ -173,6 +251,10 @@ pub unsafe fn handle(
                 );
             } else if m == WM_ERASEBKGND {
                 super::gdi::motion::stop(h);
+            }
+            if let Some([_, _, _, wood, brass]) = colors.relief {
+                let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(h);
+                paper_edge(dc, r, wood, brass, ((dpi as i32 + 48) / 96).clamp(1, 4));
             }
             Some(1)
         }

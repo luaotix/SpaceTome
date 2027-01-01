@@ -47,6 +47,7 @@ impl State {
             )
     }
     pub(super) fn stop_icons(&mut self) {
+        self.desk.animation = None;
         self.feedback.icons.clear();
         if std::mem::take(&mut self.feedback.ticking) {
             unsafe {
@@ -78,7 +79,8 @@ impl State {
         self.feedback
             .icons
             .retain(|(_, icon)| icon.running() || icon.frame() != icons::Frame::default());
-        let moving = self.feedback.icons.iter().any(|(_, icon)| icon.running());
+        let moving = self.desk.animation.is_some()
+            || self.feedback.icons.iter().any(|(_, icon)| icon.running());
         if moving && !self.feedback.ticking {
             if !space_platform::gdi::motion::allowed()
                 || unsafe { SetTimer(self.h, ICONS, 16, None) } == 0
@@ -98,7 +100,10 @@ impl State {
         if !self.feedback.ticking {
             return;
         }
-        let mut moving = false;
+        if self.desk.advance(now) {
+            self.invalidate()
+        }
+        let mut moving = self.desk.animation.is_some();
         for i in 0..self.feedback.icons.len() {
             let (op, icon) = &mut self.feedback.icons[i];
             if icon.running() {
@@ -117,7 +122,8 @@ impl State {
     }
 
     pub(super) fn number_masks(&self) -> [u32; 2] {
-        if self.display().is_some()
+        if self.decorating()
+            || self.display().is_some()
             || self.page == Page::Settings
             || self.scope == Scope::Google && self.page == Page::Main
         {
@@ -167,9 +173,11 @@ impl State {
     pub(super) fn layer(&mut self, group: Option<usize>) {
         if let Some(g) = group.filter(|&i| i < 2 && self.quick() && self.number_masks()[i] != 0) {
             self.dismiss_tip();
-            if self.feedback.active.is_some() {
-                self.feedback.active = Some(g);
-                self.invalidate();
+            if let Some(previous) = self.feedback.active {
+                if previous != g {
+                    self.feedback.active = Some(g);
+                    self.feedback_changed();
+                }
             } else if let Some((slot, _)) = &mut self.feedback.pending {
                 *slot = g;
             } else {
@@ -189,8 +197,16 @@ impl State {
                 }
             }
             if self.feedback.active.take().is_some() {
-                self.invalidate();
+                self.feedback_changed();
             }
+        }
+    }
+    fn feedback_changed(&mut self) {
+        if self.on_desk() {
+            self.desk.animation = None;
+            self.desk_rehit();
+        } else {
+            self.invalidate();
         }
     }
     pub(super) fn layer_slot(&self) -> Option<usize> {
@@ -203,6 +219,38 @@ impl State {
     }
     pub(super) fn tip_for(&self, op: Op) -> Option<Content> {
         let (label, key) = match op {
+            Op::Desk(desk::Action::Open(0)) => ("最近使用", hotkey::RECENT),
+            Op::Desk(desk::Action::Open(_)) => ("已固定", hotkey::FIXED),
+            Op::Desk(desk::Action::Arrange) => {
+                return Some(
+                    Content::new("布置书桌").detail(if self.desk_draft.is_some() {
+                        "继续上次未完成的布置"
+                    } else {
+                        "移动文具、添加贴纸和小摆件"
+                    }),
+                )
+            }
+            Op::Desk(desk::Action::Pick(id)) if id.decoration().is_some() => {
+                return Some(
+                    Content::new(desk::COLLECTION[id.decoration()?].1)
+                        .detail("拖动摆放，左右键旋转，Delete 移除"),
+                )
+            }
+            Op::Desk(desk::Action::Pick(_)) => {
+                return Some(
+                    Content::new("拖动摆放").detail("拖到另一件文具中心，两边都放得下就会交换位置"),
+                )
+            }
+            Op::Desk(desk::Action::Add(id)) => {
+                return Some(Content::new(desk::COLLECTION[id.decoration()?].1))
+            }
+            Op::Tab(Tab::Tools) if self.on_desk() => return Some(Content::new("全部工具")),
+            Op::Command(id) if self.on_desk() => {
+                return Some(
+                    Content::new(catalog::title(id))
+                        .keys(catalog::shortcut(id).unwrap_or_default()),
+                )
+            }
             Op::Row(i) | Op::Filter(i) => {
                 let mut tip = if self.page == Page::History {
                     Content::new(self.cfg.history.get(i)?)
@@ -285,6 +333,15 @@ impl State {
         if k != prefs::NONE {
             tip.keys = k.label();
         }
+        if self.on_desk() {
+            tip = match op {
+                Op::Settings => tip.detail("左键打开设置，右键切换主题"),
+                Op::Desk(desk::Action::Open(_)) if !tip.keys.is_empty() => {
+                    tip.detail("按住显示编号，接数字键直接打开")
+                }
+                _ => tip,
+            };
+        }
         Some(tip)
     }
     pub(super) fn arm_tip(&mut self) {
@@ -353,6 +410,7 @@ impl State {
                 .rim()
                 .level(),
             wash: p.surface(0),
+            paper: p.tactile(),
             key_bg: p.selected,
             key_ink: p.strong,
         }
@@ -384,6 +442,6 @@ impl State {
             return;
         }
         self.feedback.active = self.feedback.pending.take().map(|v| v.0);
-        self.invalidate();
+        self.feedback_changed();
     }
 }

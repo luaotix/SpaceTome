@@ -71,6 +71,82 @@ impl Dib {
     pub(super) fn raw(&self) -> HDC {
         self.dc.raw()
     }
+    pub(super) fn copy(&self, target: HDC, x: i32, y: i32) {
+        unsafe {
+            BitBlt(
+                target,
+                x,
+                y,
+                self.width,
+                self.height,
+                self.raw(),
+                0,
+                0,
+                SRCCOPY,
+            );
+        }
+    }
+    pub(super) fn halftone(&self) {
+        unsafe {
+            SetStretchBltMode(self.raw(), HALFTONE);
+            SetBrushOrgEx(self.raw(), 0, 0, std::ptr::null_mut());
+        }
+    }
+    /// Resample an immutable premultiplied tile for a smaller view.
+    /// Only unlabelled object tiles created by pixels() are used here.
+    pub(super) fn thumbnail(
+        &self,
+        renderer: space_platform::gdiplus::TileRenderer<'_>,
+        width: i32,
+        height: i32,
+    ) -> Option<Self> {
+        let src = unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts(
+                self.bits.cast::<u8>(),
+                self.width as usize * self.height as usize * 4,
+            )
+        };
+        let mut drawn = false;
+        let result = Self::pixels(width, height, |out| {
+            drawn = renderer.render_tile(
+                out,
+                width,
+                (src, self.width, self.height),
+                RECT {
+                    left: 0,
+                    top: 0,
+                    right: width,
+                    bottom: height,
+                },
+                0.,
+            );
+        });
+        result.filter(|_| drawn)
+    }
+    pub(super) fn composite(&self, target: HDC, x: i32, y: i32) {
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as _,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as _,
+        };
+        unsafe {
+            GdiAlphaBlend(
+                target,
+                x,
+                y,
+                self.width,
+                self.height,
+                self.raw(),
+                0,
+                0,
+                self.width,
+                self.height,
+                blend,
+            );
+        }
+    }
 }
 
 impl Buffer {

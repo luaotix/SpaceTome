@@ -190,6 +190,15 @@ impl State {
         if hot {
             c.surface(Box2(5, y + 2, width - 10, ROW - 4), bg, 10);
         }
+        if skin.tactile() {
+            c.surface(Box2(8, 0, 1, ROW + GAP), 0xd09675, 0);
+            c.surface(Box2(10, y + ROW - 2, width - 14, 1), skin.paper, 0);
+            c.finish(
+                Box2(4, y + ROW / 2 - 4, 9, 9),
+                space_theme::Finish::Brass,
+                4,
+            );
+        }
         let center = y + ROW / 2;
         let style = style();
         let mut title = self.title(id);
@@ -220,11 +229,24 @@ impl State {
                 let width = (font * 2 + 35).max(65);
                 let height = (font + 11).max(26);
                 end = right - width;
-                c.surface(
-                    Box2(end, center - height / 2, width, height),
-                    if hot { skin.card } else { fill },
-                    height / 2,
-                );
+                let button = Box2(end, center - height / 2, width, height);
+                if skin.tactile() {
+                    c.keycap(
+                        button,
+                        if resume {
+                            space_theme::Finish::Amber
+                        } else {
+                            space_theme::Finish::Mint
+                        },
+                        8,
+                    );
+                } else {
+                    c.surface(
+                        Box2(end, center - height / 2, width, height),
+                        if hot { skin.card } else { fill },
+                        height / 2,
+                    );
+                }
                 if resume {
                     c.solid(color, |brush| {
                         let _brush = Selection::select(dc, brush);

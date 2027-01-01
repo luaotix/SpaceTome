@@ -29,6 +29,7 @@ pub struct Style<'a> {
     pub size: i32,
     pub bold: bool,
     pub surface: u32,
+    pub paper: bool,
     pub motion: u8,
     pub wash: Option<crate::gdi::Gradient>,
     pub border: u32,

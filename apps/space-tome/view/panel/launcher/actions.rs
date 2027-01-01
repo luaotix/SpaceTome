@@ -137,7 +137,13 @@ pub(crate) unsafe fn paint_menu(msg: u32, lp: isize) -> bool {
                 space_platform::gdi::menu_background(dc, r, stops);
                 SetViewportOrgEx(dc, r.left, r.top, std::ptr::null_mut());
             }
-            if hot {
+            if p.tactile() {
+                c.surface(Box2(7, 0, 1, 37), 0xd99c85, 0);
+                c.surface(Box2(9, 35, width - 10, 1), p.paper, 0);
+                if hot {
+                    c.keycap(Box2(9, 2, width - 13, 31), space_theme::Finish::Mint, 5);
+                }
+            } else if hot {
                 c.surface(Box2(4, 2, width - 8, 32), p.hover, 7)
             }
             label(
@@ -174,7 +180,11 @@ impl State {
         self.refresh();
     }
     fn escape(&mut self) {
-        if self.picker.take().is_some() {
+        if self.decorating() {
+            self.desk_action(desk::Action::Cancel);
+        } else if self.desk_group().is_some() {
+            self.desk_action(desk::Action::Close);
+        } else if self.picker.take().is_some() {
             self.refresh();
         } else if self.page == Page::History {
             self.perform(Op::ToggleHistory);
@@ -228,6 +238,23 @@ impl State {
         self.arrange(false);
     }
     fn command(&mut self, id: u16) {
+        if self.preview.is_some()
+            && !matches!(
+                id,
+                catalog::SETTINGS
+                    | catalog::MACHINE
+                    | catalog::DASHBOARD
+                    | catalog::EXPAND
+                    | catalog::RUN_STATE
+                    | view::APPEARANCE
+            )
+        {
+            let label = self
+                .tool(id)
+                .map(|row| row.name.clone())
+                .unwrap_or_else(|| "功能模块".into());
+            return self.preview_target(&label);
+        }
         match id {
             catalog::CLIP
             | catalog::CLIP_EMOJI
@@ -315,6 +342,15 @@ impl State {
         self.persist();
     }
     fn launch(&mut self, row: Row) {
+        if self.preview.is_some() && !matches!(row.source, Source::Tool(_)) {
+            // Model a successful launch in the trial's own history. The next
+            // visit to the card case should pick up the item just selected.
+            self.opened(&row);
+            self.desk.opened = None;
+            self.main_page(None);
+            self.preview_target(&row.name);
+            return;
+        }
         let path = match row.source {
             Source::SnippetTag { id, .. } => {
                 let target = self.previous;
@@ -349,6 +385,9 @@ impl State {
         self.dispatch(row.path.clone(), true, None, "无法定位此项");
     }
     fn copy(&mut self, row: &Row) {
+        if self.preview.is_some() {
+            return self.preview_target(&row.name);
+        }
         if let Some(data) = clipboard::Data::text(&row.path) {
             if let Some(clip) = clipboard::Opened::new(self.h) {
                 if clip.empty() && clip.put(data) {
@@ -420,6 +459,9 @@ impl State {
         }
         if self.cfg.recent.contains(&row.id) {
             actions.push((7, "从最近使用移除"));
+        }
+        if self.preview.is_some() {
+            actions.retain(|(id, _)| matches!(id, 1 | 2 | 7));
         }
         self.ask(interaction::Prompt::Context(row, actions));
     }
@@ -522,6 +564,9 @@ impl State {
         self.track(returning, |s| s.apply(op));
     }
     fn apply(&mut self, op: Op) {
+        if self.preview.is_some() && trial::external(op) {
+            return self.preview_target("完整设置");
+        }
         if matches!(op, Op::PrefixPart(_) | Op::TogglePrefix | Op::ApplyPrefix) {
             self.edit_prefix(op);
             return;
@@ -538,6 +583,7 @@ impl State {
         }
         self.notice.clear();
         match op {
+            Op::Desk(action) => self.desk_action(action),
             Op::Back => self.escape(),
             Op::Settings => self.enter_settings(Section::Dashboard, 0),
             Op::Theme => {
@@ -571,7 +617,13 @@ impl State {
                 self.refresh();
                 self.results.selected = i.min(self.count().saturating_sub(1));
             }
-            Op::ToggleExpand => self.main_page(self.expanded.is_none().then_some(Tab::Today)),
+            Op::ToggleExpand => {
+                let flip = self.on_desk();
+                self.main_page(self.expanded.is_none().then_some(Tab::Today));
+                if flip {
+                    self.animate_desk(desk::Event::Page)
+                }
+            }
             Op::Tab(t) => self.main_page(Some(t)),
             Op::Figure(i) => self.command(if i == 3 {
                 catalog::WRITING
@@ -655,6 +707,43 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct HeldSpace {
+    key: u16,
+    chord: u32,
+    at: Instant,
+    used: bool,
+}
+impl HeldSpace {
+    fn tap(self, delay: u32) -> bool {
+        self.chord == prefs::SPACE && !self.used && self.at.elapsed().as_millis() < delay as u128
+    }
+}
+
+#[test]
+fn releasing_ctrl_first_cannot_convert_the_trial_prefix_to_a_space_tap() {
+    let mut s = State::new(0, [0; 5], None);
+    s.preview = Some(String::new());
+    s.theme = "Desk".into();
+    assert!(s.paused_pick(VK_SPACE, true, 2, false));
+    assert!(!s.paused_pick(
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_LCONTROL,
+        false,
+        0,
+        false
+    ));
+    let held = s.paused_space.unwrap();
+    assert_eq!(held.chord, s.number_masks()[1]);
+    assert!(!held.tap(u32::MAX));
+    assert!(s.paused_pick(VK_SPACE, false, 0, false));
+    assert!(s.paused_space.is_none());
+    assert!(s.paused_pick(VK_SPACE, true, 0, false));
+    assert!(s.paused_space.unwrap().tap(u32::MAX));
+    assert!(s.paused_pick(VK_ESCAPE, true, 0, false));
+    assert!(!s.paused_space.unwrap().tap(u32::MAX));
+    assert!(s.paused_pick(VK_SPACE, false, 0, false));
+}
+
 #[test]
 fn space_confirmation_only_on_an_empty_quick_grid() {
     let mut s = State::new(0, [0; 5], None);
@@ -699,8 +788,19 @@ fn space_confirmation_only_on_an_empty_quick_grid() {
 
 impl State {
     pub(super) fn quick_selection(&self) -> Option<Op> {
-        (self.quick() && self.picker.is_none() && self.results.selected < self.results.rows.len())
-            .then_some(Op::Row(self.results.selected))
+        if self.on_desk()
+            && self
+                .desk
+                .opened
+                .is_some_and(|g| self.desk_rows(g).is_empty())
+        {
+            return Some(Op::Browse(Page::All));
+        }
+        (self.quick()
+            && !self.decorating()
+            && self.picker.is_none()
+            && self.results.selected < self.results.rows.len())
+        .then_some(Op::Row(self.results.selected))
     }
 
     // Just like Enter, use the keyboard selection, never the pointer hover.
@@ -718,7 +818,7 @@ impl State {
         // An external candidate window can precede WM_IME_STARTCOMPOSITION.
         // Preserve the normal space/third-candidate output only for that IME.
         if !space_storage::isolated_station() && crate::native::is_composing(self.h) {
-            if !disabled() && unsafe { GetForegroundWindow() } == self.h {
+            if self.preview.is_none() && !disabled() && unsafe { GetForegroundWindow() } == self.h {
                 if let Err(error) = space_keys::output::chord(if third { "3" } else { "Space" }) {
                     self.error(&error);
                 }
@@ -732,12 +832,22 @@ impl State {
     // Resolve the same tap on release. Replayed text is never a command.
     fn paused_pick(&mut self, vk: u16, down: bool, mods: u32, repeat: bool) -> bool {
         let masks = self.number_masks();
-        if let Some((prefix, at, used)) = self.paused_space {
-            if vk == prefix {
+        // A standalone preview has no keyboard hook. Use physical key events
+        // only while its own search box has focus, including Ctrl + Space.
+        let preview = self.preview.is_some();
+        let chord = if preview {
+            prefs::SPACE | mods
+        } else {
+            prefs::SPACE
+        };
+        if let Some(held) = self.paused_space {
+            // Keep the original chord until its prefix is released. In
+            // particular Ctrl-up can precede Space-up in the trial.
+            if vk == held.key {
                 if !down {
                     self.paused_space = None;
                     self.layer(None);
-                    if !used && at.elapsed().as_millis() < self.cfg.number_delay as u128 {
+                    if held.tap(self.cfg.number_delay) {
                         if self.quick_selection().is_some() {
                             if mods == 0 {
                                 self.confirm_space(false);
@@ -749,12 +859,11 @@ impl State {
                 }
                 return true;
             }
-            if let (Some(pos), Some(group)) = (
-                keys::digit(vk),
-                masks.iter().position(|&m| m == prefs::SPACE),
-            ) {
-                if down && !repeat && !used {
-                    self.paused_space = Some((prefix, at, true));
+            if let (Some(pos), Some(group)) =
+                (keys::digit(vk), masks.iter().position(|&m| m == held.chord))
+            {
+                if down && !repeat && !held.used {
+                    self.paused_space = Some(HeldSpace { used: true, ..held });
                     self.choose_number(group, pos);
                 }
                 return true;
@@ -762,31 +871,32 @@ impl State {
             if down {
                 self.layer(None);
                 if vk == VK_ESCAPE {
-                    self.paused_space = Some((prefix, at, true));
+                    self.paused_space = Some(HeldSpace { used: true, ..held });
                     return true;
                 }
                 self.paused_space = None;
-                if !used
-                    && self.quick_selection().is_none()
-                    && at.elapsed().as_millis() < self.cfg.number_delay as u128
-                {
+                if held.tap(self.cfg.number_delay) && self.quick_selection().is_none() {
                     self.insert_space();
                 }
             }
         } else if (vk == VK_SPACE || vk == VK_F13 && MODEL.with(|m| m.borrow().modes.split))
             && down
             && !repeat
-            && mods == 0
-            && disabled()
+            && ((mods == 0 && (preview || disabled())) || (preview && masks.contains(&chord)))
         {
-            let group = masks.iter().position(|&m| m == prefs::SPACE);
+            let group = masks.iter().position(|&m| m == chord);
             let confirm = self.quick_selection().is_some();
             if confirm && !space_storage::isolated_station() && crate::native::is_composing(self.h)
             {
                 return false;
             }
             if group.is_some() || confirm {
-                self.paused_space = Some((vk, Instant::now(), false));
+                self.paused_space = Some(HeldSpace {
+                    key: vk,
+                    chord,
+                    at: Instant::now(),
+                    used: false,
+                });
                 self.layer(group);
                 return true;
             }
@@ -804,6 +914,7 @@ impl State {
         let n = self.count();
         if n != 0 {
             self.results.selected = (self.results.selected + if next { 1 } else { n - 1 }) % n;
+            self.desk_follow_selection();
         }
         self.invalidate();
     }
@@ -811,6 +922,9 @@ impl State {
         self.input(self.edits[0]);
     }
     pub(super) fn key(&mut self, vk: u16, down: bool, repeat: bool) -> bool {
+        if self.decorating() {
+            return down && self.desk_key(vk, repeat);
+        }
         if self.composing || vk == VK_PROCESSKEY {
             return false;
         }
@@ -917,6 +1031,12 @@ impl State {
                 };
                 op
             }
+            Some(hotkey::OPEN) if self.on_desk() => {
+                let Some(op) = self.quick_selection() else {
+                    return true;
+                };
+                op
+            }
             Some(hotkey::OPEN) => Op::Row(self.results.selected),
             Some(id @ (hotkey::LOCATE | hotkey::COPY_PATH))
                 if self.file_mode && self.picker.is_none() =>
@@ -977,6 +1097,7 @@ impl State {
                     } else {
                         (self.results.selected + 1).min(self.count().saturating_sub(1))
                     };
+                    self.desk_follow_selection();
                     self.invalidate();
                     return true;
                 }

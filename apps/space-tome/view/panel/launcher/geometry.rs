@@ -13,6 +13,7 @@ impl State {
         };
         let height = if self.home() {
             match self.expanded {
+                None if self.on_desk() => desk::HEIGHT,
                 None => self.layout().height,
                 Some(_) => 640,
             }
@@ -32,6 +33,8 @@ impl State {
                 896
             } else if self.expanded.is_some() {
                 828
+            } else if self.is_desk() {
+                desk::width(self.layout())
             } else {
                 self.layout().width
             },
@@ -39,8 +42,14 @@ impl State {
         )
     }
     pub(super) fn arrange(&mut self, opening: bool) {
+        self.position_panel(opening, true);
+    }
+    fn position_panel(&mut self, opening: bool, refresh_data: bool) {
         if !self.visible {
             return;
+        }
+        if !self.on_desk() {
+            self.put_desk_away();
         }
         self.dismiss_tip();
         unsafe {
@@ -143,8 +152,10 @@ impl State {
             self.glass
                 .style(self.h, draw::palette(&self.theme).frosted(), unit(19));
             self.arrange_edits();
-            self.sync_readout();
-            self.fetch(false);
+            if refresh_data {
+                self.sync_readout();
+                self.fetch(false);
+            }
             self.hits = self.render(0);
             self.publish_focus();
             self.invalidate();
@@ -154,6 +165,10 @@ impl State {
     // request, move the panel, or dismiss a currently shown layered hint.
     pub(super) fn recolor(&mut self) {
         if !self.visible {
+            return;
+        }
+        if self.dimensions() != self.dimensions {
+            self.position_panel(false, false);
             return;
         }
         unsafe {
@@ -284,6 +299,10 @@ impl State {
                 },
             ));
             self.form_fields(&mut fields);
+        } else if self.decorating() {
+            // The collection shelf temporarily replaces the search paper.
+        } else if self.is_desk() {
+            fields[0] = Some((Box2(109, 24, self.dimensions.0 - 413, 40), query_hint));
         } else {
             let width = if self.query.is_empty() && pal.art == space_theme::Art::Hills {
                 271

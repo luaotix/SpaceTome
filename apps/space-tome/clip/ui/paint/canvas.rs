@@ -53,6 +53,21 @@ impl Canvas {
             _ => c,
         }
     }
+    pub(super) fn finish(&self, b: B, surface: Finish, radius: i32) {
+        if self.dc == 0 {
+            return;
+        }
+        if surface == Finish::Maple && radius == 0 {
+            space_platform::gdi::texture(self.dc, b.rect(self.s), Finish::veneer());
+            return;
+        }
+        let r = b.rect(self.s);
+        let px = (self.s * radius as f64).round() as i32;
+        if !space_platform::gdi::bevel(self.dc, r, surface.mesh(), surface.edges(), px) {
+            self.rect(b, surface.edges().1, radius);
+            space_platform::gdi::gradient(self.dc, r, surface.mesh(), px);
+        }
+    }
     pub(super) fn rect(&self, b: B, color: u32, r: i32) {
         if self.dc == 0 || b.2 <= 0 || b.3 <= 0 {
             return;
@@ -316,7 +331,23 @@ impl Canvas {
     }
     pub(super) fn button(&mut self, area: B, op: Op, t: &str, main: bool) {
         let hot = self.hit(area, op);
-        if main {
+        if self.palette.tactile() {
+            self.rect(B(area.0 + 1, area.1 + 2, area.2, area.3), RULE, 8);
+            self.finish(
+                area,
+                if main {
+                    Finish::Teal
+                } else if hot {
+                    Finish::Mint
+                } else {
+                    Finish::Ivory
+                },
+                8,
+            );
+            if main && hot {
+                self.rect(B(area.0 + 10, area.1 + 2, area.2 - 20, 2), SELECT, 1);
+            }
+        } else if main {
             self.rect(area, if hot { TEAL } else { PRIMARY }, 8);
         } else {
             self.border(area, if hot { SELECT } else { WHITE }, RULE, 8);

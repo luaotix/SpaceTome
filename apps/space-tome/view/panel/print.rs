@@ -212,7 +212,22 @@ fn plot(c: &Canvas, input: Input, palette: launcher::Palette, hour: Option<usize
             });
         }
         let layer = layers[slot].as_ref().unwrap();
-        BitBlt(c.dc, r.left, r.top, w, h, layer.pixels.raw(), 0, 0, SRCCOPY);
+        let margin = if palette.tactile() {
+            (16. * c.s).round() as i32
+        } else {
+            0
+        };
+        BitBlt(
+            c.dc,
+            r.left + margin,
+            r.top,
+            w - 2 * margin,
+            h,
+            layer.pixels.raw(),
+            margin,
+            0,
+            SRCCOPY,
+        );
     });
     if let Some(hour) = hour {
         cursor(c, input, hour, palette);
@@ -306,6 +321,29 @@ impl Print {
         p
     }
     fn sky(&mut self) {
+        if self.palette.tactile() {
+            // Half an hour per square. Draw with the plot so a cursor or
+            // change of DPI reuses exactly the same alignment as the series.
+            let sq = STEP * 0.5;
+            for py in 0..self.height {
+                let y = (py as f64 + 0.5) / self.sy;
+                let horizontal = (y - BASELINE[0] + 0.5 / self.sy).rem_euclid(sq) < 1. / self.sy;
+                for px in 0..self.width {
+                    let x = (px as f64 + 0.5) / self.sx;
+                    let slot = x - MARGIN + 0.5 / self.sx;
+                    let vertical = slot.rem_euclid(sq) < 1. / self.sx;
+                    let major = slot.rem_euclid(6. * STEP) < 1. / self.sx;
+                    self.pixels[py * self.width + px] = if major {
+                        0xc4d7ce
+                    } else if horizontal || vertical {
+                        0xe3e8db
+                    } else {
+                        0xfff9e9
+                    };
+                }
+            }
+            return;
+        }
         let sun = self
             .input
             .minute
@@ -473,7 +511,7 @@ impl Print {
         } else {
             (0x399381, 0x086257)
         };
-        let cap = if self.palette.continuous() {
+        let cap = if self.palette.continuous() || self.palette.tactile() {
             mix(self.palette.paper, crest, if avg { 0.09 } else { 0.35 })
         } else if avg {
             mix(self.palette.paper, tint, 0.34)
@@ -499,7 +537,10 @@ impl Print {
             } else {
                 1.
             };
-            let strength = emphasis * falloff * (0.12 + 0.88 * high);
+            let strength = emphasis
+                * falloff
+                * (0.12 + 0.88 * high)
+                * if self.palette.tactile() { 0.32 } else { 1. };
             let scale = 511. / (self.sy * depth);
             let start = (y * self.sy).round() as usize;
             for py in start..self.height {
@@ -511,7 +552,7 @@ impl Print {
             if avg {
                 continue;
             }
-            let ridges = if self.palette.continuous() {
+            let ridges = if self.palette.continuous() || self.palette.tactile() {
                 1
             } else {
                 last.len()

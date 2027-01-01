@@ -290,7 +290,7 @@ impl Image {
             let pixels =
                 unsafe { std::slice::from_raw_parts_mut(bits.cast::<u32>(), (w * h) as usize) };
             let mut image = Surface { pixels, stride: w };
-            image.card(card, p(10), shadow, style);
+            image.card(card, if style.paper { p(4) } else { p(10) }, shadow, style);
             let mut key_x = if inline { x + inner_w - key_w } else { x };
             let key_y = if inline {
                 y + (head_h - key_h) / 2
@@ -415,7 +415,17 @@ impl Surface<'_> {
         {
             for (x, pixel) in row.iter_mut().enumerate() {
                 let d = distance(r, x as _, y as _, radius);
-                let base = if style.wash.is_some() {
+                let base = if style.paper {
+                    let u = (x as i32 - r.left) as f32 / style.scale as f32;
+                    let v = (r.bottom - y as i32) as f32 / style.scale as f32;
+                    if u >= 5. && u < 6.0 {
+                        mix(style.border, 0xba5741, 0.41)
+                    } else if v < 3.0 {
+                        mix(style.surface, style.border, 0.40)
+                    } else {
+                        style.surface
+                    }
+                } else if style.wash.is_some() {
                     *pixel & 0xffffff
                 } else {
                     style.surface
@@ -440,7 +450,18 @@ impl Surface<'_> {
         for y in r.top..r.bottom {
             for x in r.left..r.right {
                 let d = distance(r, x, y, radius);
-                let c = mix(style.key_bg, border, d + edge + 0.5);
+                let key = if style.paper {
+                    let h = (r.bottom - r.top) as f32;
+                    let t = (y - r.top) as f32 / h;
+                    if t > 0.84 {
+                        mix(style.key_bg, style.border, 0.48)
+                    } else {
+                        mix(style.key_bg, 0xfffdf1, 0.53 * (1. - t))
+                    }
+                } else {
+                    style.key_bg
+                };
+                let c = mix(key, border, d + edge + 0.5);
                 let dst = &mut self.pixels[(y * self.stride + x) as usize];
                 *dst = 0xff000000 | mix(*dst & 0xffffff, c, 0.5 - d);
             }

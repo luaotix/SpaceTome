@@ -603,11 +603,16 @@ pub fn run() -> Result<ExitCode, String> {
                 ExitCode::FAILURE
             });
         }
-        [arg] if arg == "--wenxia-preview" && !space_storage::installed() => {
+        [arg]
+            if matches!(arg.as_str(), "--wenxia-preview" | "--desk-preview")
+                && !space_storage::installed() =>
+        {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             let root = space_storage::prepare(exe.parent().unwrap()).map_err(|e| e.to_string())?;
+            let desk = arg == "--desk-preview";
+            let root = if desk { root.join("Desk") } else { root };
             view::panel::configure(&root);
-            view::panel::launcher::preview_snippets()?;
+            view::panel::launcher::preview(desk)?;
             return Ok(ExitCode::SUCCESS);
         }
         [a, flags @ ..]

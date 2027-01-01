@@ -1,5 +1,6 @@
 //! SpaceTome 操作表. Keyboard groups follow the action catalogue in view.rs.
 use super::*;
+use space_theme::Finish;
 
 mod overview;
 
@@ -28,7 +29,14 @@ pub(crate) fn pick(x: i32, y: i32) -> Option<usize> {
 pub(super) fn draw(c: &mut Canvas, m: &Model) {
     let skin = crate::view::appearance::colors(space_theme::Module::Guide);
     c.block(Box2(0, 0, WIDTH, height(m.guide)), skin.paper, 0);
-    if skin.continuous() {
+    if skin.tactile() {
+        let h = height(m.guide);
+        c.finish(Box2(0, 0, WIDTH, h), Finish::Maple, 0);
+        c.block(Box2(7, 8, WIDTH - 14, h - 13), 0x935c36, 10);
+        c.block(Box2(6, 5, WIDTH - 13, h - 14), skin.paper, 10);
+        c.block(Box2(10, 8, WIDTH - 20, 53), skin.card, 8);
+        c.block(Box2(19, 61, WIDTH - 38, 2), skin.line, 1);
+    } else if skin.continuous() {
         c.glaze(Box2(0, 0, WIDTH, height(m.guide)), skin, 0);
         c.block(Box2(18, 63, WIDTH - 36, 1), skin.line, 0);
     } else {
@@ -37,14 +45,25 @@ pub(super) fn draw(c: &mut Canvas, m: &Model) {
     c.text(
         Box2(19, 7, 210, 50),
         "SpaceTome 操作表",
-        17,
+        if skin.tactile() { 16 } else { 17 },
         skin.ink,
         true,
         false,
     );
     for (i, Page(title, ..)) in pages().iter().enumerate() {
         let selected = m.guide == i;
-        if selected {
+        if skin.tactile() {
+            c.keycap(
+                tab(i),
+                if selected {
+                    Finish::Mint
+                } else {
+                    Finish::Ivory
+                },
+                7,
+            );
+            c.block(Box2(tab(i).0 + 7, 21, 5, 20), Finish::index(i), 2);
+        } else if selected {
             if !skin.continuous() {
                 c.block(tab(i), skin.even, 8);
             }
@@ -69,6 +88,17 @@ pub(super) fn draw(c: &mut Canvas, m: &Model) {
     );
     let Page(_, render, _) = pages()[m.guide];
     render(c, m);
+    if skin.tactile() && m.guide != 3 {
+        let start = if m.guide == 0 { 157 } else { 82 };
+        c.block(
+            Box2(467, start, 6, height(m.guide) - start - 20),
+            skin.line,
+            3,
+        );
+        for y in (start + 35..height(m.guide) - 35).step_by(92) {
+            c.ring(470, y);
+        }
+    }
 }
 
 fn space_key(id: u8) -> String {
@@ -81,6 +111,15 @@ fn space_key(id: u8) -> String {
 }
 fn heading(c: &mut Canvas, x: i32, y: i32, title: &str, tag: &str) {
     let skin = crate::view::appearance::colors(space_theme::Module::Guide);
+    if skin.tactile() {
+        let width = (title.chars().count() as i32 * 20 + 25)
+            .clamp(106, if tag.is_empty() { 394 } else { 182 });
+        c.block(
+            Box2(x - 4, y + 3, width, 23),
+            Finish::index(((x + y) / 37) as usize),
+            4,
+        );
+    }
     c.block(Box2(x, y + 6, 4, 17), skin.strong, 2);
     c.text(
         Box2(x + 10, y, if tag.is_empty() { 397 } else { 170 }, 29),
@@ -200,7 +239,11 @@ fn shortcuts(c: &mut Canvas, m: &Model) {
                 (true, 10) => "Ctrl＋上 / 下，逐字 ← / →",
                 _ => value,
             };
-            c.block(Box2(x, y, 131, h), skin.even, 5);
+            if skin.tactile() {
+                c.keycap(Box2(x, y, 131, h - 1), Finish::Ivory, 5);
+            } else {
+                c.block(Box2(x, y, 131, h), skin.even, 5);
+            }
             c.text(
                 Box2(x, y, 131, h),
                 if key_text.is_empty() {

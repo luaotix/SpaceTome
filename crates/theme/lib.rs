@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 //! Native suite theme contract. No window handles, files, or platform callbacks here.
+mod finish;
 pub mod icons;
 mod palette;
 #[cfg(feature = "artwork")]
 mod panorama;
+pub use finish::Finish;
 pub use palette::{mix, Mesh, Palette};
 #[cfg(feature = "artwork")]
-pub use panorama::{Exposure, Framing, Panorama};
+pub use panorama::{stretch_layer, stretch_texture, Exposure, Framing, Panorama};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -41,6 +43,7 @@ impl Raster {
 pub enum Material {
     Solid,
     Frosted,
+    Stationery,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Art {
@@ -50,6 +53,7 @@ pub enum Art {
     Plain,
     Lake,
     Snow,
+    Desktop,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +84,9 @@ impl Motion {
 pub struct Effects {
     pub panorama: bool,
     pub rim: bool,
+    /// Physical objects replace the fixed home rows. Their motion is
+    /// driven entirely by input, even when background animation is off.
+    pub objects: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
@@ -98,6 +105,7 @@ const fn theme(id: &'static str, name: &'static str, available: bool, palette: P
         effects: Effects {
             panorama: false,
             rim: false,
+            objects: false,
         },
     }
 }
@@ -107,6 +115,7 @@ pub static THEMES: &[Theme] = &[
         effects: Effects {
             panorama: true,
             rim: true,
+            objects: false,
         },
         ..theme("Nord", "Nord 深色", true, palette::NORD)
     },
@@ -117,6 +126,7 @@ pub static THEMES: &[Theme] = &[
         effects: Effects {
             panorama: true,
             rim: true,
+            objects: false,
         },
         ..theme("Senyu", "森屿", true, palette::SENYU)
     },
@@ -124,8 +134,17 @@ pub static THEMES: &[Theme] = &[
         effects: Effects {
             panorama: true,
             rim: true,
+            objects: false,
         },
         ..theme("NordLight", "Nord 浅色", true, palette::NORD_LIGHT)
+    },
+    Theme {
+        effects: Effects {
+            panorama: false,
+            rim: false,
+            objects: true,
+        },
+        ..theme("Desk", "方寸书桌", true, palette::DESK)
     },
 ];
 pub fn available() -> impl Iterator<Item = &'static Theme> {
@@ -505,6 +524,12 @@ mod tests {
         assert_eq!(search("Light 玻璃").next().unwrap().id, "Glass");
         assert_eq!(search("青绿 松林").next().unwrap().id, "Senyu");
         assert_eq!(search("senyu").next().unwrap().id, "Senyu");
+        let desk = search("浅色 拟物").next().unwrap();
+        assert_eq!(desk.id, "Desk");
+        assert!(!desk.effects.panorama && !desk.effects.rim);
+        assert!(desk.effects.objects && desk.palette.tactile());
+        assert!(available().all(|t| t.effects.objects == (t.palette.art == Art::Desktop)));
+        assert_eq!(search("书桌").next(), Some(desk));
         assert!(search("晨雾").next().is_none());
         assert_eq!(search("").count(), available().count());
     }
@@ -675,6 +700,7 @@ impl Art {
             Self::Aurora => "极夜 峡湾 极光 北欧 雪山 灯塔 polar aurora fjord",
             Self::Lake => "青绿色 松林 幽谷 山谷 青山绿水 水面 雾 湖 小岛 sen yu",
             Self::Snow => "雪灰 冰蓝 晨光 峡湾 北欧 雪山 灯塔 snow fjord",
+            Self::Desktop => "微缩 木纹 文具 贴纸 书桌 拟物 desk shuzhuo",
             _ => "",
         }
     }
@@ -706,7 +732,7 @@ impl Art {
             (Self::Hills, true) => Some([0xeff6f3, 0xe1f1eb, 0xedf6f2, 0xf8fbfa, 0xe5f1ed]),
             (Self::Frost, false) => Some([0xe0eafb, 0xa1dfea, 0xc8bdff, 0xf6f9ff, 0xa7c2f6]),
             (Self::Hills, false) => Some([0xeaf4f1, 0xc4e8de, 0xd7e8e5, 0xf8fbf8, 0xd3ebe6]),
-            (Self::Aurora | Self::Lake | Self::Plain | Self::Snow, _) => None,
+            (Self::Aurora | Self::Lake | Self::Plain | Self::Snow | Self::Desktop, _) => None,
         }
     }
 }

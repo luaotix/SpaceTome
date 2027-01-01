@@ -19,11 +19,18 @@ impl State {
         c.hit(B(0, 0, self.w, self.h), Op::DismissMenu);
         c.rect(B(x - 1, y + 2, w + 2, h + 2), RULE, 13);
         c.border(b, WHITE, RIM, 12);
+        let desk = theme().tactile();
+        if desk {
+            c.rect(B(x + 10, y + 3, 1, h - 6), 0xd99c85, 0);
+            c.rect(B(x + 36, y + 2, w - 72, 1), 0xfffdf1, 0);
+        }
         for (i, row) in m.rows.iter().enumerate().skip(m.top).take(capacity) {
             let ry = y + 8 + (i - m.top) as i32 * line;
             let area = B(x + 7, ry + 1, w - 14, line - 2);
             let active = c.hit(area, Op::MenuItem(i)) || m.focus == Some(i);
-            if active || row.checked {
+            if desk && active && !row.destructive() {
+                c.finish(area, Finish::Mint, 6);
+            } else if active || row.checked {
                 c.rect(
                     area,
                     if row.destructive() {
@@ -35,6 +42,12 @@ impl State {
                     },
                     7,
                 );
+            }
+            if desk && !active && !row.checked {
+                c.rect(B(x + 12, ry + line - 1, w - 21, 1), 0xf1e4cf, 0);
+                if i == m.top || row.divider {
+                    c.finish(B(x + 1, ry + line / 2 - 3, 12, 6), Finish::Brass, 3);
+                }
             }
             if row.divider && i != m.top {
                 c.rect(B(x + 17, ry, w - 34, 1), RULE, 0);

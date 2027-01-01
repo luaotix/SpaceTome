@@ -163,10 +163,21 @@ pub fn form(root: &Path, h: isize, module: Module) -> space_platform::form::Bind
     space_platform::form::bind(h, CHANGED, move || {
         source.refresh();
         let p = source.resolve(module).theme.palette;
+        use space_theme::Finish;
         space_platform::form::Colors {
             dark: p.dark,
             motion: source.resolve(module).rim().level(),
             wash: p.surface(i32::MAX),
+            relief: p.tactile().then(|| {
+                [
+                    Finish::Ivory,
+                    Finish::Amber,
+                    Finish::Mint,
+                    Finish::Maple,
+                    Finish::Brass,
+                ]
+                .map(|v| (v.mesh(), v.edges()))
+            }),
             paper: p.paper,
             field: p.field,
             card: p.card,

@@ -47,6 +47,14 @@ pub struct Frame {
     disabled: bool,
 }
 
+impl Frame {
+    /// Elevation in logical pixels for a physical control. The same transition
+    /// that changes the ink also moves the object and its cast shadow.
+    pub fn lift(self) -> i32 {
+        (self.emphasis * 4. - self.press * 6.).round() as i32
+    }
+}
+
 impl State {
     pub fn frame(self) -> Frame {
         if self.disabled {

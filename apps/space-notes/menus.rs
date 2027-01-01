@@ -160,6 +160,7 @@ impl MenuPaint {
         {
             space_platform::gdi::menu_background(dc, r, stops);
         }
+        paper_menu(dc, r, selected, |n| self.s(n));
         let mark = area(r.left, r.top, r.left + self.s(24), r.bottom);
         if row.checked {
             if let Some(v) = Vector::new(dc) {

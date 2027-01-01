@@ -1,5 +1,6 @@
 //! Title bar, navigation and common controls.
 use super::*;
+use space_theme::Finish;
 impl<S: Surface> PageLayout<'_, S> {
     pub(super) fn symbol(&self, b: R, g: Glyph, ink: u32) {
         self.out.symbol(b, g, ink, b.center())
@@ -29,7 +30,19 @@ impl<S: Surface> PageLayout<'_, S> {
         } else {
             p.ink
         };
-        if primary || hot || icon.is_none() {
+        if p.tactile() {
+            let shape = if lit {
+                Finish::Mint
+            } else if primary {
+                Finish::Teal
+            } else if hot {
+                Finish::Amber
+            } else {
+                Finish::Ivory
+            };
+            self.out.tile(r(b.x, b.y + 2, b.w, b.h), p.line, p.line, 7);
+            self.out.finish(b, shape, 7);
+        } else if primary || hot || icon.is_none() {
             let bg = if lit {
                 p.selected
             } else if primary {
@@ -106,12 +119,20 @@ impl<S: Surface> PageLayout<'_, S> {
         let bg = if on { p.strong } else { p.rim };
         self.out.tile(r(x + dx, y + 7, 33, 18), bg, bg, 9);
         let dot = if on { p.on_accent() } else { 0xf6f8fc };
-        self.out.tile(
-            r(x + dx + if on { 18 } else { 3 }, y + 10, 12, 12),
-            dot,
-            dot,
-            6,
-        );
+        if p.tactile() {
+            self.out.finish(
+                r(x + dx + if on { 16 } else { 0 }, y + 7, 17, 17),
+                Finish::Ivory,
+                8,
+            );
+        } else {
+            self.out.tile(
+                r(x + dx + if on { 18 } else { 3 }, y + 10, 12, 12),
+                dot,
+                dot,
+                6,
+            );
+        }
         self.hit(b, a)
     }
     pub(super) fn miniature(&self, x: i32, y: i32, s: &Scheme) {
@@ -130,7 +151,10 @@ impl<S: Surface> PageLayout<'_, S> {
         let w = self.w;
         let h = self.h;
         self.out.fill(r(0, 0, w, 53), p.bar);
-        if let Some(colors) = p.surface(h) {
+        if p.tactile() {
+            self.out.veneer(r(0, 0, w, 53));
+            self.out.fill(r(0, 53, w, h - 53), p.paper);
+        } else if let Some(colors) = p.surface(h) {
             self.out.gradient(r(0, 0, w, h), colors, 0);
         } else {
             for i in 0..64 {
@@ -150,6 +174,11 @@ impl<S: Surface> PageLayout<'_, S> {
                 .fill(r(0, 53, side, h - 53), mix(p.settings, p.paper, 60));
         }
         self.out.fill(r(side, 53, 1, h - 53), p.line);
+        if p.tactile() {
+            for y in (92..h - 24).step_by(85) {
+                self.out.finish(r(side - 6, y, 12, 7), Finish::Brass, 3);
+            }
+        }
         self.hit(r(0, 0, w, 52), Drag);
         self.symbol(r(20, 13, 27, 27), Glyph::Layout, p.strong);
         self.out

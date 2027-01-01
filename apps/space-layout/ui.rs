@@ -578,6 +578,7 @@ impl App {
             muted: p.soft,
             motion: self.state.hint_motion,
             wash: p.surface(0),
+            paper: p.tactile(),
             key_bg: p.selected,
             key_ink: p.strong,
         }

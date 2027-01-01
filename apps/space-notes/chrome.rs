@@ -109,6 +109,36 @@ pub fn area(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
 pub fn inside(r: RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
+/// Keep the menu's native row height and the space reserved for check marks.
+pub unsafe fn paper_menu(dc: HDC, r: RECT, hot: bool, unit: impl Fn(i32) -> i32) {
+    use space_theme::Finish;
+    let Some(p) = crate::skin::controls().filter(|p| p.tactile()) else {
+        return;
+    };
+    let x = r.left + unit(5);
+    let px = unit(1).max(1);
+    fill(dc, area(x, r.top, x + px, r.bottom), 0xd99c85);
+    fill(dc, area(x + px, r.bottom - px, r.right, r.bottom), p.paper);
+    if hot {
+        finish(
+            dc,
+            area(x + px, r.top + px, r.right - unit(3), r.bottom - px),
+            Finish::Mint,
+            unit(5),
+        );
+    }
+}
+
+pub unsafe fn finish(dc: HDC, r: RECT, material: space_theme::Finish, radius: i32) {
+    if space_platform::gdi::bevel(dc, r, material.mesh(), material.edges(), radius) {
+        return;
+    }
+    let (_, edge) = material.edges();
+    if let Some(v) = Vector::new(dc) {
+        v.rounded(r, radius as f32, edge, None);
+    }
+    space_platform::gdi::gradient(dc, r, material.mesh(), radius);
+}
 pub unsafe fn fill(dc: HDC, r: RECT, color: u32) {
     SetDCBrushColor(dc, rgb(color));
     FillRect(dc, &r, GetStockObject(DC_BRUSH));

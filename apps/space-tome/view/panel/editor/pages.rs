@@ -1,8 +1,12 @@
 use super::*;
+use space_theme::Finish;
 pub(super) fn caption(c: &Canvas, y: i32, s: &str) {
     label(c, Box2(26, y, 344, 27), s, 12, theme().soft, DT_LEFT, false)
 }
 pub(super) fn card(c: &Canvas, y: i32, h: i32) {
+    if theme().tactile() {
+        c.plate(Box2(18, y + 2, 360, h), 0xe8cb9e, 0xd5b58c, 13);
+    }
     c.plate(Box2(18, y, 360, h), theme().card, theme().line, 13)
 }
 pub(super) fn rule(c: &Canvas, y: i32) {
@@ -16,16 +20,27 @@ impl Ui {
     }
     pub(super) fn button(&mut self, c: &Canvas, a: Box2, s: &str, op: Op, primary: bool) {
         let hot = self.target(a, op);
-        c.surface(
-            a,
-            match (primary, hot) {
-                (true, true) => theme().accent,
-                (true, false) => theme().strong,
-                (false, true) => theme().selected,
-                _ => theme().even,
-            },
-            9,
-        );
+        if theme().tactile() {
+            if primary {
+                c.keycap(a, Finish::Teal, 9);
+                if hot {
+                    c.overlay(a, 0xffffff, 9, 0.1);
+                }
+            } else {
+                c.press_key(a, false, hot, 9);
+            }
+        } else {
+            c.surface(
+                a,
+                match (primary, hot) {
+                    (true, true) => theme().accent,
+                    (true, false) => theme().strong,
+                    (false, true) => theme().selected,
+                    _ => theme().even,
+                },
+                9,
+            );
+        }
         label(
             c,
             Box2(a.0 + 3, a.1, a.2 - 6, a.3),
@@ -125,7 +140,11 @@ impl Ui {
     }
     pub(super) fn header(&mut self, c: &Canvas) {
         self.controls.clear();
-        let paper = theme().settings;
+        let paper = if theme().tactile() {
+            theme().paper
+        } else {
+            theme().settings
+        };
         if let Some(Backdrop {
             bounds: [left, top, right, bottom],
             stops,
@@ -194,7 +213,12 @@ impl Ui {
             let y = 71 + 44 * (i - self.offset) as i32;
             let a = Box2(23, y, 350, 44);
             if self.target(a, Op::Choose(i)) || name == current {
-                c.surface(Box2(23, y + 2, 350, 40), theme().even, 8)
+                let r = Box2(23, y + 2, 350, 40);
+                if theme().tactile() {
+                    c.press_key(r, name == current, true, 8);
+                } else {
+                    c.surface(r, theme().even, 8);
+                }
             }
             let display = if name.is_empty() && self.sub == Sub::Adapters {
                 "自动选择"
@@ -239,6 +263,10 @@ impl Ui {
     }
 }
 pub(super) fn switch(c: &Canvas, x: i32, y: i32, on: bool) {
+    if theme().tactile() {
+        c.slide_switch(x, y, on, theme().strong);
+        return;
+    }
     c.surface(
         Box2(x, y, 36, 20),
         if on {

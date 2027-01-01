@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([switch]$Setup, [switch]$Test, [switch]$Package, [switch]$WithObsidian, [switch]$Performance, [switch]$TestTransfer, [switch]$TestBrowser, [switch]$TestDevices,
     [switch]$Symbols, [switch]$TestNotes, [switch]$CompareNotes, [switch]$Finalize, [switch]$PreviewCleanup, [ValidateNotNullOrEmpty()][string]$ReleaseArchive,
-    [switch]$TestPanel, [switch]$TestClip, [switch]$TestClipBrowser, [switch]$TestClipRetention, [switch]$TestMonitor, [switch]$TestLayouts, [switch]$TestHooks, [string]$CompareKeyStats, [ValidateRange(1,10)][int]$Rounds=3)
+    [switch]$TestPanel, [switch]$TestPanelVisual, [switch]$TestClip, [switch]$TestClipBrowser, [switch]$TestClipRetention, [switch]$TestMonitor, [switch]$TestLayouts, [switch]$TestHooks, [string]$CompareKeyStats, [ValidateRange(1,10)][int]$Rounds=3)
 $Edition = 'Desktop'
 $ErrorActionPreference = 'Stop'
 if ($Finalize -or $PreviewCleanup) {
@@ -13,7 +13,7 @@ if ($Finalize -or $PreviewCleanup) {
 } elseif ($PSBoundParameters.ContainsKey('ReleaseArchive')) {
     throw '-ReleaseArchive requires -PreviewCleanup or -Finalize.'
 }
-if ($Symbols -and ($TestMonitor -or $TestPanel -or $TestClip -or $TestClipBrowser -or $TestClipRetention -or $TestLayouts -or $TestHooks -or $CompareKeyStats -or $TestNotes -or $CompareNotes -or $TestBrowser -or $TestDevices -or $TestTransfer)) {
+if ($Symbols -and ($TestMonitor -or $TestPanel -or $TestPanelVisual -or $TestClip -or $TestClipBrowser -or $TestClipRetention -or $TestLayouts -or $TestHooks -or $CompareKeyStats -or $TestNotes -or $CompareNotes -or $TestBrowser -or $TestDevices -or $TestTransfer)) {
     throw 'Use -Symbols with a full build, -Test or -Package. Targeted tests use ordinary release binaries.'
 }
 $variables = 'SPACE_LAYOUT_ID','SPACE_LAYOUT_REV','SPACE_SYMBOLS','PATH','CARGO_HOME','CARGO_TARGET_DIR','CARGO_TERM_COLOR','PYTHONUTF8','SQLITE3_LIB_DIR','CARGO_ENCODED_RUSTFLAGS','RUST_TEST_BIN','SPACE_TEST_PWSH','SPACE_EDITION','SPACE_TEST_RUN','CARGO_INCREMENTAL','CARGO_PROFILE_TEST_DEBUG'
@@ -94,10 +94,18 @@ function Invoke-SpaceTomeBuild {
         }
         return
     }
+    if ($TestPanelVisual -and !$TestPanel) {
+        # A short native rendering pass for artwork iteration. Keep it under
+        # the same test lock, isolated desktop and cleanup as the release run.
+        $visual = @('test','-p','space-tome','--bin','SpaceTome')
+        if ($env:SPACE_PANEL_ROUNDS -or $env:SPACE_MOTION_TIMING) { $visual += '--release' }
+        Invoke-SpaceTomeStep cargo ($visual + $lock + @('--','window_tests::visual_check_in_separate_desktop','launcher::desk::','--nocapture'))
+        return
+    }
     if ($TestPanel) {
         Invoke-SpaceTomeStep pnpm.cmd @('--dir','web','run','build')
         Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-theme','--features','artwork','--lib') + $lock)
-        Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-platform','--lib') + $lock + @('--','picker::','navigation::'))
+        Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-platform','--lib') + $lock + @('--','picker::','navigation::','gdi::bevel::'))
         Initialize-SpaceLayout
         Invoke-SpaceTomeStep cargo (@('build','--release','--workspace','--bins') + $lock)
         Invoke-SpaceTomeStep python @('-B','scripts/editions.py','--stage-layout')
@@ -263,7 +271,7 @@ try {
         Invoke-SpaceTomeStep python $cleanupArgs
         return
     }
-    $track = $TestMonitor -or $TestPanel -or $TestClip -or $TestClipBrowser -or $TestClipRetention -or $TestLayouts -or $Test -or $Package -or $WithObsidian -or $Performance -or $TestTransfer -or $TestBrowser -or $TestDevices -or $TestNotes -or $CompareNotes -or $TestHooks -or $CompareKeyStats
+    $track = $TestMonitor -or $TestPanel -or $TestPanelVisual -or $TestClip -or $TestClipBrowser -or $TestClipRetention -or $TestLayouts -or $Test -or $Package -or $WithObsidian -or $Performance -or $TestTransfer -or $TestBrowser -or $TestDevices -or $TestNotes -or $CompareNotes -or $TestHooks -or $CompareKeyStats
     if ($track) {
         $tags = ($PSBoundParameters.Keys | Where-Object { $_ -match '^(Compare|Test|Performance|Package|WithObsidian)' }) -join '+'
         $key = python -B scripts/test_runs.py begin $PID $tags

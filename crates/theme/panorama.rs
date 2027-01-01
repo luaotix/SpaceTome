@@ -272,6 +272,49 @@ fn lerp(a: u32, b: u32, t: u32) -> u32 {
     channel(0xff00ff) | channel(0x00ff00)
 }
 
+/// Resample an opaque material directly into a device bitmap. Keep the
+/// same pixel-centre convention as the scene renderer, without its tints.
+pub fn stretch_texture(src: (usize, usize, &[u32]), dst: (usize, usize, &mut [u32])) {
+    resample(src, dst, |pixel| pixel, lerp);
+}
+
+/// Interpolate premultiplied BGRA together so moving edges cannot pick up
+/// a matte. Process red/blue and alpha/green in pairs of 16-bit lanes.
+pub fn stretch_layer(src: (usize, usize, &[u8]), dst: (usize, usize, &mut [u32])) {
+    let (pixels, left) = src.2.as_chunks::<4>();
+    assert!(left.is_empty());
+    let mix = |a: u32, b: u32, t: u32| {
+        let pair = |x: u32, y: u32| {
+            (((x & 0xff00ff) * (256 - t) + (y & 0xff00ff) * t + 0x800080) >> 8) & 0xff00ff
+        };
+        pair(a, b) | (pair(a >> 8, b >> 8) << 8)
+    };
+    resample((src.0, src.1, pixels), dst, u32::from_le_bytes, mix);
+}
+
+fn resample<T: Copy>(
+    src: (usize, usize, &[T]),
+    dst: (usize, usize, &mut [u32]),
+    pixel: impl Fn(T) -> u32,
+    mix: impl Fn(u32, u32, u32) -> u32,
+) {
+    let (sw, sh, pixels) = src;
+    let (w, h, out) = dst;
+    assert!(sw >= 2 && sh >= 2 && w > 0 && h > 0);
+    assert_eq!(sw.checked_mul(sh), Some(pixels.len()));
+    assert_eq!(w.checked_mul(h), Some(out.len()));
+    let step = |n, m| (0..m).map(move |i| sample((i as f64 + 0.5) * n as f64 / m as f64 - 0.5, n));
+    let cols: Vec<_> = step(sw, w).collect();
+    for (row, (y, fy)) in out.chunks_exact_mut(w).zip(step(sh, h)) {
+        let a = &pixels[y * sw..];
+        let b = &a[sw..];
+        for (px, &(x, fx)) in row.iter_mut().zip(&cols) {
+            let blend = |row: &[T]| mix(pixel(row[x]), pixel(row[x + 1]), fx);
+            *px = mix(blend(a), blend(b), fy);
+        }
+    }
+}
+
 /// Only the margins are elastic. The centre interval preserves the scale
 /// of the original drawing. Store one bilinear sample and weight per column.
 fn axis(src: usize, dst: usize, focus: f64, at: f64, span: f64, radius: f64) -> Vec<(usize, u32)> {
@@ -295,6 +338,31 @@ fn axis(src: usize, dst: usize, focus: f64, at: f64, span: f64, radius: f64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texture_aligns_corners_and_centres() {
+        let src = (2, 2, &[0x010101, 0xf10101, 0x01f101, 0x0101f1][..]);
+        let mut dst = [0; 9];
+        stretch_texture(src, (3, 3, &mut dst));
+        assert_eq!([dst[0], dst[2], dst[6], dst[8]], src.2);
+        assert_eq!(dst[4], 0x3d3d3d);
+        let mut same = [0; 4];
+        stretch_texture(src, (2, 2, &mut same));
+        assert_eq!(same, src.2);
+    }
+
+    #[test]
+    fn lid_edges_keep_their_alpha_through_the_hinge() {
+        let src = [0x00000000u32, 0xffff8143, 0x80028061, 0x00000000];
+        let src = src.map(u32::to_le_bytes);
+        let mut row = [0; 3];
+        stretch_layer((2, 2, src.as_flattened()), (3, 1, &mut row));
+        assert_eq!(row, [0x40014031, 0x6041412a, 0x80804122]);
+        for n in row {
+            let [a, r, g, b] = n.to_be_bytes();
+            assert!(r <= a && g <= a && b <= a);
+        }
+    }
 
     #[test]
     fn crest_crosses_sky_and_water_without_touching_controls() {

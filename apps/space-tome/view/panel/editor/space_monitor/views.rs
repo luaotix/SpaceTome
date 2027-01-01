@@ -48,16 +48,25 @@ impl State {
             } else {
                 theme().raised()
             };
-            c.surface(a, fill, 10);
+            if theme().tactile() {
+                c.press_key(a, chosen && !moving, hot || moving, 9);
+            } else {
+                c.surface(a, fill, 10);
+            }
             if moving {
                 unsafe { ring(c, a, 10, theme().strong) }
             }
             let badge = Box2(a.0 + 6, a.1 + 8, 22, 22);
-            c.surface(
-                badge,
-                if chosen { theme().strong } else { theme().even },
-                11,
-            );
+            if theme().tactile() {
+                use space_theme::Finish;
+                c.finish(badge, if chosen { Finish::Teal } else { Finish::Inset }, 11);
+            } else {
+                c.surface(
+                    badge,
+                    if chosen { theme().strong } else { theme().even },
+                    11,
+                );
+            }
             let index = if chosen {
                 (slot + 1).to_string()
             } else {

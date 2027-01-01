@@ -19,17 +19,7 @@ impl Painter<'_> {
                 let r = Box2(239 + i as i32 * 144, 137, 132, 36);
                 let selected = editor == page;
                 let hot = self.area(r, Op::Edit(page));
-                if hot || selected {
-                    self.c.surface(
-                        r,
-                        if selected {
-                            self.p.selected
-                        } else {
-                            self.p.hover
-                        },
-                        8,
-                    );
-                }
+                self.segment(r, selected, hot, 8);
                 self.text(r, name, 15, self.p.strong, selected, true);
             }
         }
@@ -192,17 +182,7 @@ impl Painter<'_> {
         for (i, (name, op, selected)) in tabs.into_iter().enumerate() {
             let r = Box2(244 + i as i32 * width, 247, width - 5, 34);
             let hot = self.area(r, op);
-            if selected || hot {
-                self.c.surface(
-                    r,
-                    if selected {
-                        self.p.selected
-                    } else {
-                        self.p.hover
-                    },
-                    8,
-                );
-            }
+            self.segment(r, selected, hot, 8);
             let menu = matches!(op, Op::SiteMenu(_));
             if menu {
                 glyph(

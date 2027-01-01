@@ -260,8 +260,10 @@ def exercise():
     # dark host, including nested menus, editor selections and confirmations.
     appearance = profile / 'Config/SpaceTome/theme.json'
     appearance.parent.mkdir(parents=True, exist_ok=True)
+    clip_theme = os.environ.get("SPACE_TEST_CLIP_THEME", "NordLight")
+    assert clip_theme in ("NordLight", "Desk")
     appearance.write_text(json.dumps(dict(Version=1, Theme="Nord", Modules={
-        "SpaceClip": dict(Mode="Fixed", Theme="NordLight")
+        "SpaceClip": dict(Mode="Fixed", Theme=clip_theme)
     })), encoding='utf8')
     migrate(profile,[work/'Modules/SpaceData/SpaceData.exe','--daily'])
     print('PASS offline profile conversion, value-by-value check and repeat refusal')
@@ -888,8 +890,12 @@ def exercise():
         wait(lambda:not visible(peek),'leave cancels hover')
         print('PASS in-window group drop, delayed preview, no activation, Escape and mouse leave')
         card = snap('clip.png')
-        assert card == 0xdce5ef, ("pinned Nord Light card", hex(card))
-        print("PASS clipboard keeps its pinned Nord Light theme")
+        if clip_theme == "Desk":
+            red,green,blue = card>>16,(card>>8)&255,card&255
+            assert red>=210 and red-green>=15 and green-blue>=38 and 82<=blue<=190, hex(card)
+        else:
+            assert card == 0xdce5ef, ("pinned Nord Light card", hex(card))
+        print("PASS clipboard keeps its pinned theme", clip_theme)
         def split(to):
             origin=point_for(view,35)
             end=round(to*s)+(origin&0xffff0000)

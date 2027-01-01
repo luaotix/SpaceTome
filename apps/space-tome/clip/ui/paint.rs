@@ -13,6 +13,7 @@ use super::layout::FOOTER;
 use super::*;
 use canvas::Canvas;
 use space_platform::{gdi::Layer, gdiplus::Graphics};
+use space_theme::Finish;
 
 // Palette roles resolved at paint time, including visible window theme changes.
 const LIGHT: u32 = 0;
@@ -64,7 +65,13 @@ impl State {
         let (a, b) = self.sides();
         let (w, h) = (self.w, self.h);
         c.rect(B(0, 0, w + 2, h + 2), WHITE, 0);
-        if let Some(surface) = p.surface(h).filter(|_| dc != 0) {
+        if p.tactile() {
+            c.rect(B(a, 0, w - a + 2, h + 2), p.paper, 0);
+            c.finish(B(0, 0, a, h + 2), Finish::Maple, 0);
+            c.finish(B(5, 54, a - 10, h - 62), Finish::Inset, 10);
+            c.rect(B(8, 58, a - 16, h - 70), BAR, 9);
+            c.finish(B(a, 0, w - a + 2, 60), Finish::Maple, 0);
+        } else if let Some(surface) = p.surface(h).filter(|_| dc != 0) {
             space_platform::gdi::gradient(dc, B(0, 0, a, h + 2).rect(self.s), surface, 0);
         } else {
             c.rect(B(0, 0, a, h + 2), BAR, 0);
@@ -238,7 +245,11 @@ impl State {
                 );
                 if !compact {
                     let key = B(outer.0 + outer.2 - 78, 17, 68, 26);
-                    c.border(key, WHITE, RULE, 5);
+                    if theme().tactile() {
+                        c.finish(key, Finish::Ivory, 5);
+                    } else {
+                        c.border(key, WHITE, RULE, 5);
+                    }
                     c.center(key, "Ctrl + F", 12, MUTED, false);
                 }
             } else if !self.term().is_empty() {

@@ -1,6 +1,7 @@
 use super::super::print::{curve, mix};
 use super::*;
 use space_monitor_core::grouped;
+use space_theme::Finish;
 pub(super) fn amount(n: f64, rate: bool) -> String {
     let mut value = n;
     let units = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -26,7 +27,9 @@ pub(super) fn amount(n: f64, rate: bool) -> String {
 fn action(c: &Canvas, v: &View, a: Box2, cmd: Hit, text: &str, enabled: bool) {
     let skin = crate::view::appearance::colors(space_theme::Module::Network);
     let hot = v.hover == Some(cmd) && enabled;
-    if hot {
+    if skin.tactile() {
+        c.keycap(a, if hot { Finish::Mint } else { Finish::Ivory }, 7);
+    } else if hot {
         c.surface(a, skin.selected, 14);
     }
     preferences::ink(
@@ -278,7 +281,26 @@ fn plot(c: &Canvas, data: &Network) -> Plot {
     let mut pixels = Vec::with_capacity(w * h);
     for y in 0..h {
         let position = (area.1 as f64 + (y as f64 + 0.5) / c.s) / HEIGHT as f64;
-        if let Some(row) = skin.scanline(position, w, HEIGHT) {
+        if skin.tactile() {
+            let ly = (y as f64 / c.s) as i32;
+            for x in 0..w {
+                let lx = (x as f64 / c.s) as i32;
+                let inside = (LEFT..=RIGHT).contains(&lx);
+                let tick = ((lx - LEFT) * 20 + (RIGHT - LEFT) / 2) / (RIGHT - LEFT);
+                let marker = inside && lx == LEFT + ((RIGHT - LEFT) * tick + 10) / 20;
+                pixels.push(
+                    if lx <= 2 || lx >= WIDTH - 3 || ly == 0 || ly == area.3 - 1 {
+                        0x9b845b
+                    } else if marker && ly >= area.3 - if tick % 5 == 0 { 6 } else { 4 } {
+                        0x8e6b45
+                    } else if inside && (ly % 12 == 0 || (lx - LEFT) % 17 == 0) {
+                        0xd2dcc4
+                    } else {
+                        0xe9eed7
+                    },
+                );
+            }
+        } else if let Some(row) = skin.scanline(position, w, HEIGHT) {
             pixels.extend(row);
         } else {
             pixels.extend(std::iter::repeat_n(
@@ -579,7 +601,24 @@ pub(super) fn draw(c: &Canvas, v: &View) {
         preferences::ink(c, a, s, px, col, align, bold || st.bold, &st.font)
     };
     c.block(Box2(0, 0, WIDTH + 1, HEIGHT + 1), skin.paper, 0);
-    if skin.continuous() {
+    if skin.tactile() {
+        c.instrument(WIDTH, HEIGHT, 42, skin.bar);
+        c.screws(WIDTH, HEIGHT - 12);
+        for (x, cmd) in [(266, Hit::Settings), (303, Hit::Pin), (351, Hit::Close)] {
+            c.keycap(
+                Box2(x, 6, 32, 30),
+                if v.hover == Some(cmd) {
+                    Finish::Mint
+                } else {
+                    Finish::Ivory
+                },
+                9,
+            );
+        }
+        c.finish(Box2(8, 40, WIDTH - 16, 47), Finish::Inset, 8);
+        c.plate(Box2(10, 43, WIDTH - 20, 42), 0xe9eed7, 0x948159, 5);
+        c.surface(Box2(197, 49, 1, 29), 0xb3b298, 0);
+    } else if skin.continuous() {
         c.glaze(Box2(0, 0, WIDTH + 1, HEIGHT + 1), skin, 0);
         c.block(Box2(18, 207, WIDTH - 36, 1), skin.line, 0);
     } else {
@@ -649,12 +688,32 @@ pub(super) fn draw(c: &Canvas, v: &View) {
         font(Box2(x + 123, 50, 49, 31), unit, 14, color, DT_LEFT, false);
     }
     chart(c, v, &st);
-    if !skin.continuous() {
+    if skin.tactile() {
+        c.finish(Box2(14, 164, 368, 44), Finish::Inset, 10);
+    } else if !skin.continuous() {
         c.surface(Box2(16, 166, 364, 40), skin.line, 14);
     }
     for (i, s) in TABS.iter().enumerate() {
         let active = v.tab == i;
-        if active || v.hover == Some(Hit::Tab(i)) {
+        if skin.tactile() {
+            c.keycap(
+                tab(i),
+                if active {
+                    Finish::Mint
+                } else if v.hover == Some(Hit::Tab(i)) {
+                    Finish::Amber
+                } else {
+                    Finish::Ivory
+                },
+                8,
+            );
+            c.plate(
+                Box2(tab(i).0 + 9, 182, 8, 8),
+                if active { 0x118258 } else { 0xc8b18e },
+                0xb8a87d,
+                4,
+            );
+        } else if active || v.hover == Some(Hit::Tab(i)) {
             if !skin.continuous() {
                 c.surface(tab(i), if active { skin.card } else { skin.paper }, 11);
             } else if !active {
@@ -673,7 +732,10 @@ pub(super) fn draw(c: &Canvas, v: &View) {
             active,
         );
     }
-    if !skin.continuous() {
+    if skin.tactile() {
+        c.finish(Box2(13, 212, 370, 314), Finish::Inset, 9);
+        c.surface(Box2(16, 216, 364, 305), skin.card, 7);
+    } else if !skin.continuous() {
         c.surface(Box2(16, 213, 364, 309), skin.card, 16);
     }
     if v.tab == 1 {
@@ -748,6 +810,9 @@ pub(super) fn draw(c: &Canvas, v: &View) {
         let pinned = v.is_pinned(i);
         let hot = v.hover.and_then(Hit::slot) == Some(i);
         let dragging = v.pressed.as_ref().filter(|p| p.dragged);
+        if skin.tactile() {
+            c.surface(Box2(27, y + v.step() - 1, 342, 1), skin.paper, 0);
+        }
         if pinned || hot {
             c.surface(
                 Box2(21, y + 1, 354, v.step() - 2),

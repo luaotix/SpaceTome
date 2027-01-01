@@ -1,6 +1,27 @@
 """Exercise the actual daily editor and host on daily_station's isolated desktop."""
+import msvcrt
+
 from desktop import (c, w, u, _api, _check, send, post, get_child, visible, text, find,
                      time, sys, Path, ARTIFACTS)
+
+
+def read_snapshot(path, encoding):
+    # A plain Python reader denies FILE_SHARE_DELETE. While polling after a
+    # click it can make the editor's ReplaceFileW fail with ERROR_SHARING_VIOLATION.
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    create = _api(kernel, "CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD,
+                  c.c_void_p, w.DWORD, w.DWORD, w.HANDLE)
+    def shared(name, flags):
+        handle = create(name, 0x80000000, 7, None, 3, 0, None)  # READ, share R/W/D, OPEN_EXISTING
+        if handle == w.HANDLE(-1).value:
+            raise c.WinError(c.get_last_error())
+        try:
+            return msvcrt.open_osfhandle(handle, flags)
+        except OSError:
+            _api(kernel, "CloseHandle", w.BOOL, w.HANDLE)(handle)
+            raise
+    with open(path, encoding=encoding, opener=shared) as reader:
+        return reader.read()
 
 
 def check_placement(path, command, window, wait):
@@ -103,7 +124,7 @@ H=170
             # Replacement can briefly lock or remove the file during either save.
             def scheme():
                 try:
-                    data=path.read_text("utf-16")
+                    data=read_snapshot(path, "utf-16")
                 except (FileNotFoundError, PermissionError):
                     return None
                 return next((v for v in ("Auto=0","Auto=1") if v in data),None)
@@ -167,12 +188,12 @@ H=170
     result=path.parents[2]/"Runtime/layout-result"
     def has_setting(field, expected=True):
         try:
-            return (field in path.read_text("utf-16")) == expected
+            return (field in read_snapshot(path, "utf-16")) == expected
         except (FileNotFoundError, PermissionError):
             return False  # ReplaceFileW has not released the saved file yet.
     def outcome():
         try:
-            return result.read_text("utf-8")
+            return read_snapshot(result, "utf-8")
         except (FileNotFoundError, PermissionError):
             return ""
     def panel():

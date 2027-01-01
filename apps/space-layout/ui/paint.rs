@@ -194,6 +194,22 @@ impl Surface for Canvas<'_> {
     fn gradient(&self, b: R, stops: space_theme::Mesh, radius: i32) {
         space_platform::gdi::gradient(self.dc, b.dip(self.d), stops, self.px(radius));
     }
+    fn finish(&self, b: R, material: space_theme::Finish, radius: i32) {
+        let (light, edge) = material.edges();
+        if !space_platform::gdi::bevel(
+            self.dc,
+            b.dip(self.d),
+            material.mesh(),
+            (light, edge),
+            self.px(radius),
+        ) {
+            self.tile(b, light, edge, radius);
+            self.gradient(b, material.mesh(), radius);
+        }
+    }
+    fn veneer(&self, b: R) {
+        space_platform::gdi::texture(self.dc, b.dip(self.d), space_theme::Finish::veneer());
+    }
     fn begin_clip(&self, b: R) {
         unsafe {
             let c = b.dip(self.d);

@@ -14,7 +14,11 @@ impl State {
         let compact = a < 132;
         let b = B(if a < 150 { 9 } else { 14 }, 13, 34, 34);
         let hot = c.hit(b, Op::Collapse);
-        c.rect(b, if hot { TEAL } else { PRIMARY }, 10);
+        if theme().tactile() {
+            c.finish(b, Finish::Teal, 9);
+        } else {
+            c.rect(b, if hot { TEAL } else { PRIMARY }, 10);
+        }
         c.icon(b, "\u{e77f}", 19, ON_PRIMARY);
         if !tiny {
             let start = b.0 + 40;
@@ -109,7 +113,30 @@ impl State {
             };
             let cy = y + h / 2;
             let rail = x + if compact { 8 } else { 13 };
-            if selected || hot {
+            if theme().tactile() {
+                if selected || hot || heading {
+                    c.finish(
+                        row,
+                        if selected {
+                            Finish::Mint
+                        } else if hot {
+                            Finish::Amber
+                        } else {
+                            Finish::Ivory
+                        },
+                        7,
+                    );
+                }
+                if !tiny && (heading || matches!(op, Op::Label(_))) {
+                    let shade = Finish::index(i);
+                    c.border(
+                        B(x - 3, y + 5, 9, h - 10),
+                        shade,
+                        space_theme::mix(shade, 0x855123, 0.2),
+                        3,
+                    );
+                }
+            } else if selected || hot {
                 let fill = if selected { SELECT } else { HOVER };
                 c.rect(row, fill, 8);
             }

@@ -19,7 +19,11 @@ fn readout() -> space_platform::picker::Readout {
     let p = super::appearance::colors(space_theme::Module::Color);
     space_platform::picker::Readout {
         surface: super::rgb(p.bar),
-        wash: p.surface(0),
+        wash: if p.tactile() {
+            Some(space_theme::Finish::Ivory.mesh())
+        } else {
+            p.surface(0)
+        },
         motion: super::appearance::resolved(space_theme::Module::Color)
             .rim()
             .level(),

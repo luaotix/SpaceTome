@@ -125,6 +125,11 @@ pub struct Palette {
     pub blue: u32,
 }
 impl Palette {
+    /// Raised controls and paper surfaces, including in utilities that do
+    /// not link the launcher's scene artwork.
+    pub fn tactile(self) -> bool {
+        self.material == Material::Stationery
+    }
     /// Flat content groups expose the same uninterrupted window background.
     pub fn continuous(self) -> bool {
         self.glaze.is_some()
@@ -322,6 +327,36 @@ pub(super) const GLASS: Palette = Palette {
     card: 0xf4f9ff,
     blue: 0x3868ae,
 };
+pub(super) const DESK: Palette = Palette {
+    glaze: None,
+    accents: &Accents {
+        on_accent: 0xfffefa,
+        warning: Some(0x8a4907),
+        danger: Some(0xad3224),
+        active: 0x126258,
+        meter_mid: 0x8a5a17,
+        series: [0x077368, 0xb43f2b],
+        groups: [0x076258, 0x285783, 0x855117, 0x704984, 0x993b39, 0x496526],
+    },
+    art: Art::Desktop,
+    material: Material::Stationery,
+    dark: false,
+    paper: 0xf8edda,
+    bar: 0xfff5df,
+    field: 0xfff9eb,
+    card: 0xfff9eb,
+    ink: 0x392b25,
+    soft: 0x705848,
+    accent: 0x14685f,
+    strong: 0x074f48,
+    blue: 0x35597c,
+    line: 0xdac4a5,
+    rim: 0xb48d66,
+    even: 0xf6e8ce,
+    selected: 0xc1e6d8,
+    hover: 0xfce2ae,
+    settings: 0xf1d7ae,
+};
 pub(super) const WHITE: Palette = Palette {
     glaze: None,
     accents: &LIGHT,
@@ -403,7 +438,7 @@ impl Palette {
     /// Use the normal colours on a continuous surface. Layouts with a dark
     /// landscape behind their simulated displays need a light foreground.
     pub fn over_landscape(self) -> Self {
-        if self.continuous() {
+        if self.continuous() || self.tactile() {
             return self;
         }
         let mut overlay = if self.dark { self } else { NORD };

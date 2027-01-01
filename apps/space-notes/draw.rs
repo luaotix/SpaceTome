@@ -78,6 +78,62 @@ impl App {
                 };
                 let edge = if right == w { w } else { right + mid };
                 canvas::background(dc, area(l, top, edge, bottom), bg, 0, 0);
+                if skin::reading().is_some_and(|p| p.tactile()) {
+                    // Keep the original RichEdit, gutter targets and line metrics.
+                    // The page stack and the ends of the rings sit in the margin.
+                    fill(dc, area(l, top, l + self.s(3), bottom), 0xc99b67);
+                    fill(
+                        dc,
+                        area(l + self.s(3), top, l + self.s(5), bottom),
+                        0xfff8e5,
+                    );
+                    fill(
+                        dc,
+                        area(l + self.s(5), top, l + self.s(6), bottom),
+                        0xdaba8a,
+                    );
+                    fill(dc, area(l, top, edge, top + self.s(2)), 0xd7be98);
+                    let punch = (left + self.s(9)).min(view.left - self.s(4));
+                    for y in
+                        (top + self.s(30)..bottom - self.s(10)).step_by(self.s(65).max(1) as usize)
+                    {
+                        chrome::finish(
+                            dc,
+                            area(
+                                punch - self.s(4),
+                                y - self.s(5),
+                                punch + self.s(5),
+                                y + self.s(6),
+                            ),
+                            space_theme::Finish::Inset,
+                            self.s(4),
+                        );
+                        if let Some(art) = chrome::Vector::new(dc) {
+                            art.rounded(
+                                area(
+                                    punch - self.s(3),
+                                    y - self.s(4),
+                                    punch + self.s(4),
+                                    y + self.s(4),
+                                ),
+                                self.s(3) as f32,
+                                0x69462c,
+                                None,
+                            );
+                        }
+                        chrome::finish(
+                            dc,
+                            area(
+                                l - self.s(2),
+                                y - self.s(3),
+                                punch + self.s(2),
+                                y + self.s(3),
+                            ),
+                            space_theme::Finish::Brass,
+                            self.s(3),
+                        );
+                    }
+                }
                 // Separate page, gutter, track and divider surfaces used by the
                 // original window each have their own 8-pixel hatch origin.
                 if bg == PAPERS[4].1 {
@@ -106,6 +162,9 @@ impl App {
                 if let Some(hit) = self.divider_bounds(i, c) {
                     let x = hit.left + mid;
                     fill(dc, area(x, hit.top, x + 1, hit.bottom), skin::page().line);
+                    if skin::reading().is_some_and(|p| p.tactile()) {
+                        fill(dc, area(hit.left, hit.top, hit.right, hit.bottom), 0xe1bf93);
+                    }
                 }
             }
             if d.prefs.numbers {

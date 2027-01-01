@@ -63,6 +63,8 @@ impl Site {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "PascalCase")]
 pub(super) struct Config {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desk: Option<super::desk::Arrangement>,
     pub min_columns: usize,
     pub max_columns: usize,
     pub pin_rows: usize,
@@ -166,6 +168,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             min_columns: 6,
+            desk: None,
             max_columns: 12,
             pin_rows: 2,
             summary: vec![Metric::Keys, Metric::Clicks, Metric::Writing],
@@ -273,6 +276,9 @@ impl Config {
         c.min_columns = c.min_columns.clamp(6, 12);
         c.max_columns = c.max_columns.clamp(c.min_columns, 12);
         c.pin_rows = c.pin_rows.clamp(1, 2);
+        if c.desk.as_ref().is_some_and(|board| !board.valid()) {
+            c.desk = None;
+        }
         if !(1..=6).contains(&c.summary.len())
             || c.summary
                 .iter()
@@ -509,6 +515,25 @@ pub(super) fn google(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desk_keeps_legacy_and_unrelated_settings_intact() {
+        use super::super::desk::{Arrangement, Piece};
+        let old =
+            Config::parse(br#"{"Pins":["site:ab"],"ShowSummary":false,"MinColumns":9}"#).unwrap();
+        assert!(old.desk.is_none());
+        assert!(serde_json::to_value(&old).unwrap().get("Desk").is_none());
+        let mut decorated = old.clone();
+        let mut board = Arrangement::default();
+        board.0.get_mut(&Piece::Star).unwrap().turn = -165;
+        decorated.desk = Some(board);
+        let load = |c: &Config| Config::parse(&serde_json::to_vec(c).unwrap()).unwrap();
+        assert_eq!(load(&decorated), decorated);
+        let board = decorated.desk.as_mut().unwrap();
+        let calendar = board.0[&Piece::Calendar];
+        board.0.insert(Piece::Recent, calendar);
+        assert_eq!(load(&decorated), old);
+    }
+
     #[test]
     fn resume_timeout_defaults_without_migrating_saved_keys() {
         let old = Config::parse(br#"{"Hotkey":{"Mods":2,"KeyCode":32}}"#).unwrap();

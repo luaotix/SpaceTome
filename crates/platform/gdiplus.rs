@@ -128,7 +128,14 @@ impl Graphics {
         if !(1..=4096).contains(&side) || pixels.len() != (side * side) as usize {
             return false;
         }
-        self.bitmap(pixels.as_ptr().cast(), side, side, 0x26200a, r)
+        self.bitmap(
+            pixels.as_ptr().cast(),
+            side,
+            side,
+            0x26200a,
+            r,
+            gp::InterpolationModeHighQualityBicubic,
+        )
     }
 
     /// Paint premultiplied BGRA over the existing background without copying
@@ -140,13 +147,127 @@ impl Graphics {
         height: i32,
         r: windows_sys::Win32::Foundation::RECT,
     ) -> bool {
+        self.draw_pargb(
+            pixels,
+            width,
+            height,
+            r,
+            gp::InterpolationModeHighQualityBicubic,
+        )
+    }
+    fn draw_pargb(
+        &self,
+        pixels: &[u8],
+        width: i32,
+        height: i32,
+        r: windows_sys::Win32::Foundation::RECT,
+        mode: gp::InterpolationMode,
+    ) -> bool {
         if !(1..=16384).contains(&width)
             || !(1..=16384).contains(&height)
             || pixels.len() != width as usize * height as usize * 4
         {
             return false;
         }
-        self.bitmap(pixels.as_ptr(), width, height, 0xe200b, r)
+        self.bitmap(pixels.as_ptr(), width, height, 0xe200b, r, mode)
+    }
+    pub fn tiles(&self) -> TileRenderer<'_> {
+        TileRenderer(std::marker::PhantomData)
+    }
+}
+
+/// Borrows the active GDI+ session without sharing the screen DC or any
+/// GDI+ object. Each worker creates its own context over its local pixels.
+#[derive(Clone, Copy)]
+pub struct TileRenderer<'g>(std::marker::PhantomData<&'g ()>);
+
+impl TileRenderer<'_> {
+    /// Scale and turn a premultiplied sprite in its own coordinate system.
+    /// GDI+ clips the sampling kernel to the destination DC on a partial
+    /// repaint. Rendering the complete tile keeps its edge pixels identical
+    /// when a dirty rectangle cuts across the neighbouring object.
+    pub fn render_tile(
+        &self,
+        target: &mut [u32],
+        stride: i32,
+        src: (&[u8], i32, i32),
+        dest: windows_sys::Win32::Foundation::RECT,
+        angle: f32,
+    ) -> bool {
+        if !(1..=16384).contains(&stride)
+            || target.is_empty()
+            || target.len() % stride as usize != 0
+            || target.len() / stride as usize > 16384
+        {
+            return false;
+        }
+        let rows = (target.len() / stride as usize) as i32;
+        target.fill(0);
+        unsafe {
+            let mut bitmap = null_mut();
+            if gp::GdipCreateBitmapFromScan0(
+                stride,
+                rows,
+                stride * 4,
+                0xe200b,
+                target.as_mut_ptr().cast(),
+                &mut bitmap,
+            ) != gp::Ok
+            {
+                return false;
+            }
+            let mut tile = Graphics {
+                g: null_mut(),
+                pen: null_mut(),
+                brush: null_mut(),
+            };
+            let painted = gp::GdipGetImageGraphicsContext(bitmap.cast(), &mut tile.g) == gp::Ok
+                && tile.rotated_pargb(src.0, src.1, src.2, dest, angle);
+            drop(tile);
+            gp::GdipDisposeImage(bitmap.cast());
+            painted
+        }
+    }
+}
+
+impl Graphics {
+    /// Rotate an isolated bitmap about its centre without changing the
+    /// caller's clipping region or subsequent text and control transforms.
+    fn rotated_pargb(
+        &self,
+        pixels: &[u8],
+        width: i32,
+        height: i32,
+        r: windows_sys::Win32::Foundation::RECT,
+        degrees: f32,
+    ) -> bool {
+        if degrees == 0.0 {
+            return self.pargb(pixels, width, height, r);
+        }
+        let x = (r.left as f32 + r.right as f32) * 0.5;
+        let y = (r.top as f32 + r.bottom as f32) * 0.5;
+        // Smooth enlarged silhouettes without cubic ringing. A reduction
+        // still needs the high-quality filter to retain fine markings.
+        let mode = if width <= r.right.saturating_sub(r.left)
+            && height <= r.bottom.saturating_sub(r.top)
+        {
+            gp::InterpolationModeBilinear
+        } else {
+            gp::InterpolationModeHighQualityBicubic
+        };
+        unsafe {
+            let mut state = 0;
+            if gp::GdipSaveGraphics(self.g, &mut state) != gp::Ok {
+                return false;
+            }
+            let order = gp::MatrixOrderPrepend;
+            let painted = gp::GdipTranslateWorldTransform(self.g, x, y, order) == gp::Ok
+                && gp::GdipRotateWorldTransform(self.g, degrees, order) == gp::Ok
+                && gp::GdipTranslateWorldTransform(self.g, -x, -y, order) == gp::Ok
+                && self.draw_pargb(pixels, width, height, r, mode);
+            gp::GdipRestoreGraphics(self.g, state);
+            painted
+        }
     }
     fn bitmap(
         &self,
@@ -155,6 +276,7 @@ impl Graphics {
         height: i32,
         format: i32,
         r: windows_sys::Win32::Foundation::RECT,
+        mode: gp::InterpolationMode,
     ) -> bool {
         unsafe {
             let mut image = null_mut();
@@ -166,7 +288,7 @@ impl Graphics {
             let mut state = 0;
             let mut drawn = false;
             if gp::GdipSaveGraphics(self.g, &mut state) == gp::Ok {
-                gp::GdipSetInterpolationMode(self.g, gp::InterpolationModeHighQualityBicubic);
+                gp::GdipSetInterpolationMode(self.g, mode);
                 gp::GdipSetPixelOffsetMode(self.g, gp::PixelOffsetModeHalf);
                 drawn = gp::GdipDrawImageRectI(
                     self.g,

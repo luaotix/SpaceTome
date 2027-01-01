@@ -57,6 +57,33 @@ impl Canvas<'_> {
     pub(super) fn background(&self, b: R) {
         static REGULAR: OnceLock<Image> = OnceLock::new();
         static NIGHT: OnceLock<Image> = OnceLock::new();
+        if self.p.tactile() {
+            // The grid and the two measuring edges are behind the same live
+            // screen projection and drag handles as every other theme.
+            self.finish(b, space_theme::Finish::Maple, 9);
+            let page = b.inset(7, 7);
+            self.tile(page, 0xfffbee, 0xbf9766, 4);
+            for x in (page.x + 14..page.x + page.w - 1).step_by(14) {
+                self.fill(r(x, page.y + 1, 1, page.h - 2), 0xdce6d8);
+            }
+            for y in (page.y + 14..page.y + page.h - 1).step_by(14) {
+                self.fill(r(page.x + 1, y, page.w - 2, 1), 0xdce6d8);
+            }
+            self.finish(
+                r(page.x + 8, page.y, page.w - 10, 9),
+                space_theme::Finish::Amber,
+                2,
+            );
+            self.fill(r(page.x, page.y, 9, page.h), 0xf5d48b);
+            let tick = |i: usize| if i % 5 == 0 { 7 } else { 4 };
+            for (i, x) in (page.x + 14..page.x + page.w - 2).step_by(7).enumerate() {
+                self.fill(r(x, page.y + 9 - tick(i), 1, tick(i)), 0x896135);
+            }
+            for (i, y) in (page.y + 14..page.y + page.h - 2).step_by(7).enumerate() {
+                self.fill(r(page.x + 9 - tick(i), y, tick(i), 1), 0x896135);
+            }
+            return;
+        }
         if self.p.continuous() {
             // The diagram itself is the detail. Keep a single ground under
             // the projected screens, work-area labels and alignment guides.

@@ -2,6 +2,7 @@
 //! GDI+ session and all graphics contexts are local to the current paint.
 use super::*;
 use space_platform::gdiplus::Path;
+use space_theme::Finish;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
 
 pub(super) fn pin(
@@ -29,6 +30,85 @@ pub(super) fn pin(
 }
 
 impl Canvas {
+    /// Light and rim use the local bounds, including during a partial repaint.
+    pub(in crate::view) fn finish(&self, area: Box2, material: Finish, radius: i32) {
+        if !self.visible(area) {
+            return;
+        }
+        if material == Finish::Maple && radius == 0 {
+            space_platform::gdi::texture(self.dc, area.rect(self.s), Finish::veneer());
+            return;
+        }
+        let (top, bottom) = material.edges();
+        let r = area.rect(self.s);
+        let px = (radius as f64 * self.s).round() as i32;
+        if space_platform::gdi::bevel(self.dc, r, material.mesh(), (top, bottom), px) {
+            return;
+        }
+        self.plate_pixels(area, Some(bottom), top, bottom, radius);
+        space_platform::gdi::gradient(self.dc, r, material.mesh(), px);
+    }
+    pub(in crate::view) fn keycap(&self, area: Box2, material: Finish, radius: i32) {
+        let Box2(x, y, w, h) = area;
+        self.overlay(Box2(x + 1, y + 2, w, h), 0x633211, radius, 0.19);
+        self.finish(area, material, radius);
+    }
+    /// Pressed segments sit in the rail. Unselected keys cast a short shadow.
+    pub(super) fn press_key(&self, area: Box2, selected: bool, hot: bool, radius: i32) {
+        if selected {
+            self.finish(area, Finish::Mint, radius);
+            self.plate_pixels(area, None, 0x628b7b, 0xf9ffea, radius);
+        } else {
+            self.keycap(
+                area,
+                if hot { Finish::Amber } else { Finish::Ivory },
+                radius,
+            );
+        }
+    }
+    pub(super) fn slide_switch(&self, x: i32, y: i32, on: bool, active: u32) {
+        self.finish(Box2(x - 2, y - 1, 41, 23), Finish::Inset, 11);
+        self.surface(
+            Box2(x, y + 1, 37, 19),
+            if on { active } else { 0x998469 },
+            9,
+        );
+        let thumb = x + if on { 17 } else { 0 };
+        self.keycap(Box2(thumb, y, 20, 20), Finish::Ivory, 10);
+        for dx in [7, 10, 13] {
+            self.surface(Box2(thumb + dx, y + 6, 1, 8), 0xc4a47f, 0);
+        }
+    }
+    pub(in crate::view) fn ring(&self, x: i32, y: i32) {
+        for cx in [x - 11, x + 11] {
+            self.plate(Box2(cx - 5, y - 5, 10, 11), 0x966347, 0xfdf3cd, 5);
+        }
+        self.keycap(Box2(x - 14, y - 4, 28, 8), Finish::Brass, 4);
+    }
+    pub(in crate::view) fn graph_paper(&self, area: Box2) {
+        if !self.visible(area) {
+            return;
+        }
+        let Box2(x, y, w, h) = area;
+        self.surface(area, 0xfffbef, 0);
+        for i in (0..w).step_by(15) {
+            self.surface(Box2(x + i, y, 1, h), 0xd8e3d7, 0);
+        }
+        for j in (0..h).step_by(15) {
+            self.surface(Box2(x, y + j, w, 1), 0xd8e3d7, 0);
+        }
+    }
+    pub(super) fn instrument(&self, width: i32, height: i32, header: i32, bar: u32) {
+        self.finish(Box2(0, 0, width + 1, height + 1), Finish::Maple, 0);
+        self.plate(Box2(5, 0, width - 10, height - 5), 0xecd5b2, 0xb6885e, 8);
+        self.surface(Box2(5, 0, width - 10, header), bar, 6);
+    }
+    pub(super) fn screws(&self, width: i32, y: i32) {
+        for x in [6, width - 13] {
+            self.finish(Box2(x, y - 3, 7, 7), Finish::Brass, 4);
+            self.surface(Box2(x + 2, y, 3, 1), 0x65361f, 0);
+        }
+    }
     pub(super) fn visible(&self, area: Box2) -> bool {
         self.dc != 0 && unsafe { RectVisible(self.dc, &area.rect(self.s)) != 0 }
     }
