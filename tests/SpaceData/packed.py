@@ -43,7 +43,12 @@ def migrate(profile, cmd):
     run = dict(cwd=root.parent, creationflags=subprocess.CREATE_NO_WINDOW, timeout=12, capture_output=True)
     subprocess.run(args, **run, check=True)
     assert subprocess.run(args, **run).returncode != 0
-    assert decode(root) == before
+    # A prior visit to the legacy notes window can leave an empty runtime
+    # lock. Keep it in the original tree but never treat it as a preference.
+    expected=before.copy()
+    if expected.get('SpaceNotes/SpaceNotes.lock')==b'':
+        del expected['SpaceNotes/SpaceNotes.lock']
+    assert decode(root) == expected
     assert all((legacy / key).read_bytes() == value for key, value in before.items())
     saved = root.parent / ('before-' + root.name)
     assert saved.resolve().parent == root.parent and not saved.exists()

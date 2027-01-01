@@ -1,10 +1,5 @@
 use super::model::{Bounds, Desktop, Window};
-use std::{
-    hash::{Hash, Hasher},
-    io,
-    path::Path,
-    ptr::null,
-};
+use std::{io, path::Path, ptr::null};
 use windows_sys::Win32::{
     Foundation::{BOOL, HWND, LPARAM, RECT},
     Graphics::{Dwm::*, Gdi::*},
@@ -127,11 +122,7 @@ fn path(pid: u32) -> Option<String> {
 
 pub type Instance = std::os::windows::io::OwnedHandle;
 pub fn instance(root: &Path, desktop: bool) -> io::Result<Option<Instance>> {
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    root.to_string_lossy().to_lowercase().hash(&mut hash);
-    desktop.hash(&mut hash);
-    let name = format!(r"Local\SpaceLayout.Window.{:X}", hash.finish());
-    let (owner, existing) = space_platform::process::instance_lock(&name)?;
+    let (owner, existing) = space_storage::layout_instance(root, desktop)?;
     unsafe {
         if !existing {
             return Ok(Some(owner));

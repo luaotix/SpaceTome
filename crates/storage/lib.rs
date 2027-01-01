@@ -224,6 +224,52 @@ pub fn profile() -> PathBuf {
     .clone()
 }
 
+/// The notes window and offline recovery must contend for the same file,
+/// including profiles which still keep separate Config files.
+pub fn notes_lock(root: &Path) -> io::Result<fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut dir = root.to_owned();
+    let parts: &[&str] = if bundle::active(root)? {
+        &["Runtime"]
+    } else {
+        &["Config", "SpaceNotes"]
+    };
+    for part in parts {
+        dir.push(part);
+        if !dir.try_exists()? {
+            fs::create_dir(&dir)?;
+        }
+        checked_dir(&dir)?;
+    }
+    let lock = dir.join("SpaceNotes.lock");
+    if lock.try_exists()? {
+        check_file(&lock)?;
+    }
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(lock)
+}
+
+/// Keep the existing per-profile, per-mode name so recovery can reserve the
+/// layout editor without sending a toggle to a running window.
+pub fn layout_instance(
+    root: &Path,
+    desktop: bool,
+) -> io::Result<(std::os::windows::io::OwnedHandle, bool)> {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    root.to_string_lossy().to_lowercase().hash(&mut hash);
+    desktop.hash(&mut hash);
+    space_platform::process::instance_lock(&format!(
+        r"Local\SpaceLayout.Window.{:X}",
+        hash.finish()
+    ))
+}
+
 #[cfg(test)]
 #[path = "../../tests/output.rs"]
 mod test_output;

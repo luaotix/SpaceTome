@@ -1004,7 +1004,6 @@ unsafe fn post_host(msg: u32, w: usize, l: isize) -> bool {
 }
 
 unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
-    use std::os::windows::fs::OpenOptionsExt;
     let _graphics = chrome::Startup::new()?;
     let class = wide(CLASS);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -1016,19 +1015,7 @@ unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
         "SpaceNotes.Window.{:016x}",
         edit::fingerprint(&root.to_string_lossy().to_lowercase())
     ));
-    let _lock = match std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(0)
-        .open(root.join(
-            if space_storage::bundle::active(&root).map_err(|e| e.to_string())? {
-                "Runtime/SpaceNotes.lock"
-            } else {
-                "Config/SpaceNotes/SpaceNotes.lock"
-            },
-        )) {
+    let _lock = match space_storage::notes_lock(&root) {
         Ok(file) => file,
         Err(e) if e.raw_os_error() == Some(32) => {
             let mut active = 0;
