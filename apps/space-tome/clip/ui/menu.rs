@@ -276,6 +276,9 @@ impl State {
                         );
                     }
                     rows.push(Row::op("复制", "\u{e8c8}", Op::Copy).key("Ctrl + C"));
+                    if self.history.query.shelf == Shelf::History && e.rank != 1 {
+                        rows.push(Row::op("移到最前", "\u{e74a}", Op::Promote).key("Ctrl + Home"));
+                    }
                     if e.kind == Kind::Image {
                         rows.push(Row::op("导出图片", "\u{e896}", Op::Export));
                     }

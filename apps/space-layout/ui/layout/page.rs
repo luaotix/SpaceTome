@@ -5,6 +5,7 @@ use crate::{
     adjust, selection, Act, Bounds, Entry, Library, Menu as Tools, Name as Naming, Overlay, Page,
     Picker, Press, Prompt, Scheme, Show, State, ARGS, INPUT, WIDTH,
 };
+use space_core::grouped;
 use space_theme::{Palette, THEMES};
 use Act::*;
 mod chrome;
@@ -153,7 +154,7 @@ fn r(x: i32, y: i32, w: i32, h: i32) -> R {
     R::new(x, y, w, h)
 }
 fn dims(b: Bounds) -> String {
-    format!("{} × {}", b.w, b.h)
+    format!("{} × {}", grouped(b.w), grouped(b.h))
 }
 fn pos(e: &Entry) -> &'static str {
     [

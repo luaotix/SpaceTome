@@ -1,4 +1,5 @@
 /* Chart interactions and Lieflat Charts SVG templates. */
+import { number } from './format.js';
 import { formatDate } from './dates.js';
 import { EVENTS, on, emit } from './events.js';
 import { CountScale, finite } from './scale.js';
@@ -10,7 +11,7 @@ let popup = null;
 let initialized = false;
 
 export const format = (v, digits = 0) => (
-  finite(v) ? v.toLocaleString('zh-CN', { maximumFractionDigits: digits }) : '—'
+  finite(v) ? number(v, digits) : '—'
 );
 
 export const nice = (value) => {
@@ -277,7 +278,7 @@ export function dotHeat(svg, cells, options = {}) {
     const x = x0(r.hour), y = y0(r.weekday), level = CountScale.ratio(r.mean, max, options.scale || 'linear'), radius = r.mean > 0 ? Math.sqrt(level) * 12 : 0;
     const g = svgEl(svg, 'g', {
       class: 'lf-mark',
-      'aria-label': `${r.name} ${r.hour} 时，${r.mean === null ? '无记录' : `日均 ${format(r.mean, 2)} 字符，${r.observed} 天记录`}`,
+      'aria-label': `${r.name} ${r.hour} 时，${r.mean === null ? '无记录' : `日均 ${format(r.mean, 2)} 字符，${number(r.observed)} 天记录`}`,
       style: `--delay:${r.weekday * 50 + r.hour * 12}ms`,
     });
     svgEl(g, 'rect', { x: x - step / 2 + 1, y: y - 16, width: step - 2, height: 32, rx: 6, fill: 'transparent', class: 'lf-hit' });

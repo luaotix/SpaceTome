@@ -560,7 +560,7 @@ export function createScoreCardView({ openWritingDay, openKeyboardDay, initialSn
     const milestones = Object.entries(heatRules.gradeWords).map(([rank, words]) => `${rank}（${heatRules.gradeFloors[rank]} 分、${number(words)} 字）`);
     set('fs-rule-writing', `从 0 分起，${writingSteps.join('、')}。档间按比例取整，之后每 ${number(heatRules.writingTailStep)} 字再加 1 分。`);
     set('fs-rule-scroll', `横向与纵向滚轮合计，每满 ${number(heatRules.scrollStep)} 刻度加 1 分。`);
-    const ordinary = Object.entries(heatRules.gradeFloors).filter(([rank]) => !heatRules.gradeWords[rank]).map(([rank, floorValue]) => `${rank}（${floorValue} 分）`);
+    const ordinary = Object.entries(heatRules.gradeFloors).filter(([rank]) => !heatRules.gradeWords[rank]).map(([rank, floorValue]) => `${rank}（${number(floorValue)} 分）`);
     set('fs-rule-milestones', `普通评级的起分依次为 ${ordinary.join('、')}。花章同时看最终分数和当日字数，分别需要 ${milestones.join('、')}。`);
   }
 

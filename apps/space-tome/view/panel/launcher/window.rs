@@ -486,6 +486,16 @@ pub(crate) fn filter(msg: &MSG) -> bool {
             return false;
         }
         let vk = msg.wParam as u16;
+        if msg.hwnd == s.edits[0] && vk == VK_SPACE {
+            // Let the IME and normal search EDIT process text directly.
+            // Neither replay edge can start or finish a native shortcut.
+            if COMPOSING.with(Cell::get) == msg.hwnd {
+                return false;
+            }
+            if unsafe { GetMessageExtraInfo() } as usize == space_keys::output::SPACE_REPLAY {
+                return s.home_space() && !s.ime_owns_space();
+            }
+        }
         // Never treat cursor movement or Enter in the search edit as
         // consent, even if the posted focus notification is still queued.
         if msg.hwnd == s.edits[1] && s.recovery.review.is_some() && msg.message == WM_KEYDOWN {
@@ -901,7 +911,22 @@ impl State {
         }
         self.notice.clear();
         if edit == self.edits[0] && self.page != Page::Settings {
-            self.query = text(edit);
+            let mut query = text(edit);
+            // A pasted or directly delivered space can bypass key filtering.
+            // Only an all-ASCII-space value on the quick page is blank.
+            if self.page == Page::Main
+                && matches!(self.scope, Scope::Auto | Scope::Apps)
+                && self.expanded.is_none()
+                && self.picker.is_none()
+                && !query.is_empty()
+                && query.bytes().all(|c| c == b' ')
+                && COMPOSING.with(Cell::get) != edit
+                && !self.ime_owns_space()
+            {
+                query.clear();
+                set(edit, "");
+            }
+            self.query = query;
             self.pending_query = !self.query.trim().is_empty();
             self.picker = None;
             self.page = Page::Main;
@@ -1085,9 +1110,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     && (space_storage::isolated_station() || GetForegroundWindow() == h)
                 {
                     if msg == keys::CHOOSE {
+                        s.native_space = None;
                         s.choose_number(wp / 10, wp % 10);
                     } else if let Some(third) = keys::take_tap(h, wp, s.generation) {
-                        s.confirm_space(third);
+                        if s.native_space.is_none() {
+                            s.confirm_space(actions::SpaceSource::Hook { third });
+                        }
                     }
                 }
             });
@@ -1147,6 +1175,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 if let Some(draft) = &mut s.options.prefix {
                     draft.space_down = false;
                 }
+                s.native_space = None;
                 s.layer(None);
                 s.dismiss_tip();
             });
@@ -1348,6 +1377,26 @@ unsafe extern "system" fn edit_proc(
         return 1;
     }
     match msg {
+        WM_CHAR
+            if id == 1
+                && wp == 32
+                && GetWindowTextLengthW(edit) == 0
+                && COMPOSING.with(Cell::get) != edit =>
+        {
+            // A character alone has no matching physical press. It cannot
+            // confirm a row, nor should a late repeat start a blank query.
+            let block = STATE.with(|cell| {
+                let Ok(guard) = cell.try_borrow() else {
+                    return false;
+                };
+                guard
+                    .as_ref()
+                    .is_some_and(|s| s.visible && !s.modal && s.home_space() && !s.ime_owns_space())
+            });
+            if block {
+                return 0;
+            }
+        }
         WM_PAINT | WM_PRINTCLIENT if GetWindowTextLengthW(edit) == 0 => {
             let result = DefSubclassProc(edit, msg, wp, lp);
             if msg == WM_PRINTCLIENT {

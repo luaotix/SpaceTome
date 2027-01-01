@@ -1,3 +1,5 @@
+import { number } from '../shared/format.js';
+
 export function merge(spans) {
   const result = [];
   for (const [a,b] of [...spans].sort((x,y) => x[0]-y[0])) {
@@ -34,9 +36,9 @@ export function archive(history,today,tracks) {
 }
 export function time(n) {
   if (n==null) return '—';
-  if (n<60) return n+' 秒';
+  if (n<60) return number(n)+' 秒';
   const h=Math.floor(n/3600), m=Math.floor(n/60)%60;
-  return h ? h+' 小时'+(m?' '+m+' 分':'') : m+' 分'+(n%60?' '+n%60+' 秒':'');
+  return h ? number(h)+' 小时'+(m?' '+m+' 分':'') : m+' 分'+(n%60?' '+n%60+' 秒':'');
 }
 export const pad=n=>String(n).padStart(2,'0');
 export const clock=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(pad).join(':');

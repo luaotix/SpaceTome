@@ -1,4 +1,5 @@
 import { request } from '../core/api.ts';
+import { number } from './format.js';
 import { EVENTS, on } from './events.js';
 import { formatDate, formatTimestamp, validDate, setDateInput } from './dates.js';
 import { columns, intervals, describe, labelMap, rangeName, scopeName, showDeviceSources } from './source-model.js';
@@ -26,7 +27,6 @@ function dayTable(info,date,kind) {
   const names = labelMap(info);
   const table = node('table'), header = table.createTHead().insertRow();
   const owners = [...new Set(entries.flatMap(([,row]) => Object.keys(row.parts || {})))];
-  const number = new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
   for (const label of ['指标',...owners.map(id => names.get(id)), '有效合计']) header.append(node('th',label));
   const body = table.createTBody();
   for (const [k,row] of entries) {
@@ -38,14 +38,14 @@ function dayTable(info,date,kind) {
       const tr = body.insertRow();
       tr.insertCell().textContent = caption;
       for (const value of [...owners.map(id => row.parts?.[id]),row.total]) {
-        tr.insertCell().textContent = !value ? '—' : value[key] == null ? '未知' : number.format(value[key]);
+        tr.insertCell().textContent = !value ? '—' : value[key] == null ? '未知' : number(value[key], 2);
       }
     }
     for (const held of row.held || []) {
       const item = body.insertRow().insertCell();
       item.colSpan = owners.length + 2;
       const values = measures.map(([key,caption]) =>
-        caption + ' ' + (held.data?.[key] == null ? '未知' : number.format(held.data[key])));
+        caption + ' ' + (held.data?.[key] == null ? '未知' : number(held.data[key], 2)));
       item.textContent = [names.get(held.owner) || '既有资料',held.reason,
         '待确认，尚未计入',...values].join(' · ');
       item.className='device-held';
@@ -129,7 +129,7 @@ export function mountDevices(snapshot) {
       if (current!==version) return load();
       if (!value.days || !Array.isArray(value.devices)) throw Error('来源格式无法读取');
       data=value;
-      if (data.pending) notice.textContent=data.pending+' 项待确认';
+      if (data.pending) notice.textContent=number(data.pending)+' 项待确认';
       if (data.otherThrough) status.children[2].textContent='其他电脑截至 '+formatDate(data.otherThrough);
       return data;
     }).finally(()=>{if(current===version)pending=null;});
@@ -161,7 +161,7 @@ export function mountDevices(snapshot) {
       }
       ranges.append(fragment);
       const missing=info.unavailable?.length ? ' · 暂缺'+info.unavailable.join('、') : '';
-      result.textContent='按实际记录划分 '+periods.length+' 段 · '+info.pending+' 项待确认'+missing+'。点击区间查看最后一天，也可另选日期。';
+      result.textContent='按实际记录划分 '+number(periods.length)+' 段 · '+number(info.pending)+' 项待确认'+missing+'。点击区间查看最后一天，也可另选日期。';
       display(date.value || selectedDay || periods[0]?.to);
     } catch {issue();}
   }

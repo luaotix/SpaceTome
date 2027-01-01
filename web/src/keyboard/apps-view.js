@@ -20,7 +20,7 @@ export function createAppsView(ctx, { refreshIcons } = {}) {
     const all = M.apps(summary, state.appSort);
     const complete = apps.filter((a) => Number.isFinite(a.keyPresses) && Number.isFinite(a.mouseClicks));
     const points = complete.slice(0, 20).map((a) => ({ id: a.id, name: a.displayName, x: a.keyPresses, y: a.mouseClicks, scroll: a.scrollDistance }));
-    el('ks-app-map-caption').textContent = `按键击与点击比较应用 · ${ctx.periodText()} · ${points.length} / ${apps.length} 个应用${complete.length > 20 ? ' · 按当前排序显示前 20 个' : ''}${complete.length < apps.length ? ' · 未绘制缺少键击或点击明细的应用' : ''}`;
+    el('ks-app-map-caption').textContent = `按键击与点击比较应用 · ${ctx.periodText()} · ${number(points.length)} / ${number(apps.length)} 个应用${complete.length > 20 ? ' · 按当前排序显示前 20 个' : ''}${complete.length < apps.length ? ' · 未绘制缺少键击或点击明细的应用' : ''}`;
     const appScale = mountAppComparisonScale(el('ks-app-map').parentElement, renderApps);
     scatter(el('ks-app-map'), points, {
       scale: appScale,
@@ -32,7 +32,7 @@ export function createAppsView(ctx, { refreshIcons } = {}) {
     });
     el('ks-app-map').querySelectorAll('.lf-mark').forEach((mark, index) => { mark.dataset.appId = points[index].id; });
     const cached = Object.values(source.appIcons || {}).filter((item) => item?.status === 'ready').length;
-    if (!el('ks-icons-add').disabled) el('ks-icon-cache-note').textContent = `已缓存 ${cached} 个应用图标 · 手动从 Sources/Icons 补充未缓存图标`;
+    if (!el('ks-icons-add').disabled) el('ks-icon-cache-note').textContent = `已缓存 ${number(cached)} 个应用图标 · 手动从 Sources/Icons 补充未缓存图标`;
     const max = Object.fromEntries(['keyPresses', 'mouseClicks', 'scrollDistance'].map((k) => [k, Math.max(0, ...all.map((a) => a[k] || 0))]));
     const body = el('ks-apps-body');
     body.replaceChildren();
@@ -66,7 +66,7 @@ export function createAppsView(ctx, { refreshIcons } = {}) {
     }
     markSelection();
     const appTotal = (field) => (all.length && all.every((app) => Number.isFinite(app[field])) ? all.reduce((total, app) => total + app[field], 0) : null);
-    el('ks-app-count').textContent = `${ctx.periodText()} · ${apps.length} / ${all.length} 个应用 · 应用合计 ${number(appTotal('keyPresses'))} 次键击 / ${number(appTotal('mouseClicks'))} 次点击 / ${number(appTotal('scrollDistance'))} 刻度；退格已按应用去重，数量条${appScale === 'log' ? '按对数增强，' : '按原值比例，'}各列分别比较。`;
+    el('ks-app-count').textContent = `${ctx.periodText()} · ${number(apps.length)} / ${number(all.length)} 个应用 · 应用合计 ${number(appTotal('keyPresses'))} 次键击 / ${number(appTotal('mouseClicks'))} 次点击 / ${number(appTotal('scrollDistance'))} 刻度；退格已按应用去重，数量条${appScale === 'log' ? '按对数增强，' : '按原值比例，'}各列分别比较。`;
     document.querySelectorAll('[data-ks-sort]').forEach((button) => { button.setAttribute('aria-pressed', String(button.dataset.ksSort === state.appSort)); });
   }
 
@@ -85,7 +85,7 @@ export function createAppsView(ctx, { refreshIcons } = {}) {
     try {
       await refreshIcons?.();
       const after = Object.values(ctx.source.appIcons || {}).filter((item) => item?.status === 'ready').length;
-      note.textContent = `本次新增 ${Math.max(0, after - before)} 个图标，共 ${after} 个 · 未找到的应用保留名称缩写`;
+      note.textContent = `本次新增 ${number(Math.max(0, after - before))} 个图标，共 ${number(after)} 个 · 未找到的应用保留名称缩写`;
     } catch {
       note.textContent = '本次未能完成，已有图标已保留。';
     } finally {

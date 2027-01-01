@@ -357,7 +357,7 @@ def exercise():
         _check(post(view,0x100,27,0))
         time.sleep(.2)
         card_click(view,23)
-        click(77,323)
+        card_click(view,73)
         snapshot(view,root,9,'clip-light-keys.png')
         click(75,36)
         card_click(view,20,2)

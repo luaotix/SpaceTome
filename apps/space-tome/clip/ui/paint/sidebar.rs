@@ -75,6 +75,9 @@ impl State {
                 }
             };
             let selected = match op {
+                Op::Label(id) if self.batch.lifted_label.is_some() => {
+                    self.batch.lifted_label == Some(id)
+                }
                 Op::Tools(tab) => active == Some(tab),
                 _ if active.is_some() => false,
                 Op::History => q.shelf == Shelf::History && q.kind.is_none(),
@@ -94,7 +97,9 @@ impl State {
             };
             let row = self.group_box(i - first);
             let B(x, y, w, h) = row;
-            let hot = c.hit(row, op);
+            let drop =
+                self.lifting() && self.hot == Some(op) && self.drop_target(Some(op)).is_some();
+            let hot = c.hit(row, op) && (!self.lifting() || drop);
             let heading = matches!(op, Op::History | Op::Favorites);
             let nested = matches!(i, 1..=4 | 10..);
             let indent = if !tiny && nested {
@@ -139,6 +144,9 @@ impl State {
             } else if selected || hot {
                 let fill = if selected { SELECT } else { HOVER };
                 c.rect(row, fill, 8);
+            }
+            if drop {
+                c.border(row, SELECT, TEAL, 8);
             }
             if indent > 0 {
                 let top = if i == first || matches!(i, 1 | 10) {
@@ -197,7 +205,7 @@ impl State {
                     15
                 };
             let mut right = x + w - if compact { 4 } else { 6 };
-            if op == Op::Favorites {
+            if op == Op::Favorites && !self.lifting() {
                 let add = B(x + w - 27, y + 4, 26, 26);
                 let over = c.hit(add, Op::NewLabel);
                 c.rect(
@@ -209,7 +217,7 @@ impl State {
                 right = add.0 - 2;
             }
             if let Some(n) = count.filter(|_| c.dc != 0) {
-                let digits = n.to_string();
+                let digits = grouped(n);
                 let badge = heading || op == Op::Slots;
                 let cw = c.count_width(&digits) + if badge { 8 } else { 0 };
                 let limit = title.chars().take(4).count() as i32 * if nested { 13 } else { 12 } + 3;
@@ -242,6 +250,13 @@ impl State {
                 selected || heading,
                 DT_LEFT,
             );
+        }
+        if let Some((_, _, y)) = self.label_insertion() {
+            let B(x, _, w, _) = self.group_box(0);
+            c.rect(B(x + 2, y - 1, w - 4, 3), TEAL, 1);
+            for dx in [x, x + w - 6] {
+                c.rect(B(dx, y - 3, 6, 6), TEAL, 3);
+            }
         }
         if let Some(b) = self.group_thumb(self.nav_count()) {
             c.rect(b, RIM, 2);

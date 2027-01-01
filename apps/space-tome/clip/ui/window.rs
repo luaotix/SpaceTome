@@ -205,6 +205,7 @@ impl State {
             },
             hint: Default::default(),
             lens: Default::default(),
+            bar: Default::default(),
             cards: Default::default(),
             sidebar: prefs.sidebar,
             splitting: None,
@@ -421,6 +422,7 @@ impl State {
     }
 
     pub(super) fn hide(&mut self, restore: bool) {
+        self.bar.reset(self.hwnd());
         self.remember();
         let field = self.take_editor();
         crate::activation::cancel(self.hwnd());
@@ -484,7 +486,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 6 => s.menu.is_some() as isize,
                 7 => (s.s * 10000.).round() as isize,
                 8 => s.history.page.total as isize,
-                9 => s.lens.plain as isize,
+                9 => s.lens.plain() as isize,
                 10 => s.history.today.map_or(-1, |v| v[0] as isize),
                 11 => s.history.today.map_or(-1, |v| v[1] as isize),
                 12 => s.history.query.source.is_some() as isize,
@@ -500,6 +502,95 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 17 => s.item().map_or(-1, |e| e.kind as isize),
                 18 => s.history.query.offset as isize,
                 19 => s.history.row as isize,
+                74 => s.history.formats.markdown() as isize,
+                75 => s.lens.flow.lines.iter().flatten().any(|run| run.style.code) as isize,
+                76 => s
+                    .lens
+                    .flow
+                    .lines
+                    .iter()
+                    .flatten()
+                    .any(|run| run.style.heading) as isize,
+                77 | 78 => {
+                    let rail = if w == 77 {
+                        s.history_rail()
+                    } else {
+                        s.lens.rail()
+                    };
+                    rail.map_or(0, |r| {
+                        let rect = r.thumb.rect(s.s);
+                        ((rect.left + rect.right) / 2 + (((rect.top + rect.bottom) / 2) << 16))
+                            as isize
+                    })
+                }
+                79 => s.bar.visible(s.history_rail()).is_some() as isize,
+                80 => s.lens.bar.visible(s.lens.rail()).is_some() as isize,
+                81 => s
+                    .lens
+                    .flow
+                    .lines
+                    .iter()
+                    .flatten()
+                    .filter(|r| r.style.decoration == crate::clip::rich::Decoration::Rule)
+                    .count() as isize,
+                82 => s
+                    .lens
+                    .flow
+                    .lines
+                    .iter()
+                    .flatten()
+                    .filter(|r| r.style.decoration == crate::clip::rich::Decoration::Chain)
+                    .count() as isize,
+                83 => s
+                    .lens
+                    .flow
+                    .paragraphs
+                    .iter()
+                    .rev()
+                    .find(|v| v.1 <= s.lens.scroll)
+                    .map_or(-1, |r| r.0 as isize),
+                84 => s
+                    .cards
+                    .flows
+                    .get(&s.history.selected)
+                    .is_some_and(|f| f.markdown) as isize,
+                85 => s.lens.max_scroll() as isize,
+                86 => s.bar.dragging() as isize,
+                87 => s.lens.bar.dragging() as isize,
+                88 => s.lens.id as isize,
+                89 => s.insertion().map_or(0, |g| if g.after { 2 } else { 1 }),
+                90 => s.batch.order.edge as isize,
+                // The timestamp is part of the ordinary card, with no
+                // separate button or hover-only hit region.
+                91 => s.visible_cards().nth(l as usize).map_or(0, |(_, b)| {
+                    let x = ((b.0 + 30) as f64 * s.s).round() as isize;
+                    let y = ((b.1 + 16) as f64 * s.s).round() as isize;
+                    x | (y << 16)
+                }),
+                92 => {
+                    ((s.list_top() as f64 * s.s).round() as isize)
+                        | (((s.list_bottom() as f64 * s.s).round() as isize) << 16)
+                }
+                93 => s
+                    .visible_cards()
+                    .nth(l as usize)
+                    .map_or(0, |(i, _)| s.history.page.items[i].id as isize),
+                94 => matches!(s.hot, Some(Op::Card(_, actions::CardOp::Source))) as isize,
+                95 => s.lifting() as isize,
+                96 => s
+                    .label_insertion()
+                    .map_or(0, |(_, after, _)| if after { 2 } else { 1 }),
+                97 => s.history.group_row as isize,
+                98 => s
+                    .history
+                    .page
+                    .labels
+                    .get(l as usize)
+                    .map_or(0, |v| v.0 as isize),
+                99 => match s.history.query.shelf {
+                    Shelf::Label(id) => id as isize,
+                    _ => 0,
+                },
                 59 => s.lens.zooming() as isize,
                 67 => !s.status.is_empty() as isize,
                 // Read the existing generation, without counting redraws
@@ -518,7 +609,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                         .iter()
                         .any(|r| matches!(r.command, menu::Command::Run(Op::FilterSource)))
                 }) as isize,
-                20..=58 | 61..=66 | 69 => {
+                20..=58 | 61..=66 | 69..=73 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -572,6 +663,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (65, Op::Use)
                                     | (66, Op::DraftTag(_))
                                     | (69, Op::Groups)
+                                    | (70, Op::Section(Section::History))
+                                    | (71, Op::Deduplicate)
+                                    | (72, Op::PromoteOnCopy)
+                                    | (73, Op::Section(Section::Keys))
                             )
                         })
                         .nth(l as usize);
@@ -656,6 +751,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 // A subsequent activation must acquire its own destination.
                 // Never return to an edit after the user switched windows.
                 with(|s| {
+                    s.bar.reset(h);
                     s.close_preview();
                     s.take_editor();
                 });
@@ -750,6 +846,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             with(|s| s.save_geometry(true));
             return 0;
         }
+        WM_TIMER if w == reorder::EDGE_SCROLL => {
+            with(State::drag_scroll_tick);
+            return 0;
+        }
         WM_TIMER if w == MULTI => {
             with(State::collapse_selection);
             return 0;
@@ -767,9 +867,24 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             with(State::show_hint);
             return 0;
         }
+        WM_TIMER if w == scroll::HIDE_SCROLL => {
+            with(|s| {
+                if s.bar.expire(h) {
+                    s.invalidate();
+                }
+            });
+            return 0;
+        }
         WM_MOUSELEAVE | WM_KILLFOCUS | WM_ENTERSIZEMOVE => {
             with(|s| {
-                s.close_preview();
+                if msg == WM_MOUSELEAVE {
+                    s.bar.leave(h);
+                } else {
+                    s.bar.reset(h);
+                }
+                if msg != WM_MOUSELEAVE || !s.lens.manual {
+                    s.close_preview();
+                }
                 s.hint.cancel(h, HINT);
                 s.cards.hover = 0;
                 s.hot = None;
@@ -799,8 +914,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             with(|s| s.wheel(p.x, p.y, (w >> 16) as i16));
             return 0;
         }
-        WM_CAPTURECHANGED => {
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
             with(|s| {
+                if s.bar.dragging() {
+                    s.bar.reset(h);
+                    s.invalidate();
+                }
                 s.splitting = None;
                 s.end_pointer(false);
             });
@@ -819,7 +938,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 SetCursor(LoadCursorW(0, IDC_SIZEWE));
                 return 1;
             }
-            if with(|s| s.hot.is_some() && s.hot != Some(Op::DismissMenu)).unwrap_or(false) {
+            if with(|s| s.bar.hover || s.hot.is_some() && s.hot != Some(Op::DismissMenu))
+                .unwrap_or(false)
+            {
                 SetCursor(LoadCursorW(0, IDC_HAND));
                 return 1;
             }

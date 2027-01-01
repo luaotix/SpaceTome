@@ -1,10 +1,22 @@
 /* Shared numeric and unit formatting helpers. */
 export const finite = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
+// Use one explicit grouping policy for counts and measured values. Keep
+// identifiers, timestamps, editable strings and datasets outside this path.
+const formats = new Map();
+function decimal(value, digits, fixed) {
+  if (!Number.isFinite(value)) return '—';
+  const key = digits * 2 + Number(fixed);
+  if (!formats.has(key)) {
+    formats.set(key, new Intl.NumberFormat('zh-CN', {
+      useGrouping: true, maximumFractionDigits: digits, minimumFractionDigits: fixed ? digits : 0
+    }));
+  }
+  return formats.get(key).format(value);
+}
+
 export function number(value, digits = 0) {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? value.toLocaleString('zh-CN', { maximumFractionDigits: digits })
-    : '—';
+  return decimal(value, digits, false);
 }
 
 export function signed(value, digits = 0) {
@@ -37,6 +49,6 @@ export function duration(minutesValue) {
 
 export function byteSize(bytes) {
   return Number.isFinite(bytes)
-    ? (bytes >= 1048576 ? (bytes / 1048576).toFixed(2) + ' MB' : (bytes / 1024).toFixed(1) + ' KB')
+    ? (bytes >= 1048576 ? decimal(bytes / 1048576, 2, true) + ' MB' : decimal(bytes / 1024, 1, true) + ' KB')
     : '—';
 }

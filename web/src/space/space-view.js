@@ -100,7 +100,7 @@ export function createSpaceView({ initialSpace, initialLabels, initialKeystats, 
     const rows = detail.actions.slice(0, 6).map((action) => ({ ...action, name: actionInfo(action.id).label, key: actionInfo(action.id).key }));
     const shown = rows.reduce((total, row) => total + row.left + row.right, 0);
     el('action-paired-heading').textContent = ordinaryKeys() ? '来源对比' : '左右对比';
-    el('action-paired-caption').textContent = `${detail.label} · 前 ${rows.length} 项 / 共 ${detail.actions.length} 项${detail.total ? ` · 覆盖 ${shareText(shown, detail.total)} 的触发` : ''}${rows.length ? ` · 最常用：${rows[0].key}` : ''}`;
+    el('action-paired-caption').textContent = `${detail.label} · 前 ${fmt.format(rows.length)} 项 / 共 ${fmt.format(detail.actions.length)} 项${detail.total ? ` · 覆盖 ${shareText(shown, detail.total)} 的触发` : ''}${rows.length ? ` · 最常用：${rows[0].key}` : ''}`;
     const result = drawPairedChart(el('action-paired-chart'), rows, {
       empty: detail.empty,
       inspect: (row) => {
@@ -158,7 +158,7 @@ export function createSpaceView({ initialSpace, initialLabels, initialKeystats, 
     });
     if (grouped) {
       const rest = detail.actions.slice(6);
-      pieParts.push({ id: 'other', key: '其他', label: `${rest.length} 个组合键`, count: sum(rest, 'left') + sum(rest, 'right'), color: StatsTheme.color('--chart-neutral') });
+      pieParts.push({ id: 'other', key: '其他', label: `${fmt.format(rest.length)} 个组合键`, count: sum(rest, 'left') + sum(rest, 'right'), color: StatsTheme.color('--chart-neutral') });
     }
     const legend = el('pie-legend');
     legend.replaceChildren();
@@ -211,7 +211,7 @@ export function createSpaceView({ initialSpace, initialLabels, initialKeystats, 
     const days = detail.scope === 'total' ? mediaHistory : mediaHistory.filter((day) => day.date === detail.date);
     const known = days.filter((day) => day.counts !== null);
     const scope = detail.scope === 'total' ? '累计' : displayDate(detail.date);
-    el('fn2-combos-scope').textContent = scope + ' · 键鼠记录 · ' + (known.length ? known.length + ' 天有按键明细' : '缺少按键明细') + (KeyPositions.mediaKeys().some(item => item.chord) ? '。导入配列中指定的媒体操作同时计入对应方向键。' : '。媒体按键单独统计。');
+    el('fn2-combos-scope').textContent = scope + ' · 键鼠记录 · ' + (known.length ? fmt.format(known.length) + ' 天有按键明细' : '缺少按键明细') + (KeyPositions.mediaKeys().some(item => item.chord) ? '。导入配列中指定的媒体操作同时计入对应方向键。' : '。媒体按键单独统计。');
     const body = el('fn2-combos-body');
     body.replaceChildren();
     KeyPositions.mediaKeys().forEach((item, index) => {
@@ -243,7 +243,7 @@ export function createSpaceView({ initialSpace, initialLabels, initialKeystats, 
     const body = el('detail-body');
     body.replaceChildren();
     const actions = detail.actions;
-    el('action-count').textContent = detail.known ? `空格 ${actions.length} 项` : '暂无记录';
+    el('action-count').textContent = detail.known ? `空格 ${fmt.format(actions.length)} 项` : '暂无记录';
     el('detail-total').textContent = detail.known ? `${detail.label}共 ${fmt.format(detail.total)} 次触发` : `${detail.label} · 暂无记录`;
     if (!actions.length) {
       const cell = body.insertRow().insertCell();
@@ -326,7 +326,7 @@ export function createSpaceView({ initialSpace, initialLabels, initialKeystats, 
     document.querySelectorAll('[data-range]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.range === range)));
     const rows = visibleDays();
     const daysWithData = rows.filter((row) => row.left !== null).length;
-    el('period-caption').textContent = rows.length ? `${displayDate(rows[0].date)} — ${displayDate(rows.at(-1).date)} · ${daysWithData} 天有记录` : '暂无记录';
+    el('period-caption').textContent = rows.length ? `${displayDate(rows[0].date)} — ${displayDate(rows.at(-1).date)} · ${fmt.format(daysWithData)} 天有记录` : '暂无记录';
     el('period-press').textContent = fmt.format(sum(rows, 'left') + sum(rows, 'right'));
     el('period-combo').textContent = fmt.format(sum(rows, 'leftCombo') + sum(rows, 'rightCombo'));
     charts.forEach((chart, index) => {

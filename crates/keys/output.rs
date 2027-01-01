@@ -2,6 +2,9 @@
 use std::{io, mem::size_of};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
+// A replay is text or an IME selection, never a new physical home shortcut.
+pub const SPACE_REPLAY: usize = 0x5350_4320;
+
 pub fn codes(chord: &str) -> Result<Vec<u16>, String> {
     chord
         .split('+')
@@ -64,7 +67,7 @@ fn key(vk: u16, up: bool) -> INPUT {
                 wScan: scan,
                 dwFlags: flags,
                 time: 0,
-                dwExtraInfo: 0,
+                dwExtraInfo: if vk == VK_SPACE { SPACE_REPLAY } else { 0 },
             },
         },
     }
@@ -264,6 +267,7 @@ mod tests {
                 assert_eq!(event.r#type, INPUT_KEYBOARD);
                 let input = unsafe { event.Anonymous.ki };
                 assert_eq!(input.wVk, VK_SPACE);
+                assert_eq!(input.dwExtraInfo, SPACE_REPLAY);
                 assert_eq!(input.wScan, 0x39);
                 assert_eq!(input.dwFlags, KEYEVENTF_SCANCODE | up);
             }

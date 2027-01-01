@@ -67,6 +67,7 @@ pub(super) fn record(paths: &[PathBuf], source: &str, stamp: i64) -> Option<(Com
             entry,
             digest,
             slot: 0,
+            policy: Default::default(),
         },
         vec![(FILE_PATHS.into(), bytes)],
     ))

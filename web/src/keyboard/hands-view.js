@@ -212,11 +212,11 @@ export function createHandsView(ctx) {
     setDateInput(el('kh-date'), handState.date || today);
     el('kh-date').min = source.days[0]?.date || today;
     el('kh-date').max = today;
-    el('kh-period').textContent = `${dateText(span.start)}${span.end === span.start ? '' : ' — ' + dateText(span.end)} · ${handState.appId ? selectedApp.displayName : '所有应用'} · ${handReport.recorded} 天有按键明细${handReport.missing ? '，' + handReport.missing + ' 天明细缺失' : ''}${span.end === today ? ' · 合计包含今天' : ''}`;
+    el('kh-period').textContent = `${dateText(span.start)}${span.end === span.start ? '' : ' — ' + dateText(span.end)} · ${handState.appId ? selectedApp.displayName : '所有应用'} · ${number(handReport.recorded)} 天有按键明细${handReport.missing ? '，' + number(handReport.missing) + ' 天明细缺失' : ''}${span.end === today ? ' · 合计包含今天' : ''}`;
     for (const side of ['left', 'right']) {
       const hand = handReport.hands[side];
       el(`kh-${side}-total`).textContent = number(hand.count);
-      el(`kh-${side}-average`).textContent = `日均 ${number(hand.average)} 次 · ${handReport.averageDays} 个样本日`;
+      el(`kh-${side}-average`).textContent = `日均 ${number(hand.average)} 次 · ${number(handReport.averageDays)} 个样本日`;
       el(`kh-${side}-share`).textContent = shareText(hand.share);
       el(`kh-balance-${side}`).style.width = (hand.share || 0) * 100 + '%';
     }
@@ -225,7 +225,7 @@ export function createHandsView(ctx) {
     el('kh-balance-label').textContent = '左右手分布';
     el('kh-coverage').textContent = `总按下 ${number(handReport.participations)} 次`;
     el('kh-show-unknown').textContent = `未分配 ${number(handReport.unassigned)} 次${unknownShare ? ' · ' + shareText(unknownShare) : ''} ↗`;
-    el('kh-average-note').textContent = (handReport.averageDays ? `日均按 ${handReport.averageDays} 个${handState.includeToday ? '有记录日期' : '已结束且有记录日期'}计算${handState.includeToday ? '，包含今天' : '，不含今天'}；有记录的零值参与平均，缺失明细不按零处理。总次数按上方完整范围累加。` : handReport.recorded ? '当前范围没有可用于日均的已结束日期；可扩大日期范围，或勾选“日均包含今天”。' : '当前范围没有可用的按键明细，合计与日均保持未知。') + ' 手形图显示取整数值，超过十万使用“万”，精确数值见下方明细。';
+    el('kh-average-note').textContent = (handReport.averageDays ? `日均按 ${number(handReport.averageDays)} 个${handState.includeToday ? '有记录日期' : '已结束且有记录日期'}计算${handState.includeToday ? '，包含今天' : '，不含今天'}；有记录的零值参与平均，缺失明细不按零处理。总次数按上方完整范围累加。` : handReport.recorded ? '当前范围没有可用于日均的已结束日期；可扩大日期范围，或勾选“日均包含今天”。' : '当前范围没有可用的按键明细，合计与日均保持未知。') + ' 手形图显示取整数值，超过十万使用“万”，精确数值见下方明细。';
     document.querySelectorAll('[data-hand-value]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.handValue === handState.value)));
     const focused = el('kh-hands').contains(document.activeElement) ? document.activeElement.dataset.finger : null;
     const effectiveStyle = handState.style === 'rig' && !mechanicalRenderer ? 'soft' : handState.style;

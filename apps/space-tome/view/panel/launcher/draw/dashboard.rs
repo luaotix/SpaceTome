@@ -16,7 +16,7 @@ fn bytes(n: Option<u64>) -> String {
     if v < 10. && v.fract() > 0.05 {
         format!("{v:.1} {unit}")
     } else {
-        format!("{v:.0} {unit}")
+        format!("{} {unit}", space_core::grouped(format_args!("{v:.0}")))
     }
 }
 fn elapsed(ms: Option<u64>) -> String {

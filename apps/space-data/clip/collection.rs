@@ -21,13 +21,21 @@ struct Phrase {
 
 pub(super) fn labels(db: &Connection) -> Result<Vec<(u32, String, usize)>> {
     let mut stmt = db.prepare_cached(
-        "SELECT id,name,(SELECT count(*) FROM favorite_links WHERE label=favorite_labels.id)
-         FROM favorite_labels ORDER BY position",
+        "SELECT l.id,l.name,(SELECT count(*) FROM favorite_links WHERE label=l.id),o.position
+         FROM favorite_labels l LEFT JOIN favorite_label_order o ON l.id=o.label
+         ORDER BY o.position IS NULL,o.position,l.position",
     )?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    let mut labels = rows.collect::<rusqlite::Result<Vec<(u32, String, usize)>>>()?;
-    // Keep user order and stored positions intact. Only move the three
-    // permanent groups to the front of the view and the launcher index.
+    let mut labels = Vec::new();
+    let mut rows = stmt.query([])?;
+    let mut ordered = false;
+    while let Some(r) = rows.next()? {
+        labels.push((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?));
+        ordered |= r.get::<_, Option<i64>>(3)?.is_some();
+    }
+    if ordered {
+        return Ok(labels);
+    }
+    // Preserve the previous default until a real drag overrides it.
     for (to, &(name, _)) in BUILTINS.iter().enumerate() {
         if let Some(from) = labels.iter().position(|v| v.1 == name) {
             if from > to {
@@ -126,7 +134,20 @@ pub(super) fn phrase(db: &Connection, mut id: i64, text: &str, tags: &[u32]) -> 
                 ]
             )? == 1
         );
-        db.execute("DELETE FROM favorite_links WHERE item=?", [id])?;
+        // Preserve manual positions when editing text or unrelated groups.
+        // Only an actual membership removal should forget that group's rank.
+        let current = db
+            .prepare_cached("SELECT label FROM favorite_links WHERE item=?")?
+            .query_map([id], |r| r.get::<_, u32>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for key in current {
+            if !tags.contains(&key) {
+                db.execute(
+                    "DELETE FROM favorite_links WHERE item=? AND label=?",
+                    params![id, key],
+                )?;
+            }
+        }
         db.execute("DELETE FROM formats WHERE item=?", [id])?;
         db.execute("DELETE FROM finder WHERE rowid=?", [id])?;
     }

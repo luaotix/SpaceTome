@@ -103,6 +103,14 @@ impl Opened {
     }
 
     pub fn snapshot(&self) -> Option<Vec<Data>> {
+        self.snapshot_except(&[])
+    }
+
+    pub fn available_data(&self, format: u16) -> bool {
+        unsafe { GetClipboardData(format.into()) != 0 }
+    }
+
+    pub fn snapshot_except(&self, skip: &[u16]) -> Option<Vec<Data>> {
         let mut saved = Vec::new();
         let mut format = 0;
         loop {
@@ -113,7 +121,9 @@ impl Opened {
                     return (GetLastError() == 0).then_some(saved);
                 }
             }
-            saved.push(Data::duplicate(format)?);
+            if !skip.contains(&u16::try_from(format).ok()?) {
+                saved.push(Data::duplicate(format)?);
+            }
         }
     }
 

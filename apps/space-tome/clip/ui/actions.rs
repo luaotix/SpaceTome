@@ -29,6 +29,9 @@ pub(super) enum Op {
     Hotkeys,
     Statistics,
     Resume,
+    Deduplicate,
+    PromoteOnCopy,
+    Promote,
     SlotCount(bool),
     SlotPage(bool),
     PreviewMode(u8),
@@ -365,6 +368,15 @@ impl State {
                 prefs.resume = !prefs.resume;
                 self.apply(prefs);
             }
+            Op::Deduplicate | Op::PromoteOnCopy => {
+                let mut prefs = crate::clip::settings();
+                if op == Op::Deduplicate {
+                    prefs.history.deduplicate = !prefs.history.deduplicate;
+                } else {
+                    prefs.history.promote_on_copy = !prefs.history.promote_on_copy;
+                }
+                self.apply(prefs);
+            }
             Op::SlotCount(add) => {
                 self.resize_slots(add);
             }
@@ -529,8 +541,13 @@ impl State {
                 self.submit(Job::Report);
             }
             Op::Reverse if self.multiple() => self.batch.reverse = !self.batch.reverse,
-            Op::Copy | Op::Paste | Op::PastePlain if self.batch.pending.is_some() => {
+            Op::Promote | Op::Copy | Op::Paste | Op::PastePlain if self.batch.pending.is_some() => {
                 self.note("正在选择，请稍后再试")
+            }
+            Op::Promote if self.history.query.shelf == Shelf::History && !self.multiple() => {
+                if let Some(e) = self.item() {
+                    self.update(Edit::Promote(e.id));
+                }
             }
             Op::Copy if self.multiple() => self.transfer(Method::Copy(native::sequence())),
             Op::Paste | Op::PastePlain if self.has_editor() => {

@@ -268,9 +268,9 @@ impl<S: Surface> PageLayout<'_, S> {
         let tight = available < 300;
         let size = if tight { 12 } else { 13 };
         let amount = if tight {
-            format!("{count} 套")
+            format!("{} 套", grouped(count))
         } else {
-            format!("{count} 套方案")
+            format!("{} 套方案", grouped(count))
         };
         let rules_w = if tight {
             94

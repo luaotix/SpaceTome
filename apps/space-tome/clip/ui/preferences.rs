@@ -7,6 +7,7 @@ pub(super) enum Section {
     #[default]
     General,
     Display,
+    History,
     Scope,
     Keys,
     Slots,
@@ -16,6 +17,7 @@ impl Section {
         match self {
             Self::General => "常规",
             Self::Display => "列表与预览",
+            Self::History => "历史与排序",
             Self::Scope => "应用范围",
             Self::Keys => "窗口与粘贴",
             Self::Slots => "独立存储",

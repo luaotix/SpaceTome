@@ -145,6 +145,8 @@ pub struct Fonts {
 /// Components are Win32 COLORREF values.
 #[derive(Clone, Copy)]
 pub struct Readout {
+    /// The host owns number formatting, including grouping for signed positions.
+    pub coordinate: fn(i32) -> String,
     pub surface: u32,
     pub wash: Option<crate::gdi::Gradient>,
     pub motion: u8,
@@ -565,7 +567,7 @@ impl Lens {
             &digits,
         );
         let coords = fit(
-            &["X  -32768", "Y  -32768"],
+            &["X  -32,768", "Y  -32,768"],
             available / 2 - px(2, dpi),
             card.bar.bottom - px(4, dpi) - card.split,
             (fonts.secondary * 3 / 4).max(10),
@@ -1049,7 +1051,7 @@ unsafe fn draw_readout(o: &Overlay, dc: HDC, rgb: u32) {
         label(
             &lens.coords,
             o.readout.muted,
-            &format!("{axis}  {n}"),
+            &format!("{axis}  {}", (o.readout.coordinate)(n)),
             Rect {
                 left: x,
                 top: mid,

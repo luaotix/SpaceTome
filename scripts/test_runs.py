@@ -150,11 +150,13 @@ def _save(root, folder, meta, work, files):
                   or re.fullmatch(r'screens/launch-desk-(?:home-100|pins|recent|search|custom)\.bmp', rel)
                   or re.fullmatch(r'screens/clip-(?:link|save-to|batch-save-to|compact|emoji-wide|kaomoji(?:-add|-user|-menu)?|alpha(?:-card|-zoom)?)\.png', rel)
                   or re.fullmatch(r'screens/clip-(?:colors|color-preview|color-menu|native-color|rich-tint|slots-extra|slots-4|position-menu|restore-setting|navigation|dark|tools-narrow|tools-icons|badge-editor|label-icons|collection-menu)\.png', rel)
+                  or re.fullmatch(r'screens/clip-(?:history-order|move-top|drag-to-group|markdown-(?:card|preview|source))\.png', rel)
                   or rel == 'screens/recovery-notes.png'
                   or re.fullmatch(r'web-chrome/run-[^/]+/(?:failed|clipboard|clipboard-mobile|clipboard-source)\.png', rel)):
                 images.append(f)
         # A bounded set of representative frames, even on high-DPI displays.
-        examples = {'clip-colors.png', 'clip-rich-tint.png', 'clip-slots-extra.png', 'clip-restore-setting.png',
+        examples = {'clip-history-order.png', 'clip-drag-to-group.png', 'clip-markdown-preview.png',
+                    'clip-colors.png', 'clip-rich-tint.png', 'clip-slots-extra.png', 'clip-restore-setting.png',
                     'clip-compact.png', 'clip-icons.png', 'clip-zoom.png', 'profile-text-minimum.png', 'clip-navigation.png',
                     'clip-tools-narrow.png', 'clip-tools-icons.png', 'clip-label-icons.png', 'clip-badge-editor.png',
                     'clip-collection-menu.png', 'clip-dark.png', 'clip-alpha-zoom.png', 'recovery-notes.png'}

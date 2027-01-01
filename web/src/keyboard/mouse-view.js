@@ -66,14 +66,14 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
     el('km-sum-week').textContent = number(weekly.total);
     el('km-week-span').textContent = mouseDateSpan(week.start, week.end) + (weekly.knownDays < 7 ? ' · ' + weekly.knownDays + '/7 天有记录' : '');
     el('km-sum-all').textContent = number(history.total);
-    el('km-all-span').textContent = days.length ? dateText(days[0].date) + '起 · ' + history.knownDays + ' 天有记录' : '暂无记录';
+    el('km-all-span').textContent = days.length ? dateText(days[0].date) + '起 · ' + number(history.knownDays) + ' 天有记录' : '暂无记录';
     el('km-sum-mean').textContent = number(history.average === null ? null : Math.round(history.average));
     for (const id of ['km-sum-day', 'km-sum-week', 'km-sum-all', 'km-sum-mean']) {
       const reading = el(id);
       reading.classList.toggle('is-wide-reading', reading.textContent.length > 7);
     }
-    el('km-mean-span').textContent = history.closedDays + ' 个已结束的记录日';
-    el('km-sum-mean').title = history.closedDays ? number(history.closedTotal) + ' 次 ÷ ' + history.closedDays + ' 天 = ' + number(history.average) + ' 次／日' : '暂无已结束的记录日';
+    el('km-mean-span').textContent = number(history.closedDays) + ' 个已结束的记录日';
+    el('km-sum-mean').title = history.closedDays ? number(history.closedTotal) + ' 次 ÷ ' + number(history.closedDays) + ' 天 = ' + number(history.average) + ' 次／日' : '暂无已结束的记录日';
   }
 
   function renderMouseTable(body, days, day) {
@@ -98,8 +98,8 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
     const anyKnown = metrics.some((metric) => Number.isFinite(valueFor(metric)));
     let summaryLabel = '所选范围暂无按键记录';
     if (denominator === 0) summaryLabel = '五个按键均为 0 次';
-    else if (denominator > 0) summaryLabel = `${active} 种按键有点击 · 五键合计 ${number(denominator)} 次`;
-    else if (anyKnown) summaryLabel = `已记录 ${active} 种按键有点击 · 部分记录缺项`;
+    else if (denominator > 0) summaryLabel = `${number(active)} 种按键有点击 · 五键合计 ${number(denominator)} 次`;
+    else if (anyKnown) summaryLabel = `已记录 ${number(active)} 种按键有点击 · 部分记录缺项`;
     el('km-rank-summary').textContent = summaryLabel;
     const existing = new Map(Array.from(body.rows, (row) => [row.dataset.button, row]));
     const focused = body.contains(document.activeElement) ? document.activeElement : null;
@@ -115,7 +115,7 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
       button.title = description;
       button.setAttribute('aria-label', description);
       const rangeCell = row.querySelector('.km-range-value'), totalCell = row.querySelector('.ks-mouse-count'), averageCell = row.querySelector('.km-mouse-avg');
-      const totalTitle = reading.knownDays < rows.length ? `已知合计，${rows.length} 个记录日中有 ${reading.knownDays} 天可用` : `${reading.knownDays} 个记录日的累计点击`;
+      const totalTitle = reading.knownDays < rows.length ? `已知合计，${number(rows.length)} 个记录日中有 ${number(reading.knownDays)} 天可用` : `${number(reading.knownDays)} 个记录日的累计点击`;
       const shareTitle = percent !== null ? description : full.knownDays < rows.length ? '部分日期的按键记录不完整' : '暂无可计算占比的点击';
       row.style.setProperty('--rank-ratio', String((percent ?? 0) / 100));
       row.querySelector('.kr-number').textContent = Number.isFinite(value) ? String(i + 1).padStart(2, '0') : '—';
@@ -128,7 +128,7 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
       totalCell.textContent = number(reading.total);
       totalCell.title = totalTitle;
       averageCell.textContent = number(reading.average);
-      averageCell.title = reading.closedDays ? `${number(reading.closedTotal)} 次 ÷ ${reading.closedDays} 个已结束的有效记录日` : '暂无已结束的有效记录日';
+      averageCell.title = reading.closedDays ? `${number(reading.closedTotal)} 次 ÷ ${number(reading.closedDays)} 个已结束的有效记录日` : '暂无已结束的有效记录日';
     }
     if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
   }
@@ -156,8 +156,8 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
       el('km-stat-range').textContent = number(stats.current?.[metric]);
     }
     const span = mouseDateSpan(stats.start, stats.end);
-    const partial = reading.knownDays < stats.days ? ` · 已知合计 ${reading.knownDays}/${stats.days} 天` : '';
-    el('km-stat-note').textContent = `${span}${partial} · 日均按 ${reading.closedDays} 个有效日计算`;
+    const partial = reading.knownDays < stats.days ? ` · 已知合计 ${number(reading.knownDays)}/${number(stats.days)} 天` : '';
+    el('km-stat-note').textContent = `${span}${partial} · 日均按 ${number(reading.closedDays)} 个有效日计算`;
     el('km-stat-note').title = '日均计入已结束且本项有记录的日期，含零次。今天的次数计入累计。';
   }
 
@@ -170,7 +170,7 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
     if (amount === 0) return '各应用均为 0 次';
     const ties = appList.filter((app) => app[metric] === amount).length;
     const activity = metric === 'mouseClicks' ? '点击' : mouseName(metric);
-    return `当天${activity}最多的应用是${top.displayName}，${number(amount)} 次` + (ties > 1 ? `（${ties} 个应用并列）` : '');
+    return `当天${activity}最多的应用是${top.displayName}，${number(amount)} 次` + (ties > 1 ? `（${number(ties)} 个应用并列）` : '');
   }
 
   function renderMouseDay() {
@@ -341,7 +341,7 @@ export function createMouseView(ctx, { onScopeChange } = {}) {
     if (mouseHistory.date < span.start || mouseHistory.date > span.end) mouseHistory.date = span.end;
     const observed = rows.filter((row) => row.known).length;
     el('km-history-title').textContent = metric === 'mouseClicks' ? '每日点击' : name + ' · 每日点击';
-    el('km-history-span').textContent = `${mouseDateSpan(span.start, span.end)} · ${observed} 天有记录`;
+    el('km-history-span').textContent = `${mouseDateSpan(span.start, span.end)} · ${number(observed)} 天有记录`;
     const completed = rows.filter((row) => row.known && row.date < today);
     const average = completed.length ? completed.reduce((sum, row) => sum + row.value, 0) / completed.length : null;
     mouseHistory.trendAverage = average;

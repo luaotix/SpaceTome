@@ -59,7 +59,7 @@ pub fn speed(bytes: f64, unit: usize, bits: bool) -> String {
     let bytes = if bits { bytes * 8. } else { bytes };
     let mut n = bytes / 1024.;
     if unit == 3 {
-        return space_monitor_core::grouped(format!("{bytes:.0}"));
+        return space_core::grouped(format!("{bytes:.0}"));
     }
     if unit != 0 {
         if unit == 2 {
@@ -67,7 +67,7 @@ pub fn speed(bytes: f64, unit: usize, bits: bool) -> String {
         }
         let u = if unit == 1 { "K" } else { "M" };
         return if n >= 100. {
-            format!("{}{u}", space_monitor_core::grouped(format!("{n:.0}")))
+            format!("{}{u}", space_core::grouped(format!("{n:.0}")))
         } else {
             format!("{n:.2}{u}")
         };

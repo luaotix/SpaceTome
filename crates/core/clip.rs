@@ -10,6 +10,17 @@ pub const MAX_TEXT: usize = 12 * 1024 * 1024;
 pub const MAX_THUMB: usize = 64 * 1024;
 pub const MAX_FORMATS: usize = 48;
 
+/// Store the original application key so previous and new copies share one
+/// filter. Display, exclusion checks and search accept the same local name.
+pub const NOTES_SOURCE: &str = "SpaceNotes";
+pub fn source_label(key: &str) -> &str {
+    if key.eq_ignore_ascii_case(NOTES_SOURCE) {
+        "便笺"
+    } else {
+        key
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
     pub id: i64,
@@ -126,9 +137,33 @@ pub enum Pick {
     Rank(u8),
     Slot(u8),
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoryPolicy {
+    pub deduplicate: bool,
+    pub promote_on_copy: bool,
+}
+impl Default for HistoryPolicy {
+    fn default() -> Self {
+        Self {
+            deduplicate: true,
+            promote_on_copy: true,
+        }
+    }
+}
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Edit {
     Used(i64),
+    Copied(i64, HistoryPolicy),
+    Promote(i64),
+    /// Reorder matching positions in history or in one collection view.
+    /// Both ends are stable IDs. The page offset never identifies a row.
+    Reorder {
+        view: Query,
+        ids: Vec<i64>,
+        target: i64,
+        after: bool,
+    },
     Star(i64, bool),
     Collect(Vec<i64>, Shelf),
     CollectNew(Vec<i64>, String),
@@ -144,6 +179,11 @@ pub enum Edit {
         text: String,
         labels: Vec<u32>,
     },
+    ReorderLabel {
+        id: u32,
+        target: u32,
+        after: bool,
+    },
     Label(u32, String),
     DropLabel(u32),
     Tag(i64, u32, bool),
@@ -156,6 +196,8 @@ pub enum Command {
         entry: Entry,
         digest: [u8; 32],
         slot: u8,
+        #[serde(default)]
+        policy: HistoryPolicy,
     },
     List(Query),
     Selection(Query, Option<(i64, i64)>),
@@ -169,6 +211,7 @@ pub enum Command {
 pub enum Reply {
     Today(String, [i64; 2]),
     Saved(i64),
+    Reordered { first: i64, position: usize },
     Page(Page),
     Selected(Vec<i64>),
     Item(Entry),

@@ -132,7 +132,7 @@ impl Book {
             return Err("最多可创建 64 个分组");
         }
         if self.groups.iter().map(|g| g.added.len()).sum::<usize>() > MAX_ADDED {
-            return Err("自定义颜文字已达 2048 个");
+            return Err("自定义颜文字已达 2,048 个");
         }
         let mut seen: HashSet<&str> = Tab::Kaomoji
             .items()

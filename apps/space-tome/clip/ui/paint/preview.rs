@@ -1,4 +1,5 @@
 use super::*;
+use crate::clip::rich::Format;
 impl State {
     pub(in crate::clip::ui) fn paint_preview(&self, dc: HDC) {
         let Some((entry, picture)) = &self.history.detail else {
@@ -12,22 +13,28 @@ impl State {
         let mut c = Canvas::new(dc, self.s, self.style.clone(), theme(), None);
         c.rect(B(0, 0, w + 2, h + 2), RIM, 0);
         c.rect(B(1, 1, w - 2, h - 2), WHITE, 0);
+        let md = self.history.formats.markdown();
         c.kind(
             B(13, 10, 23, 23),
-            if lens.plain { Kind::Text } else { entry.kind },
+            if lens.plain() { Kind::Text } else { entry.kind },
+            md && lens.format != Format::Original,
         );
         c.text(
             B(43, 6, w - 60, 31),
             &format!(
                 "{}   ·   {}",
-                entry.source,
+                source_label(&entry.source),
                 history::when(entry.stamp, true)
             ),
             13,
             INK,
             true,
         );
-        let format = if lens.plain {
+        let format = if md && lens.format == Format::Rendered {
+            "Markdown 预览"
+        } else if md && lens.plain() {
+            "Markdown 原文"
+        } else if lens.plain() {
             "纯文本"
         } else {
             entry.kind.label()
@@ -35,13 +42,17 @@ impl State {
         let detail = match entry.kind {
             Kind::Image => format!(
                 "{} × {}   ·   {}   ·   {}%",
-                entry.width,
-                entry.height,
+                grouped(entry.width),
+                grouped(entry.height),
                 bytes(picture.as_ref().map_or(entry.bytes, |p| p.original_bytes)),
-                lens.zoom
+                grouped(lens.zoom)
             ),
-            Kind::Files => format!("{} 个文件", entry.paths),
-            _ => format!("{} 字符   ·   {}", entry.characters, bytes(entry.bytes)),
+            Kind::Files => format!("{} 个文件", grouped(entry.paths)),
+            _ => format!(
+                "{} 字符   ·   {}",
+                grouped(entry.characters),
+                bytes(entry.bytes)
+            ),
         };
         c.text(
             B(18, 36, w - 36, 26),
@@ -56,12 +67,12 @@ impl State {
             .composite
             .as_ref()
             .or(picture.as_ref())
-            .filter(|_| !lens.plain);
+            .filter(|_| !lens.plain());
         if let Some(p) = image {
             c.photo(lens.image_box.unwrap_or_else(|| b.rect(self.s)), p, false);
         } else {
             let f = flow::Faces::new(&self.style, self.s);
-            let n = (b.3 / lens.flow.height.max(1)).max(1) as usize;
+            let n = lens.visible_lines();
             c.flow(
                 B(b.0, b.1, b.2, n as i32 * lens.flow.height),
                 &f,
@@ -69,25 +80,16 @@ impl State {
                 lens.scroll,
                 WHITE,
             );
-            let total = lens.flow.lines.len();
-            if total > n {
-                let size = ((b.3 as usize * n / total) as i32).max(12);
-                c.rect(
-                    B(
-                        w - 11,
-                        b.1 + ((b.3 - size) as usize * lens.scroll / (total - n)) as i32,
-                        4,
-                        size,
-                    ),
-                    RIM,
-                    2,
-                );
-            }
+            c.scrollbar(&lens.bar, lens.rail());
         }
         c.rect(B(16, h - 59, w - 32, 1), RULE, 0);
         c.text(
             B(17, h - 57, w - 34, 25),
-            &format!("复制 {} 次   ·   取用 {} 次", entry.copies, entry.uses),
+            &format!(
+                "复制 {} 次   ·   取用 {} 次",
+                grouped(entry.copies),
+                grouped(entry.uses)
+            ),
             12,
             MUTED,
             false,
@@ -100,10 +102,15 @@ impl State {
             "Ctrl + 滚轮阅读"
         }
         .to_owned();
-        if self.history.rich.is_some()
-            || picture.is_some() && (!entry.body.is_empty() || !entry.link.is_empty())
-        {
-            hint.push_str("    Ctrl + Alt + 滚轮切换格式");
+        if self.switchable() {
+            hint.push_str(if lens.plain() {
+                "    Alt 返回预览"
+            } else {
+                "    Alt 查看原文"
+            });
+            if w >= 470 {
+                hint.push_str("    Ctrl + Alt + 滚轮切换格式");
+            }
         }
         if w >= 550 {
             crate::clip::PREFS.with_borrow(|prefs| {

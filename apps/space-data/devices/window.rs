@@ -1,6 +1,7 @@
 //! Interactive commands are intentionally unavailable via the dashboard HTTP
 //! server. This window is a short lived child in the installed program folder.
 use super::*;
+use space_core::grouped;
 #[path = "window/task.rs"]
 mod task;
 use std::{
@@ -782,13 +783,14 @@ impl<'a> Screen<'a> {
                 names(r),
                 date(a.as_str().unwrap()),
                 date(b.as_str().unwrap()),
-                dates.len()
+                grouped(dates.len())
             ));
         }
         self.list(&format!("  {}", summary(r)));
         if let Some(n) = r["sharedReferences"].as_i64().filter(|&n| n > 0) {
             self.list(&format!(
-                "  共同清风历史 {n} 项    仅核对内容摘要，合计不重复增加。"
+                "  共同清风历史 {} 项    仅核对内容摘要，合计不重复增加。",
+                grouped(n)
             ));
         }
         if let Some(counts) = r["counts"].as_object() {
@@ -796,13 +798,13 @@ impl<'a> Screen<'a> {
                 "  {}",
                 counts
                     .iter()
-                    .map(|(k, n)| format!("{k} {n} 天"))
+                    .map(|(k, n)| format!("{k} {} 天", grouped(n)))
                     .collect::<Vec<_>>()
                     .join("    ")
             ));
         }
         if r["applied"].is_number() {
-            let len = |k: &str| r[k].as_array().map_or(0, |a| a.len());
+            let len = |k: &str| grouped(r[k].as_array().map_or(0, |a| a.len()));
             self.list(&format!(
                 "  新增 {} 天    同日 {} 天    已处理 {} 天    修订 {} 天    待确认 {} 项",
                 len("newDays"),
@@ -815,9 +817,9 @@ impl<'a> Screen<'a> {
         if !r["unchangedRows"].is_null() {
             self.list(&format!(
                 "  已排除旧包基准 {} 项    无法核实 {} 项    峰值不明 {} 天",
-                r["unchangedRows"],
-                r["unverified"],
-                r["unknownPeaks"].as_array().map_or(0, |v| v.len())
+                grouped(&r["unchangedRows"]),
+                grouped(&r["unverified"]),
+                grouped(r["unknownPeaks"].as_array().map_or(0, |v| v.len()))
             ));
         }
         if let Some(t) = r["timeZoneWarning"].as_str() {
@@ -1235,7 +1237,7 @@ fn display_metrics(data: &Value) -> String {
                 if v.is_null() {
                     "未知".into()
                 } else {
-                    v.to_string()
+                    grouped(v)
                 }
             )
         })
@@ -1272,7 +1274,10 @@ fn summary(v: &Value) -> String {
     }
     format!(
         "键盘 {}　点击 {}　空格 {}　快捷键 {}",
-        v["keys"], v["clicks"], v["spaces"], v["actions"]
+        grouped(&v["keys"]),
+        grouped(&v["clicks"]),
+        grouped(&v["spaces"]),
+        grouped(&v["actions"])
     )
 }
 
@@ -1280,4 +1285,23 @@ use space_platform::folder;
 unsafe fn browse_dir(h: HWND) -> Result<()> {
     folder::browse_dir(h, LOCATION, "选择保存新电脑资料的本地空目录");
     Ok(())
+}
+
+#[cfg(test)]
+mod quantity_tests {
+    use super::*;
+
+    #[test]
+    fn group_counts_only_in_display_strings() {
+        let row = serde_json::json!({"keys":12345,"clicks":1111,"spaces":888,"actions":1010});
+        assert_eq!(
+            summary(&row),
+            "键盘 12,345　点击 1,111　空格 888　快捷键 1,010"
+        );
+        assert_eq!(
+            display_metrics(&serde_json::json!({"minutes": 12345.5})),
+            "分钟 12,345.5"
+        );
+        assert_eq!(row["keys"], 12345);
+    }
 }

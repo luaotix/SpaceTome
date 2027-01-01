@@ -5,10 +5,13 @@ pub mod aggregate;
 pub mod bindings;
 pub mod clip;
 pub mod clipboard_stats;
+pub mod display;
+pub use display::grouped;
 pub mod engine;
 pub mod function_keys;
 #[cfg(feature = "jilu")]
 pub mod jilu;
+pub mod markdown;
 pub mod snippets;
 pub mod stats;
 pub mod strict;

@@ -1,6 +1,7 @@
 //! Merge favorites without changing history ranks, slots or capture payloads.
 use super::*;
 use crate::db;
+use std::collections::{HashMap, HashSet};
 
 pub(crate) fn merge(profile: &Path, stage: &Path, ids: &[i64]) -> Result<()> {
     ensure!(!ids.is_empty(), "请选择要恢复的文匣条目");
@@ -54,6 +55,7 @@ fn merge_into(
         // Do not resurrect unselected legacy phrases on the next open.
         Archive::import_phrases(&tx, None)?;
     }
+    let mut placement = Placement::before_merge(src, &tx)?;
     for &old in ids.iter().rev() {
         let (digest,body,manual,important)=src.query_row(
             "SELECT i.digest,f.body,m.manual,m.important FROM items i JOIN favorite_meta m ON m.item=i.id JOIN finder f ON f.rowid=i.id WHERE i.id=?",
@@ -102,6 +104,9 @@ fn merge_into(
             }
             id
         };
+        if let Some(p) = &mut placement {
+            p.items.insert(old, id);
+        }
         collection::star(&tx, id, true)?;
         tx.execute("UPDATE favorite_meta SET manual=max(manual,?), important=max(important,?) WHERE item=?",params![manual,important,id])?;
         let mut labels=src.prepare("SELECT l.id,l.name FROM favorite_links f JOIN favorite_labels l ON f.label=l.id WHERE f.item=? ORDER BY l.position")?;
@@ -140,10 +145,95 @@ fn merge_into(
         }
     }
     collection::ensure_builtin_labels(&tx)?;
+    if let Some(placement) = placement {
+        placement.restore(src, &tx)?;
+    }
     ensure!(
         !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
         "文匣关联校验失败"
     );
     tx.commit()?;
     Ok(())
+}
+
+// Merge only the selected cards. Use the backup's order in empty views
+// and keep the local order of any view that already contains content.
+struct Placement {
+    items: HashMap<i64, i64>,
+    occupied: HashSet<i64>,
+    keep_labels: bool,
+}
+impl Placement {
+    fn before_merge(src: &Connection, db: &Connection) -> Result<Option<Self>> {
+        if !ordering::present(src)? {
+            return Ok(None);
+        }
+        let occupied = db
+            .prepare(
+                "SELECT DISTINCT label FROM favorite_links
+             UNION ALL SELECT 0 WHERE EXISTS(SELECT 1 FROM favorite_meta)
+             UNION ALL SELECT -1 WHERE EXISTS(SELECT 1 FROM favorite_meta WHERE important=1)
+             UNION ALL SELECT -2 WHERE EXISTS(SELECT 1 FROM favorite_meta
+                WHERE item NOT IN (SELECT item FROM favorite_links))",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<HashSet<_>>>()?;
+        let keep_labels = db
+            .prepare("SELECT 1 FROM favorite_label_order LIMIT 1")?
+            .exists([])?
+            || collection::labels(db)?
+                .iter()
+                .any(|l| space_core::snippets::builtin(&l.1).is_none());
+        Ok(Some(Self {
+            items: HashMap::new(),
+            occupied,
+            keep_labels,
+        }))
+    }
+
+    fn restore(self, src: &Connection, db: &Connection) -> Result<()> {
+        let local: HashMap<_, _> = collection::labels(db)?
+            .into_iter()
+            .map(|(id, name, _)| (name, i64::from(id)))
+            .collect();
+        let mut labels = HashMap::new();
+        let mut groups = src.prepare(
+            "SELECT l.id,l.name,o.position FROM favorite_labels l
+                LEFT JOIN favorite_label_order o ON o.label=l.id",
+        )?;
+        let mut rows = groups.query([])?;
+        while let Some(r) = rows.next()? {
+            if let Some(&id) = local.get(&r.get::<_, String>(1)?) {
+                labels.insert(r.get::<_, i64>(0)?, id);
+                if !self.keep_labels {
+                    if let Some(pos) = r.get::<_, Option<i64>>(2)? {
+                        db.execute(
+                            "INSERT INTO favorite_label_order VALUES(?,?)",
+                            params![id, pos],
+                        )?;
+                    }
+                }
+            }
+        }
+        let mut write = db.prepare(
+            "INSERT OR IGNORE INTO favorite_order(shelf,item,position)
+            SELECT ?1,?2,?3 WHERE ?1<>-2 OR NOT EXISTS(SELECT 1 FROM favorite_links WHERE item=?2)",
+        )?;
+        let mut positions =
+            src.prepare("SELECT shelf,item,position FROM favorite_order ORDER BY shelf,position")?;
+        let mut rows = positions.query([])?;
+        while let Some(r) = rows.next()? {
+            let Some(&item) = self.items.get(&r.get::<_, i64>(1)?) else {
+                continue;
+            };
+            let mut shelf: i64 = r.get(0)?;
+            if shelf > 0 {
+                shelf = *labels.get(&shelf).context("所选文匣分组已变化")?;
+            }
+            if !self.occupied.contains(&shelf) {
+                write.execute(params![shelf, item, r.get::<_, i64>(2)?])?;
+            }
+        }
+        Ok(())
+    }
 }

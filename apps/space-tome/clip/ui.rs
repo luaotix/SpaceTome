@@ -21,7 +21,9 @@ mod paint;
 mod picker;
 mod preferences;
 mod preview;
+mod reorder;
 mod resume;
+mod scroll;
 mod state;
 mod typography;
 mod window;
@@ -99,8 +101,8 @@ pub(super) fn receive(event: Notice) {
     if !visible() {
         return;
     }
-    if let Notice::Drag(seq, ids, data) = event {
-        batch::drag(seq, ids, data);
+    if let Notice::Drag(seq, result) = event {
+        batch::drag(seq, result);
     } else {
         with(|s| s.receive(event));
     }
@@ -191,6 +193,9 @@ pub(super) fn filter(msg: &MSG) -> bool {
         || (msg.hwnd != h && unsafe { IsChild(h, msg.hwnd) } == 0)
     {
         return false;
+    }
+    if with(|s| s.preview_alt(msg)).unwrap_or(false) {
+        return true;
     }
     if matches!(msg.message, WM_KEYUP | WM_SYSKEYUP) {
         with(|s| {

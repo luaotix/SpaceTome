@@ -120,9 +120,13 @@ impl Painter<'_> {
             }
         }
         let pos = if page.active == 0 {
-            format!("最新版本    ·    共 {count} 版")
+            format!("最新版本    ·    共 {} 版", grouped(count))
         } else {
-            format!("由新到旧    ·    {} / {count}", page.active + 1)
+            format!(
+                "由新到旧    ·    {} / {}",
+                grouped(page.active + 1),
+                grouped(count)
+            )
         };
         self.right(Box2(497, 191, 265, 30), &pos, 13, p.soft);
         for (i, v) in page.versions.iter().enumerate().skip(group).take(3) {
@@ -160,9 +164,9 @@ impl Painter<'_> {
         };
         let filtered = !self.state.options.find.trim().is_empty();
         let caption = if filtered {
-            format!("匹配 {count} {unit}")
+            format!("匹配 {} {unit}", grouped(count))
         } else {
-            format!("备份内容 · {count} {unit}")
+            format!("备份内容 · {} {unit}", grouped(count))
         };
         self.caption(284, &caption);
         if count != 0 {
@@ -249,7 +253,11 @@ impl Painter<'_> {
                 }
                 self.center(
                     Box2(337, 563, 96, 30),
-                    &format!("{} / {}", start / ROWS + 1, count.div_ceil(ROWS)),
+                    &format!(
+                        "{} / {}",
+                        grouped(start / ROWS + 1),
+                        grouped(count.div_ceil(ROWS))
+                    ),
                     13,
                     p.soft,
                 );
@@ -277,9 +285,13 @@ impl Painter<'_> {
         let selected = s.checked.len();
         let overwritten = s.overwrites().count();
         let status = if overwritten > 0 {
-            format!("已选 {selected} 篇，覆盖 {overwritten} 篇同名便笺")
+            format!(
+                "已选 {} 篇，覆盖 {} 篇同名便笺",
+                grouped(selected),
+                grouped(overwritten)
+            )
         } else {
-            format!("已选 {selected} {unit}")
+            format!("已选 {} {unit}", grouped(selected))
         };
         self.label(Box2(242, 611, 283, 36), &status, 14, p.ink);
         let button = Box2(737, 611, 129, 36);
@@ -344,12 +356,15 @@ impl Painter<'_> {
         };
         let effect = match scope {
             BackupScope::Wenxia => {
-                format!("合并所选的 {} 条收藏和标签，保留现有内容", s.checked.len())
+                format!(
+                    "合并所选的 {} 条收藏和标签，保留现有内容",
+                    grouped(s.checked.len())
+                )
             }
             BackupScope::Notes => format!(
                 "恢复 {} 篇便笺，其中 {} 篇覆盖同名文件",
-                s.checked.len(),
-                s.overwrites().count()
+                grouped(s.checked.len()),
+                grouped(s.overwrites().count())
             ),
             BackupScope::Settings => format!("整体替换个人设置，{}", preview.summary),
             _ => format!("整体替换迹录，{}", preview.summary),

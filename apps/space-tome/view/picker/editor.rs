@@ -300,7 +300,7 @@ impl Studio {
         self.invalidate();
     }
     fn copy(&self, text: String) {
-        self.note(if super::copy_text(&text) {
+        self.note(if super::copy_color(&text, super::ColorSource::Studio) {
             "已复制"
         } else {
             "剪贴板正忙，请重试"

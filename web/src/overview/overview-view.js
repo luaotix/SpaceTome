@@ -16,7 +16,7 @@ import { renderTrendPreview } from './trend-preview.js';
 export function showOverviewHeatmap(render, report, onSelect) {
   const heat = render(el('ov-heatmap'), report.heatmap, { onSelect });
   const active = Object.values(heat.counts).filter(count => count > 0).length;
-  const detail = report.heatmap ? active + ' 个活跃键标签' : '按键明细不可用';
+  const detail = report.heatmap ? number(active) + ' 个活跃键标签' : '按键明细不可用';
   set('ov-heatmap-caption', `${dateText(report.date)} · ${number(report.metrics.keys.value)} 次键击事件 · ${detail}`);
 }
 
@@ -34,7 +34,7 @@ export function createOverviewView({
     return { update() {} };
   }
 
-  const num = (v, d = 0) => (M.finite(v) ? v.toLocaleString('zh-CN', { maximumFractionDigits: d }) : '—');
+  const num = (v, d = 0) => (M.finite(v) ? number(v, d) : '—');
   const state = { date: '', range: 7 }, charts = {};
   let snapshot = {}, visible = false, report = null, topApp = null;
 
@@ -64,7 +64,7 @@ export function createOverviewView({
     const metric = report.metrics[kind], unit = kind === 'chars' ? '字符' : '次';
     const name = { keys: '键击事件', chars: '输入字符', combos: '快捷键触发' }[kind], id = 'ov-' + kind + '-chart';
     const canvas = el(id);
-    set('ov-' + kind + '-period', `${num(metric.periodTotal)} ${unit} · ${metric.periodDays} 天`);
+    set('ov-' + kind + '-period', `${num(metric.periodTotal)} ${unit} · ${number(metric.periodDays)} 天`);
     if (!ChartLib) {
       renderTrendPreview(canvas, metric.series);
       return;
@@ -143,7 +143,7 @@ export function createOverviewView({
       reading.classList.toggle('is-wide-reading', value.length > 7);
       const baseline = el('ov-' + kind + '-baseline');
       baseline.replaceChildren(node('span', `此前 7 日日均 ${num(m.average)}`),
-        node('span', ' · ', 'ov-separator'), node('span', `${m.samples} 天有记录`));
+        node('span', ' · ', 'ov-separator'), node('span', `${number(m.samples)} 天有记录`));
     }
     set('ov-combos-note', `空格按下 ${num(report.presses)} 次`);
     set('ov-clicks', num(metrics.clicks.value));

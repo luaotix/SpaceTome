@@ -10,7 +10,8 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWi
 
 #[path = "paragraph.rs"]
 mod paragraph;
-use paragraph::{Block, Kind, Lists};
+use paragraph::{Block, Kind};
+use space_core::markdown::{self, Fence, Fences, Inline, Lists};
 pub const BEGIN_EDIT: u32 = WM_APP + 59;
 pub const PAGE_KEY: u32 = WM_APP + 60;
 pub const REDRAW: u32 = WM_APP + 52;
@@ -420,97 +421,6 @@ struct Span {
     kind: Style,
 }
 
-fn inline_spans(input: &[u16], span: &mut impl FnMut(usize, usize, Style)) {
-    let space = |c: u16| char::from_u32(c.into()).is_some_and(char::is_whitespace);
-    if input.len() >= 4
-        && input[0] == 60
-        && input[3..].last() == Some(&62)
-        && matches!(input[1], 66 | 98)
-        && matches!(input[2], 82 | 114)
-    {
-        let inside = &input[3..input.len() - 1];
-        if inside
-            .strip_suffix(&[47])
-            .unwrap_or(inside)
-            .iter()
-            .all(|&v| space(v))
-        {
-            span(0, input.len(), Style::Hidden);
-            return;
-        }
-    }
-    let mut i = 0;
-    while i < input.len() {
-        match input[i] {
-            92 => {
-                if input
-                    .get(i + 1)
-                    .is_none_or(|&c| c < 128 && b"\\\x60*{}[]<>()#+-.!_|>".contains(&(c as u8)))
-                {
-                    span(i, i + 1, Style::Hidden);
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            42 if input[i..].starts_with(&[42, 42])
-                && (i == 0 || !matches!(input[i - 1], 42 | 92))
-                && input.get(i + 2).is_some_and(|&v| v != 42 && !space(v)) =>
-            {
-                if let Some(end) = input[i + 2..]
-                    .iter()
-                    .position(|&v| v == 42)
-                    .map(|k| i + 2 + k)
-                {
-                    if !space(input[end - 1])
-                        && input[end..].starts_with(&[42, 42])
-                        && input.get(end + 2) != Some(&42)
-                        && !input[i + 2..end].contains(&96)
-                    {
-                        span(i, i + 2, Style::Hidden);
-                        span(i + 2, end, Style::Strong);
-                        span(end, end + 2, Style::Hidden);
-                        i = end + 2;
-                        continue;
-                    }
-                }
-                i += 2;
-            }
-            96 => {
-                let n = input[i..].iter().take_while(|&&v| v == 96).count();
-                let mut j = i + n;
-                let mut close = None;
-                while j < input.len() {
-                    if input[j] != 96 {
-                        j += 1;
-                        continue;
-                    }
-                    let len = input[j..].iter().take_while(|&&v| v == 96).count();
-                    if len == n {
-                        close = Some(j);
-                        break;
-                    }
-                    j += len;
-                }
-                if let Some(end) = close {
-                    let value = &input[i + n..end];
-                    let trim = usize::from(
-                        value.first() == Some(&32)
-                            && value.last() == Some(&32)
-                            && value.iter().any(|&c| c != 32),
-                    );
-                    span(i, i + n + trim, Style::Hidden);
-                    span(i + n + trim, end - trim, Style::Code);
-                    span(end - trim, end + n, Style::Hidden);
-                    i = end + n;
-                } else {
-                    i += n;
-                }
-            }
-            _ => i += 1,
-        }
-    }
-}
 #[derive(Default)]
 pub struct Projection {
     pub total: usize,
@@ -529,7 +439,7 @@ impl Projection {
             tables: grid::Tables::parse(text),
             ..Self::default()
         };
-        let mut fenced: Option<(usize, char, usize)> = None;
+        let mut fences = Fences::default();
         let mut at = 0;
         let mut prefix = vec![0];
         let mut count = 0;
@@ -556,53 +466,58 @@ impl Projection {
                 }
             };
             let content = line.trim_start();
-            let head = content.chars().next().unwrap_or(' ');
-            let depth = if matches!(head, '`' | '~') {
-                content.chars().take_while(|&v| v == head).count()
-            } else {
-                0
-            };
             let line_index = view.lines.len() - 1;
             let mut kind = Kind::Plain;
-            if let Some((block, token, minimum)) = fenced {
-                kind = Kind::Code(block);
-                if token == head && depth >= minimum && content[depth..].trim().is_empty() {
+            match fences.line(line) {
+                Some(Fence::End) => {
+                    let block = view.blocks.len() - 1;
+                    kind = Kind::Code(block);
                     view.blocks[block].last = line_index;
                     view.blocks[block].closed = true;
-                    fenced = None;
                     span(0, length, Style::Fence(block));
                     hide.fill(true);
-                } else {
+                }
+                Some(Fence::Body) => {
+                    kind = Kind::Code(view.blocks.len() - 1);
                     span(0, length, Style::Block);
                 }
-            } else if depth >= 3 {
-                let block = view.blocks.len();
-                let language = content[depth..].split_whitespace().next().unwrap_or("");
-                view.blocks.push(Block {
-                    first: line_index,
-                    last: usize::MAX,
-                    language: language.into(),
-                    closed: false,
-                });
-                kind = Kind::Code(block);
-                fenced = Some((block, head, depth));
-                span(0, length, Style::Fence(block));
-                hide.fill(true);
-            } else {
-                let n = line.bytes().take_while(|&v| v == b'#').count();
-                if (1..=6).contains(&n) && line.as_bytes().get(n) == Some(&32) {
-                    kind = Kind::Heading(n);
-                    span(0, length, Style::Heading(n as i32));
-                    span(0, n + 1, Style::Hidden);
-                } else if content.is_empty() {
-                    kind = Kind::Empty;
-                } else if let Some((end, list)) = lists.parse(line) {
-                    kind = list;
-                    span(0, end, Style::List);
+                Some(Fence::Begin(language)) => {
+                    let block = view.blocks.len();
+                    view.blocks.push(Block {
+                        first: line_index,
+                        last: usize::MAX,
+                        language: language.into(),
+                        closed: false,
+                    });
+                    kind = Kind::Code(block);
+                    span(0, length, Style::Fence(block));
+                    hide.fill(true);
                 }
-                inline_spans(&input, &mut span);
+                None => {
+                    if let Some(n) = markdown::heading(line) {
+                        kind = Kind::Heading(n);
+                        span(0, length, Style::Heading(n as i32));
+                        span(0, n + 1, Style::Hidden);
+                    } else if content.is_empty() {
+                        kind = Kind::Empty;
+                    } else if let Some((end, list)) = lists.parse(line) {
+                        kind = Kind::List(list);
+                        span(0, end, Style::List);
+                    }
+                    markdown::inline_spans(&input, &mut |a, b, style| {
+                        span(
+                            a,
+                            b,
+                            match style {
+                                Inline::Hidden => Style::Hidden,
+                                Inline::Code => Style::Code,
+                                Inline::Strong => Style::Strong,
+                            },
+                        )
+                    });
+                }
             }
-            if !matches!(kind, Kind::List { .. } | Kind::Empty) {
+            if !matches!(kind, Kind::List(_) | Kind::Empty) {
                 lists = Lists::default();
             }
             view.rows.push(kind);
@@ -619,8 +534,8 @@ impl Projection {
             prefix.push(count);
             at += length as i32 + 1;
         }
-        if let Some((block, _, _)) = fenced {
-            view.blocks[block].last = view.lines.len() - 1;
+        if let Some(block) = view.blocks.last_mut().filter(|b| !b.closed) {
+            block.last = view.lines.len() - 1;
         }
         view.prefix = prefix;
         view.total = count;
@@ -694,14 +609,14 @@ impl Projection {
         }
         // Numbering crosses empty lines and nested items. A change in the
         // middle of a list can change the numbering beyond the edited range.
-        let neighbour = |kind: Option<&Kind>| matches!(kind, Some(Kind::List { .. }));
+        let neighbour = |kind: Option<&Kind>| matches!(kind, Some(Kind::List(_)));
         let before_list = neighbour(self.rows[..line].iter().rev().find(|&&r| r != Kind::Empty));
         let after_list = neighbour(self.rows[end_line..].iter().find(|&&r| r != Kind::Empty));
         if (before_list || after_list)
             && (self.rows[line..end_line]
                 .iter()
                 .chain(&part.rows)
-                .any(|r| matches!(r, Kind::List { .. }))
+                .any(|r| matches!(r, Kind::List(_)))
                 || before_list
                     && after_list
                     && self.rows[line..end_line].iter().all(|&r| r == Kind::Empty)
@@ -830,7 +745,7 @@ impl Projection {
                 .tables
                 .spacing(self.lines[index], p.gap)
                 .unwrap_or((0, p.gap * 10)),
-            Kind::List { .. } => (0, p.gap * 4),
+            Kind::List(_) => (0, p.gap * 4),
             Kind::Empty => return None,
             Kind::Code(i) => {
                 let b = &self.blocks[i];

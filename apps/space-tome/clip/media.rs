@@ -308,10 +308,14 @@ pub(super) fn record(
         stamp,
     )
 }
-pub(super) fn color(text: &str, stamp: i64) -> Option<(Command, Parts)> {
+pub(super) fn color(
+    text: &str,
+    source: super::ColorSource,
+    stamp: i64,
+) -> Option<(Command, Parts)> {
     make(
         vec![("CF_UNICODETEXT".into(), utf16(text))],
-        "SpaceTome".into(),
+        source.label().into(),
         None,
         0,
         stamp,
@@ -403,6 +407,7 @@ fn make(
             entry,
             digest,
             slot,
+            policy: Default::default(),
         },
         parts,
     ))

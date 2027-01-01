@@ -1,6 +1,6 @@
+use space_core::grouped;
 pub use space_monitor_core::book::Live;
 pub use space_monitor_core::config::*;
-use space_monitor_core::grouped;
 use std::time::Instant;
 pub trait Readings {
     fn readings(&self) -> [Option<f64>; 6];

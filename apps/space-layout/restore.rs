@@ -1,5 +1,6 @@
 //! Restore workflow, result notification and readiness timer.
 use super::*;
+use space_core::grouped;
 
 impl App {
     pub(super) fn read_report(&mut self) {
@@ -92,8 +93,11 @@ impl App {
         KillTimer(self.ui.h, TIMER);
         let state = self.pending.take().unwrap();
         let total = self.lib.items[self.state.index].entries.len();
-        self.state
-            .status(&format!("已恢复 {} / {total} 个窗口。", state.done));
+        self.state.status(&format!(
+            "已恢复 {} / {} 个窗口。",
+            grouped(state.done),
+            grouped(total)
+        ));
         if !state.errors().is_empty() {
             self.problems = state.errors().to_vec();
             self.state.page = Page::Problems;

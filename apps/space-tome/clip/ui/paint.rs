@@ -36,17 +36,7 @@ const ALERT: u32 = 16;
 pub(super) fn theme() -> space_theme::Palette {
     crate::view::appearance::colors(space_theme::Module::Clip)
 }
-fn bytes(n: i64) -> String {
-    if n < 1024 {
-        format!("{n} B")
-    } else if n < 1024 * 1024 {
-        format!("{:.1} KiB", n as f64 / 1024.)
-    } else if n < 1024 * 1024 * 1024 {
-        format!("{:.1} MiB", n as f64 / 1048576.)
-    } else {
-        format!("{:.2} GiB", n as f64 / 1073741824.)
-    }
-}
+use space_core::{display::binary_size as bytes, grouped};
 impl State {
     pub(super) fn render(&self, output: HDC) -> Vec<(B, Op)> {
         if self.w == 0 {
@@ -107,7 +97,10 @@ impl State {
         }
         c.rect(B(a, h - FOOTER, w - a, FOOTER), LIGHT, 0);
         c.rect(B(a, h - FOOTER, w - a, 1), RULE, 0);
-        let status = if !self.status.is_empty() {
+        let dragging = self.drag_tip();
+        let status = if let Some(tip) = dragging.as_deref() {
+            tip
+        } else if !self.status.is_empty() {
             &self.status
         } else if self.menu.is_some() {
             self.menu_hint()
@@ -154,6 +147,7 @@ impl State {
             "Ctrl 多选     Shift 连选     Enter 粘贴"
         };
         let show = self.list_view()
+            && dragging.is_none()
             && self.status.is_empty()
             && self.menu.is_none()
             && !self.history.load_failed
@@ -166,7 +160,11 @@ impl State {
                 B(a + 15, h - FOOTER, w - a - 30, FOOTER),
                 status,
                 13,
-                if self.status.is_empty() { MUTED } else { TEAL },
+                if self.status.is_empty() && dragging.is_none() {
+                    MUTED
+                } else {
+                    TEAL
+                },
                 false,
             );
         }

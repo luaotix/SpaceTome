@@ -95,7 +95,12 @@ impl Painter<'_> {
         if n > visible {
             self.right(
                 Box2(622, 185, 156, 32),
-                &format!("{}–{}  /  {}", start + 1, start + visible, n),
+                &format!(
+                    "{}–{}  /  {}",
+                    grouped(start + 1),
+                    grouped(start + visible),
+                    grouped(n)
+                ),
                 13,
                 p.soft,
             );
@@ -203,7 +208,7 @@ impl Painter<'_> {
                         self.button(Box2(632, mid - 15, 36, 30), "−", Op::NumberDelay(-20));
                         self.center(
                             Box2(668, mid - 16, 103, 32),
-                            &format!("{} 毫秒", s.cfg.number_delay),
+                            &format!("{} 毫秒", grouped(s.cfg.number_delay)),
                             14,
                             p.ink,
                         );

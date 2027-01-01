@@ -47,5 +47,8 @@ tokio.workspace = true
 windows-sys.workspace = true
 windows = { workspace = true, features = ["Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage"] }
 
+[dev-dependencies]
+space-platform = { workspace = true, features = ["isolated-tests"] }
+
 [features]
 synthetic = []

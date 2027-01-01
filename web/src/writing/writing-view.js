@@ -49,7 +49,7 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
       return `历史汇总 · ${analysis.historySnapshot?.observedOn === metricItem.asOf ? '记录于' : '截至'} ${dateText(metricItem.asOf)}`;
     }
     if (kind === 'duration') return metricItem.knownDays ? '已记录的每日时长合计' : '';
-    return metricItem.source === 'records' ? `已录入每日记录${kind === 'highest' ? '最高' : '合计'} · ${metricItem.recordedDays} 天` : '尚无可用记录';
+    return metricItem.source === 'records' ? `已录入每日记录${kind === 'highest' ? '最高' : '合计'} · ${number(metricItem.recordedDays)} 天` : '尚无可用记录';
   }
 
   function renderOverview() {
@@ -88,10 +88,10 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
     if (!el('wr-coverage').hidden) {
       set('wr-coverage-title', `${number(coverage.words)} 字 · ${percent(coverage.ratio)}`);
       el('wr-coverage-fill').style.width = Math.min(100, Math.max(0, (coverage.ratio || 0) * 100)) + '%';
-      set('wr-coverage-note', `${coverage.reportCount} 份周报，加上周报范围外 ${coverage.outsideDays.length} 个日期的 ${number(coverage.outsideDays.reduce((n, r) => n + r.words, 0))} 字，去重后覆盖上述字数。${coverage.gap >= 0 ? `另有 ${number(coverage.gap)} 字累计历史未被这些明细覆盖。` : '明细合计超过累计快照，需继续核对统计范围。'}每日与周报中的重叠部分不再相加。`);
+      set('wr-coverage-note', `${number(coverage.reportCount)} 份周报，加上周报范围外 ${number(coverage.outsideDays.length)} 个日期的 ${number(coverage.outsideDays.reduce((n, r) => n + r.words, 0))} 字，去重后覆盖上述字数。${coverage.gap >= 0 ? `另有 ${number(coverage.gap)} 字累计历史未被这些明细覆盖。` : '明细合计超过累计快照，需继续核对统计范围。'}每日与周报中的重叠部分不再相加。`);
     }
     set('writing-status', hasData ? '已录入' : '尚无记录');
-    set('wr-updated', `${source.days.length} 条每日记录 · ${source.weeklyReports.length} 份周报${source.lastSuccessAt ? ' · 最近更新 ' + formatTimestamp(source.lastSuccessAt, true) : ''}`);
+    set('wr-updated', `${number(source.days.length)} 条每日记录 · ${number(source.weeklyReports.length)} 份周报${source.lastSuccessAt ? ' · 最近更新 ' + formatTimestamp(source.lastSuccessAt, true) : ''}`);
   }
 
   function selectDay(date) {
@@ -149,7 +149,7 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
     facts.replaceChildren();
     el('wr-trend-empty').hidden = rows.length > 0;
     el('wr-trend-scroll').hidden = !rows.length;
-    set('wr-trend-caption', rows.length ? `${dateText(rows[0].start)} — ${dateText(rows.at(-1).end)} · ${rows.length} 份周报，缺少的周不填补` : '周报，字数与时长分别比较。');
+    set('wr-trend-caption', rows.length ? `${dateText(rows[0].start)} — ${dateText(rows.at(-1).end)} · ${number(rows.length)} 份周报，缺少的周不填补` : '周报，字数与时长分别比较。');
     if (!rows.length) {
       set('wr-trend-empty', source.weeklyReports.length ? '本周尚未结束，结束后在此显示趋势。' : '尚未收录周报。');
       set('wr-week-insight', '');
@@ -162,7 +162,7 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
     const previous = rows.find((r) => r.start === M.shift(selected.start, -7));
     const maxWords = Math.max(...rows.map((r) => r.words));
     let insight = `${dateText(selected.start)}—${dateText(selected.end)}写下 ${number(selected.words)} 字，投入 ${duration(selected.durationMinutes)}`;
-    if (selected.words === maxWords) insight += `，是这 ${rows.length} 份已收录周报中的最高周`;
+    if (selected.words === maxWords) insight += `，是这 ${number(rows.length)} 份已收录周报中的最高周`;
     if (previous) {
       const delta = selected.words - previous.words;
       insight += `；较前周 ${number(previous.words)} 字${delta >= 0 ? '增加' : '减少'} ${number(Math.abs(delta))} 字${previous.words ? '（' + signed(delta / previous.words * 100, 1) + '%）' : ''}`;
@@ -249,15 +249,15 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
     set('wr-week-time-note', report ? (report.origin === 'manual' ? '手动录入周报' : '周报') : week.knownTimes ? '已记录的每日时长合计' : '');
     set('wr-week-coverage', `${week.knownWords} / 7 天`);
     set('wr-week-coverage-note', '已记录字数的日期');
-    set('wr-week-active', known.filter((r) => r.words > 0).length + ' 天');
+    set('wr-week-active', number(known.filter((r) => r.words > 0).length) + ' 天');
     set('wr-week-average', known.length ? number(week.observedWords / known.length, 1) + ' 字' : '—');
-    set('wr-week-average-note', `仅除以 ${known.length} 个字数已知日期，不能代表缺失日期`);
+    set('wr-week-average-note', `仅除以 ${number(known.length)} 个字数已知日期，不能代表缺失日期`);
     const change = week.comparison;
     el('wr-week-change').hidden = !change;
     set('wr-week-change', change ? `较前周 ${signed(change.delta)} 字${change.ratio !== null ? ' · ' + signed(change.ratio * 100, 1) + '%' : ''}` : '');
     const reconciliation = week.reconciliation;
     set('wr-week-reconciliation', reconciliation
-      ? `每日记录中 ${reconciliation.calendarDays} 天合计 ${number(reconciliation.dailyWords)} 字，与周报 ${number(reconciliation.sourceWords)} 字${reconciliation.equal ? '一致' : '尚未对齐'}。${reconciliation.calendarDays < 7 ? '合计一致也不把未显示数字的日期补成 0。' : ''}`
+      ? `每日记录中 ${number(reconciliation.calendarDays)} 天合计 ${number(reconciliation.dailyWords)} 字，与周报 ${number(reconciliation.sourceWords)} 字${reconciliation.equal ? '一致' : '尚未对齐'}。${reconciliation.calendarDays < 7 ? '合计一致也不把未显示数字的日期补成 0。' : ''}`
       : report ? '这一周只有周报及其明确给出的单日峰值，尚无可核对的每日合计。' : '尚无对应周报，只展示可确认的日期。');
 
     const days = el('wr-week-days');
@@ -313,7 +313,7 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
     el('wr-month-prev').disabled = state.month <= first;
     el('wr-month-next').disabled = state.month >= last;
     const report = M.monthReport(source, state.month, today);
-    set('wr-month-caption', `${report.knownWords} 天字数已知 · 合计 ${number(report.totalWords)} 字 · ${report.calendarDays} 天有每日记录`);
+    set('wr-month-caption', `${number(report.knownWords)} 天字数已知 · 合计 ${number(report.totalWords)} 字 · ${number(report.calendarDays)} 天有每日记录`);
 
     const calendar = el('wr-calendar');
     calendar.replaceChildren();
@@ -371,7 +371,7 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
       const bar = node('div', undefined, 'wr-rhythm-track'), stem = node('i');
       stem.style.height = (item.average === null ? 0 : item.average / top * 100) + '%';
       bar.append(stem);
-      col.append(bar, node('strong', number(item.average)), node('small', item.days + ' 天'));
+      col.append(bar, node('strong', number(item.average)), node('small', number(item.days) + ' 天'));
       rhythm.append(col);
     }
     renderDayDetail();
@@ -389,8 +389,8 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
       if (!M.validDate(start) || !M.validDate(end) || start > end) error = '请选择有效的起止日期，开始不能晚于结束。';
     }
     const rows = error ? [] : analysis.rows.filter((r) => r.words !== null && (!start || r.date >= start) && (!end || r.date <= end)).reverse();
-    set('wr-record-count', `${analysis.knownWordDays} 个日期`);
-    set('wr-history-caption', `当前显示 ${rows.length} / ${analysis.knownWordDays} 个有字数记录的日期`);
+    set('wr-record-count', `${number(analysis.knownWordDays)} 个日期`);
+    set('wr-history-caption', `当前显示 ${number(rows.length)} / ${number(analysis.knownWordDays)} 个有字数记录的日期`);
     set('wr-history-error', error);
     el('wr-history-error').hidden = !error;
     const body = el('wr-history-body');
@@ -421,7 +421,7 @@ export function createWritingDashboard({ navigate, acceptWriting } = {}) {
   function renderReportTable() {
     const body = el('wr-report-body');
     body.replaceChildren();
-    set('wr-report-count', source.weeklyReports.length + ' 份');
+    set('wr-report-count', number(source.weeklyReports.length) + ' 份');
     for (const r of [...source.weeklyReports].reverse()) {
       const tr = node('tr'), date = node('button', dateText(r.start) + ' — ' + dateText(r.end), 'wr-date-button');
       date.type = 'button';

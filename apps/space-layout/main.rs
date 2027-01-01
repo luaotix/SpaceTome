@@ -120,13 +120,11 @@ impl App {
             self.return_to = activation::ReturnTo::capture(h);
         }
         let target = self.ui.restore_focus();
-        activation::present(
+        activation::present_companion(
             h,
             Focus::Control(target),
             cfg!(test) || space_storage::isolated_station(),
-            || true,
         )
-        .outcome
     }
 }
 struct Restoring {

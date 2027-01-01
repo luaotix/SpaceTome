@@ -34,15 +34,7 @@ fn header(key: &str, expected: &[u8], raw: &str, info: String) -> wire::Version 
         info,
     }
 }
-fn size_label(n: i64) -> String {
-    if n < 1024 {
-        format!("{n} B")
-    } else if n < 1024 * 1024 {
-        format!("{:.1} KiB", n as f64 / 1024.)
-    } else {
-        format!("{:.1} MiB", n as f64 / 1048576.)
-    }
-}
+use space_core::{display::binary_size as size_label, grouped};
 fn stats_version(backups: &Path, key: String) -> Result<Version> {
     let file = paths::at(backups, &[&key, "manifest.json"])?;
     space_platform::check_file(&file)?;
@@ -207,9 +199,10 @@ impl Version {
                 }
                 Wenxia => {
                     let src = db::open(&clipboard::source(&stage)?, false, false)?;
-                    let mut q=src.prepare("SELECT i.id,substr(i.title,1,120),substr(f.body,1,2048),i.width,i.height,i.bytes,
-                        (SELECT group_concat(l.name,'、') FROM favorite_links a JOIN favorite_labels l ON l.id=a.label WHERE a.item=i.id)
-                        FROM items i JOIN favorite_meta m ON m.item=i.id JOIN finder f ON f.rowid=i.id ORDER BY m.important DESC,m.position DESC,i.id")?;
+                    let order = crate::clip::ordering::preview_order(&src)?;
+                    let mut q=src.prepare(&format!("SELECT items.id,substr(items.title,1,120),substr(f.body,1,2048),items.width,items.height,items.bytes,
+                        (SELECT group_concat(l.name,'、') FROM favorite_links a JOIN favorite_labels l ON l.id=a.label WHERE a.item=items.id)
+                        FROM items JOIN favorite_meta m ON m.item=items.id JOIN finder f ON f.rowid=items.id ORDER BY {order}"))?;
                     let mut rows = q.query([])?;
                     while let Some(r) = rows.next()? {
                         let id = r.get(0)?;
@@ -217,7 +210,8 @@ impl Version {
                         let width: i64 = r.get(3)?;
                         let height: i64 = r.get(4)?;
                         if title.trim().is_empty() {
-                            title = format!("图片 {width} × {height}  ·  #{id}")
+                            title =
+                                format!("图片 {} × {}  ·  #{id}", grouped(width), grouped(height))
                         }
                         let labels = r
                             .get::<_, Option<String>>(6)?
@@ -233,7 +227,7 @@ impl Version {
                 }
                 Settings => {
                     let count = bundle::load(&stage)?.len();
-                    summary = format!("包含 {count} 项设置");
+                    summary = format!("包含 {} 项设置", grouped(count));
                 }
                 _ => bail!("此类别不支持恢复"),
             }

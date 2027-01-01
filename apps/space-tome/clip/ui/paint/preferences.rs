@@ -22,7 +22,14 @@ impl Canvas {
             let line = if hot { TEAL } else { RIM };
             self.rect(B(x, y + 2, w, h), line, 6);
             self.border(area, if hot { WHITE } else { LIGHT }, line, 6);
-            self.center(area, part, 13, if hot { TEAL } else { INK }, true);
+            self.fit(
+                area,
+                part,
+                13,
+                if hot { TEAL } else { INK },
+                true,
+                DT_CENTER,
+            );
         }
     }
 }
@@ -35,15 +42,16 @@ impl State {
         c.icon(B(18, 17, 34, 42), "\u{e72b}", 16, TEAL);
         c.text(B(56, 17, a - 67, 42), "返回剪藏", 15, INK, true);
         c.rect(B(20, 75, a - 40, 1), RULE, 0);
-        for (y, title) in [(87, "剪藏设置"), (272, "快捷键")] {
+        for (y, title) in [(87, "剪藏设置"), (318, "快捷键")] {
             c.text(B(25, y, a - 38, 34), title, 12, MUTED, true);
         }
         for (page, y, glyph) in [
             (Section::General, 123, "\u{e713}"),
             (Section::Scope, 169, "\u{e71d}"),
             (Section::Display, 215, "\u{e890}"),
-            (Section::Keys, 308, "\u{e765}"),
-            (Section::Slots, 354, "\u{e8f1}"),
+            (Section::History, 261, "\u{e81c}"),
+            (Section::Keys, 354, "\u{e765}"),
+            (Section::Slots, 400, "\u{e8f1}"),
         ] {
             let r = B(11, y, a - 22, 42);
             let hot = c.hit(r, Op::Section(page));
@@ -69,6 +77,7 @@ impl State {
             Section::General => self.general(c, a, prefs),
             Section::Scope => self.scope(c, a, prefs),
             Section::Display => self.display(c, a, prefs),
+            Section::History => self.history_settings(c, a, prefs),
             Section::Keys | Section::Slots => self.key_page(c, a, prefs),
         }
     }
@@ -201,6 +210,54 @@ impl State {
         );
     }
 
+    fn history_settings(&self, c: &mut Canvas, a: i32, p: &settings::Settings) {
+        let x = a + 24;
+        let w = self.w - x - 24;
+        let merge = p.history.deduplicate;
+        for (y, op, title, help, on) in [
+            (
+                94,
+                Op::Deduplicate,
+                "合并重复内容",
+                "内容和格式都相同时，沿用已有记录。更改此项会保留原有历史。",
+                merge,
+            ),
+            (
+                213,
+                Op::PromoteOnCopy,
+                "再次复制时移到最前",
+                if merge {
+                    "在其他应用或剪藏里再次复制时生效。关闭后，重复内容留在原位。"
+                } else {
+                    "当前每次复制都会新增一条，排在最前。开启合并后可调整此项。"
+                },
+                p.history.promote_on_copy,
+            ),
+        ] {
+            let enabled = op == Op::Deduplicate || merge;
+            let area = B(x, y, w, 107);
+            let hot = enabled && c.hit(area, op);
+            c.border(area, if hot { HOVER } else { WHITE }, RULE, 11);
+            c.text(
+                B(x + 19, y + 9, w - 110, 35),
+                title,
+                15,
+                if enabled { INK } else { MUTED },
+                true,
+            );
+            c.paragraph(B(x + 19, y + 47, w - 110, 55), help, 13, MUTED);
+            if enabled {
+                c.switch(B(x + w - 78, y + 25, 60, 55), op, on);
+            }
+        }
+        c.text(B(x + 2, 336, w - 4, 38), "快捷粘贴", 15, TEAL, true);
+        c.border(B(x, 380, w, 125), LIGHT, RULE, 11);
+        c.text(B(x + 19, 390, w - 180, 35), "移到最前", 14, INK, true);
+        c.caps(x + w - 18, 408, "Ctrl + Home", false);
+        c.paragraph(B(x + 19, 435, w - 38, 65),
+            "右键选择「移到最前」可把旧记录提到第 1 条，系统剪贴板保持不变。用数字快捷键粘贴时，前十条的顺序不变。", 13, MUTED);
+    }
+
     fn display(&self, c: &mut Canvas, a: i32, p: &settings::Settings) {
         let x = a + 24;
         let w = self.w - x - 24;
@@ -224,7 +281,7 @@ impl State {
             c.border(B(left, y + 13, 180, 35), LIGHT, RULE, 8);
             c.center(
                 B(left + 33, y + 13, 114, 35),
-                &format!("{value} {unit}"),
+                &format!("{} {unit}", grouped(value)),
                 13,
                 INK,
                 false,
@@ -257,12 +314,13 @@ impl State {
                 p.preview == i as u8,
             );
         }
-        c.text(
+        c.fit(
             B(x + 2, 359, w - 4, 34),
-            "Ctrl + 滚轮阅读或缩放，Ctrl + Alt + 滚轮切换格式，Esc 收起",
+            "Alt 切换原文，Ctrl + 滚轮阅读或缩放，Ctrl + Alt + 滚轮切换格式",
             12,
             MUTED,
             false,
+            DT_LEFT,
         );
         let b = B(x, 406, w, 101);
         let hot = c.hit(b, Op::Statistics);
@@ -350,7 +408,7 @@ impl State {
                     .count();
                 c.text(
                     B(x + 20, y + h - 50, w - 170, 44),
-                    &format!("共 {n} 个应用"),
+                    &format!("共 {} 个应用", grouped(n)),
                     12,
                     MUTED,
                     false,

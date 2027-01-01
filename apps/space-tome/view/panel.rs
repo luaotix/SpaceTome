@@ -79,11 +79,13 @@ fn keycaps_align_to_the_right_and_follow_text_size() {
     );
     let (_, Box2(x, _, w, _)) = keycap_layout("空格", 100, 50, 19).next().unwrap();
     assert_eq!((x, w), (36, 64));
+    let (_, Box2(_, _, w, _)) = keycap_layout("Ctrl + Home", 500, 50, 20).next().unwrap();
+    assert!(w >= 64);
 }
 
 fn keycap_width(part: &str, secondary: i32) -> i32 {
     let base = match part {
-        "空格" => 60,
+        "空格" | "Home" => 60,
         "Shift" => 52,
         "Ctrl" | "回车" | "数字" | "逗号" | "Tab" => 46,
         "Alt" => 38,
@@ -150,7 +152,7 @@ const H: i32 = 568;
 const TIMER: usize = 1;
 pub const FETCH: u16 = 192;
 fn number(n: Option<u64>) -> String {
-    n.map_or_else(|| "—".into(), space_monitor_core::grouped)
+    n.map_or_else(|| "—".into(), space_core::grouped)
 }
 thread_local! {
     static TOTALS:RefCell<Option<Totals>>=const{RefCell::new(None)};

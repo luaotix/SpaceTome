@@ -58,7 +58,7 @@ impl App {
     pub(super) fn margin(&self, d: &Doc) -> i32 {
         self.s(8)
             + if d.prefs.numbers {
-                let units = (d.view.lines.len().to_string().len() as i32 * 7 + 16).max(28);
+                let units = (grouped(d.view.lines.len()).len() as i32 * 7 + 16).max(28);
                 (units * self.dpi + 95) / 96
             } else {
                 0

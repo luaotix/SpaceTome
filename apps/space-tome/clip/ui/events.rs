@@ -91,9 +91,9 @@ impl State {
             })
             .keys(crate::shortcuts::pin_binding().label()),
             Op::Label(id) => Content::new(self.label_name(id)).detail(if self.fixed_label(id) {
-                "内置分组，拖入内容即可收藏"
+                "上下拖动调整分组顺序，拖入内容即可收藏"
             } else {
-                "右键编辑图标、分组名或移除分组"
+                "上下拖动排序，右键编辑图标、分组名或移除分组"
             }),
             Op::Badge(Some(i)) => Content::new(space_core::snippets::ICONS[i].1),
             Op::Badge(None) => Content::new("按分组名称自动选择图标"),
@@ -245,8 +245,14 @@ impl State {
             .map(|v| v.1)
     }
     pub(super) fn pointer(&mut self, msg: u32, flags: usize, x: i32, y: i32) {
+        if msg != WM_MOUSEMOVE {
+            self.lens.alt_armed = false;
+        }
         let (x, y) = ((x as f64 / self.s) as i32, (y as f64 / self.s) as i32);
         if self.busy || self.editor.writing {
+            return;
+        }
+        if self.history_pointer(msg, flags, x, y) {
             return;
         }
         if let Some(divider) = self.splitting {
@@ -278,10 +284,14 @@ impl State {
             return;
         }
         if msg == WM_LBUTTONUP {
-            self.drop_at(self.hit(x, y));
+            self.drop_at(x, y);
             return;
         }
         if msg == WM_MOUSEMOVE && self.moving(x, y, flags) {
+            return;
+        }
+        if self.lifting() {
+            self.end_pointer(false);
             return;
         }
         // Messages may arrive between an invalidation and WM_PAINT.
@@ -301,33 +311,28 @@ impl State {
                 if let Some(m) = self.menu.as_mut() {
                     m.focus = None;
                 }
-                self.close_preview();
-                self.hot = hit;
-                self.cards.hover = match hit {
+                let row = match hit {
                     Some(Op::Select(id) | Op::Card(id, _)) => id,
                     _ => 0,
                 };
+                // A button, source chip and the body belong to one card.
+                // Do not tear down or reload its preview when crossing them.
+                if !self.lens.manual && (row == 0 || self.cards.hover != row) {
+                    self.close_preview();
+                }
+                self.hot = hit;
+                self.cards.hover = row;
                 let hwnd = self.hwnd();
                 if hit.is_some() {
                     if matches!(hit, Some(Op::Select(_))) {
                         self.hint.cancel(hwnd, HINT);
-                        self.arm_preview();
+                        if !self.lens.manual && self.lens.id == 0 {
+                            self.arm_preview();
+                        }
                     } else {
                         self.hint.arm(hwnd, HINT);
                     }
-                    unsafe {
-                        let mut track = TRACKMOUSEEVENT {
-                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                            dwFlags: TME_LEAVE,
-                            hwndTrack: hwnd,
-                            dwHoverTime: 0,
-                        };
-                        // An invisible station has no desktop cursor. Its test queue
-                        // supplies matching WM_MOUSEMOVE / WM_MOUSELEAVE messages.
-                        if !space_storage::isolated_station() {
-                            TrackMouseEvent(&mut track);
-                        }
-                    }
+                    scroll::track_leave(hwnd);
                 } else {
                     self.hint.cancel(hwnd, HINT);
                 }
@@ -377,10 +382,19 @@ impl State {
                 unsafe {
                     SetFocus(self.hwnd());
                 }
-                if let Op::Select(id) = op {
-                    self.press_row(x, y, id, flags);
-                } else {
-                    self.run(op);
+                match op {
+                    Op::Label(id) => self.press_label(x, y, id),
+                    Op::Select(id) => {
+                        self.press_row(x, y, id, flags, false);
+                    }
+                    Op::Card(id, actions::CardOp::Source)
+                        if self.history.query.shelf == Shelf::History =>
+                    {
+                        // Leave a real click available to the filter, but wait
+                        // for release so this part of the title can drag too.
+                        self.press_row(x, y, id, flags, true);
+                    }
+                    _ => self.run(op),
                 }
             }
             WM_RBUTTONUP => match op {
@@ -415,12 +429,12 @@ impl State {
             _ => {}
         }
     }
-    pub(super) fn wheel(&mut self, x: i32, _y: i32, delta: i16) {
+    pub(super) fn wheel(&mut self, x: i32, y: i32, delta: i16) {
         self.hint.cancel(self.hwnd(), HINT);
         if self.editor.prompt.is_some() || self.settings {
             return;
         }
-        if self.preview_wheel(delta) {
+        if self.bar.dragging() || self.lens.bar.dragging() || self.preview_wheel(delta) {
             return;
         }
         self.close_preview();
@@ -431,12 +445,22 @@ impl State {
             self.menu_step(step * 3);
             return;
         }
-        if x < (self.sides().0 as f64 * self.s) as i32 {
+        if x < (self.sides().0 as f64 * self.s) as i32
+            || self.batch.lifted_label.is_some()
+            || (self.lifting() && !self.can_reorder_cards())
+        {
             self.history.group_row = self
                 .history
                 .group_row
                 .saturating_add_signed(step)
                 .min(self.nav_count().saturating_sub(self.group_rows()));
+            if self.lifting() {
+                self.rebuild_hits();
+                if self.batch.lifted_label.is_none() {
+                    self.hot = self.hit((x as f64 / self.s) as i32, (y as f64 / self.s) as i32);
+                }
+                self.arm_edge_scroll(false);
+            }
         } else if self.picker.is_some() {
             self.picker_scroll(
                 x < ((self.sides().0 + Grid::category(self.sides().0, self.w, self.category_width))
@@ -447,6 +471,7 @@ impl State {
             );
             return;
         } else {
+            self.flash_history();
             let row = self
                 .history
                 .row
@@ -458,12 +483,30 @@ impl State {
                 self.history.row = row;
                 self.request_card();
             }
+            if self.lifting() {
+                self.hits.clear();
+                self.arm_edge_scroll(false);
+            }
         }
         self.invalidate();
     }
     pub(super) fn key(&mut self, vk: u16, hwnd: HWND) -> bool {
         self.hint.cancel(self.hwnd(), HINT);
         if self.busy || self.editor.writing {
+            return true;
+        }
+        if self.bar.dragging() || self.lens.bar.dragging() {
+            if vk == VK_ESCAPE {
+                self.bar.reset(self.hwnd());
+                self.close_preview();
+                self.invalidate();
+            }
+            return true;
+        }
+        if self.lifting() {
+            if vk == VK_ESCAPE {
+                self.end_pointer(false);
+            }
             return true;
         }
         if crate::native::is_composing(hwnd) {
@@ -631,6 +674,15 @@ impl State {
             }
             70 if ctrl => self.run(Op::Focus),
             67 if ctrl && hwnd == self.hwnd() => self.run(Op::Copy),
+            VK_HOME
+                if ctrl
+                    && !shift
+                    && hwnd == self.hwnd()
+                    && self.history.query.shelf == Shelf::History
+                    && !self.multiple() =>
+            {
+                self.run(Op::Promote)
+            }
             VK_RETURN => self.run(if ctrl { Op::PastePlain } else { Op::Paste }),
             VK_F3 => self.run(Op::Preview),
             VK_SPACE if hwnd == self.hwnd() && crate::clip::settings().preview != 2 => {

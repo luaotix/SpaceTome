@@ -152,7 +152,7 @@ impl App {
             .collect::<Vec<_>>()
             .join("\n");
         if dirty.len() > 8 {
-            preview.push_str(&format!("\n…… 共 {} 份", dirty.len()))
+            preview.push_str(&format!("\n…… 共 {} 份", grouped(dirty.len())))
         }
         let choice = match self.question(
             &format!("{preview}\n\n保存所有修改后关闭，还是不保存？"),

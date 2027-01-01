@@ -50,7 +50,9 @@ impl Item {
     }
     pub fn hint(&self) -> String {
         match self.source {
-            Source::SnippetTag { count, .. } => format!("收藏标签 · {count} 条"),
+            Source::SnippetTag { count, .. } => {
+                format!("收藏标签 · {} 条", space_core::grouped(count))
+            }
             Source::Tool(id) => {
                 shortcut(id).map_or_else(|| "SpaceTome".into(), |k| format!("SpaceTome   ·   {k}"))
             }

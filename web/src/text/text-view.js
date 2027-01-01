@@ -90,7 +90,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
     set('text-today', number(info.day?.totalChars));
     set('text-total', number(info.total));
     set('text-today-caption', dateText(today) + (info.day ? ' · 今日尚未结束' : ' · 暂无记录'));
-    set('text-coverage', info.firstDay ? `${dateText(info.firstDay)}起 · ${info.recordDays} 天有记录` : '尚无可用记录');
+    set('text-coverage', info.firstDay ? `${dateText(info.firstDay)}起 · ${number(info.recordDays)} 天有记录` : '尚无可用记录');
     set('text-commits', number(info.day?.commitCount));
     set('text-record-days', number(info.recordDays));
     set('text-imported', '最近获取 ' + timeText(source.lastSuccessAt));
@@ -126,7 +126,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
 
   function renderTrend(days) {
     const rows = M.dailySeries(days, today, state.range, state.metric, factor()), known = rows.filter((r) => finite(r.value));
-    set('text-period', rows.length ? `${dateText(rows[0].date)} — ${dateText(rows.at(-1).date)} · ${known.length} 天有该指标` : '暂无记录');
+    set('text-period', rows.length ? `${dateText(rows[0].date)} — ${dateText(rows.at(-1).date)} · ${number(known.length)} 天有该指标` : '暂无记录');
     document.querySelectorAll('[data-source-range="text"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.days === state.range)));
     set('text-chart-note', state.metric === 'totalChars'
       ? `所选范围合计 ${number(known.reduce((s, r) => s + r.value, 0))} 字符；点击日期查看明细，缺失记录留空。`
@@ -153,7 +153,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
     const grid = el('text-calendar-grid');
     grid.replaceChildren();
     const maximum = Math.max(0, ...monthRows.map((r) => r.totalChars || 0));
-    set('text-calendar-caption', `${number(M.sum(monthRows, 'totalChars'))} 字符 · ${monthRows.length} 天有记录 · 本月色阶 0—${number(maximum)} 字符 · 点击日期查看明细`);
+    set('text-calendar-caption', `${number(M.sum(monthRows, 'totalChars'))} 字符 · ${number(monthRows.length)} 天有记录 · 本月色阶 0—${number(maximum)} 字符 · 点击日期查看明细`);
     for (let i = 0; i < offset; i++) {
       const empty = node('span');
       empty.setAttribute('aria-hidden', 'true');
@@ -232,7 +232,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
     document.querySelectorAll('[data-hour-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hourMode === state.hourMode)));
     set('text-rhythm-caption', average ? `${profileDates(profile)} · 清风历史平均与${dateText(date)}对照`
       : `${dateText(date)} · ${compare ? '每小时占各自已记录总数的比例' : '清风逐小时字符数'}${date === today ? ' · 今天尚未结束' : ''}`);
-    set('text-hour-coverage', average ? `平均基于 ${profile.observed} / ${profile.expected} 个日期的完整记录`
+    set('text-hour-coverage', average ? `平均基于 ${profile.observed} / ${number(profile.expected)} 个日期的完整记录`
       : compare ? activity.lines.map(s => `${s.label} ${number(s.total)}`).join(' · ')
         : (activity.chars ? '仅有清风小时记录' : '这一天没有小时记录'));
     const maximum = Math.max(0, ...values.map((v) => v || 0)), peak = maximum > 0 ? values.indexOf(maximum) : null;
@@ -269,9 +269,9 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
       });
     } else {
       set('text-hours-note', average
-        ? (profile.observed ? `每个小时用该时段字符合计除以 ${profile.observed} 个有完整记录日，${state.includeToday ? '含尚未结束的今天' : '默认排除今天'}。有记录的零值参与平均。` : '当前筛选没有可计算的历史小时记录。')
+        ? (profile.observed ? `每个小时用该时段字符合计除以 ${number(profile.observed)} 个有完整记录日，${state.includeToday ? '含尚未结束的今天' : '默认排除今天'}。有记录的零值参与平均。` : '当前筛选没有可计算的历史小时记录。')
         : (activity.chars ? `当天已记录 ${number(day.totalChars)} 字符。这一天没有键鼠小时记录。` : '该日期的小时分布尚无记录。'));
-      const datasets = average ? [line('清风历史平均 · ' + profile.observed + ' 天', profile.mean), line(dateText(date), daily, 1)] : [{ label: '清风字符', data: daily }];
+      const datasets = average ? [line('清风历史平均 · ' + number(profile.observed) + ' 天', profile.mean), line(dateText(date), daily, 1)] : [{ label: '清风字符', data: daily }];
       chart('text-hours-chart', average ? 'line' : 'bar', labels, datasets, { format: v => number(v, average ? 1 : 0) + ' 字符' });
     }
     return { profile, hours: values, hourTotal: average ? profile.dailyMean : activity.chars?.total ?? null };
@@ -279,11 +279,11 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
 
   function renderWeek(profile) {
     weekCells = computeWeeklyCells(profile.rows);
-    set('text-week-caption', `${profileDates(profile)} · ${profile.observed} 个完整记录日${state.includeToday ? ' · 包含今天' : ' · 不含今天'} · 各星期分别求平均`);
+    set('text-week-caption', `${profileDates(profile)} · ${number(profile.observed)} 个完整记录日${state.includeToday ? ' · 包含今天' : ' · 不含今天'} · 各星期分别求平均`);
     if (visible) {
       dotHeat(el('text-week-chart'), weekCells, {
         scale: 'linear',
-        inspect: (cell) => set('text-week-readout', cell ? `${cell.name} ${String(cell.hour).padStart(2, '0')}:00 — ${String(cell.hour + 1).padStart(2, '0')}:00　${cell.mean === null ? '无记录' : `日均 ${number(cell.mean, 2)} 字符 · 合计 ${number(cell.total)} 字符 · ${cell.observed} 天有记录`}` : '点击查看对应的历史日期。'),
+        inspect: (cell) => set('text-week-readout', cell ? `${cell.name} ${String(cell.hour).padStart(2, '0')}:00 — ${String(cell.hour + 1).padStart(2, '0')}:00　${cell.mean === null ? '无记录' : `日均 ${number(cell.mean, 2)} 字符 · 合计 ${number(cell.total)} 字符 · ${number(cell.observed)} 天有记录`}` : '点击查看对应的历史日期。'),
         pick: weekSelection
       });
     }
@@ -325,7 +325,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
     set('text-chars-per-commit', stats.commitCount > 0 ? `平均每次 ${number(stats.totalChars / stats.commitCount, 2)} 字符` : '暂无输入样本');
     distribution('text-code-chart', 'text-code-readout', ['1 码', '2 码', '3 码', '4 码', '5 码', '6 码+'], stats.codeLenDist, '有编码的输入');
     distribution('text-candidate-chart', 'text-candidate-readout', ['首选', '第二候选', '第三候选', '第四候选', '第五及以后'], stats.candidateDist, '候选选择');
-    set('text-speed-method', `速度沿用清风模型：计速字符 × 60000 ÷ 活跃毫秒 × ${number(factor(), 2)} 修正系数；分母最低按 5 秒计算，多日先合并分子与分母。计速字符与实际输入字符分开保存，活跃时长只包含清风认定的连续输入间隔。当前范围计速字符 ${number(stats.speedChars)}，${duration(stats.activeMillis)}${stats.legacySpeedDays ? `，其中 ${stats.legacySpeedDays} 天只有秒级记录，按秒换算` : ''}。`);
+    set('text-speed-method', `速度沿用清风模型：计速字符 × 60000 ÷ 活跃毫秒 × ${number(factor(), 2)} 修正系数；分母最低按 5 秒计算，多日先合并分子与分母。计速字符与实际输入字符分开保存，活跃时长只包含清风认定的连续输入间隔。当前范围计速字符 ${number(stats.speedChars)}，${duration(stats.activeMillis)}${stats.legacySpeedDays ? `，其中 ${number(stats.legacySpeedDays)} 天只有秒级记录，按秒换算` : ''}。`);
   }
 
   function renderComposition(stats, caption) {
@@ -353,7 +353,7 @@ export function createTextDashboard({ navigate, onShowWordDay, getKeyboardSource
   function render() {
     const days = source.days || [], info = renderOverview(days), date = state.date || today;
     const period = M.range(days, today, state.scope, date), rows = period.rows, stats = M.aggregate(rows, factor());
-    const caption = `${dateText(period.start)}${period.start !== period.end ? ' — ' + dateText(period.end) : ''} · ${rows.length} 天有记录 · ${number(stats.totalChars)} 字符`;
+    const caption = `${dateText(period.start)}${period.start !== period.end ? ' — ' + dateText(period.end) : ''} · ${number(rows.length)} 天有记录 · ${number(stats.totalChars)} 字符`;
     el('text-detail-scope').value = state.scope;
     setDateInput(el('text-detail-date'), date);
     el('text-detail-date').min = days[0]?.date || today;

@@ -517,9 +517,9 @@ function mountWordCloud(section, prefix, template, store, run) {
       li.setAttribute('aria-posinset', String(i + 1));
       li.setAttribute('aria-setsize', String(matches.length));
       button.setAttribute('aria-pressed', String(word === chosen));
-      button.setAttribute('aria-label', word + '，' + n + '次，第' + (index + 1) + '名');
+      button.setAttribute('aria-label', word + '，' + number(n) + '次，第' + number(index + 1) + '名');
       button.innerHTML = '<span class="word-pos"></span><span class="word-term"><b></b><span class="word-track"><i></i></span></span><strong class="word-qty"></strong>';
-      button.querySelector('.word-pos').textContent = String(index + 1).padStart(2, '0');
+      button.querySelector('.word-pos').textContent = number(index + 1).padStart(2, '0');
       button.querySelector('b').textContent = word;
       button.querySelector('i').style.width = n / rankPeak * 100 + '%';
       setWordInk(button, index, n);
@@ -769,7 +769,7 @@ function mountWordCloud(section, prefix, template, store, run) {
           list.append(label);
         }
         apply.disabled = !items.length && !missing;
-        note.textContent = missing ? '有 ' + missing + ' 个已选词库不可用。应用后只保留上面勾选的词库。'
+        note.textContent = missing ? '有 ' + number(missing) + ' 个已选词库不可用。应用后只保留上面勾选的词库。'
           : unavailable ? '无法读取本机词库，请检查清风来源。' : items.length ? '' : '暂无可选词库，请检查清风来源。';
       } catch {
         if (!controller.signal.aborted) note.textContent = '无法读取词库，请稍后重试。';

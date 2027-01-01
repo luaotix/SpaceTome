@@ -1,4 +1,5 @@
 /* Writing records are an independent, explicitly imported source. */
+import { number } from '../shared/format.js';
 export const words = (value) => Number.isSafeInteger(value) && value >= 0;
 export const minutes = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -53,7 +54,7 @@ export function normalize(source) {
 
   for (const [index, row] of (Array.isArray(source?.days) ? source.days : []).entries()) {
     if (!isObject(row) || !validDate(row.date) || !words(row.words) || (row.durationMinutes != null && !minutes(row.durationMinutes)) || (row.note != null && typeof row.note !== 'string')) {
-      errors.push(`第 ${index + 1} 条每日记录格式无效`);
+      errors.push(`第 ${number(index + 1)} 条每日记录格式无效`);
       continue;
     }
     if (dates.has(row.date)) {
@@ -66,11 +67,11 @@ export function normalize(source) {
 
   for (const [index, row] of (Array.isArray(source?.summaries) ? source.summaries : []).entries()) {
     if (!isObject(row) || !validDate(row.asOf) || (row.totalWords != null && !words(row.totalWords)) || (row.totalMinutes != null && !minutes(row.totalMinutes)) || (row.highestDayWords != null && !words(row.highestDayWords)) || (row.highestDayDate != null && !validDate(row.highestDayDate)) || (row.note != null && typeof row.note !== 'string')) {
-      errors.push(`第 ${index + 1} 条累计快照格式无效`);
+      errors.push(`第 ${number(index + 1)} 条累计快照格式无效`);
       continue;
     }
     if ([row.totalWords, row.totalMinutes, row.highestDayWords].every((value) => value == null) || (row.highestDayDate != null && (row.highestDayWords == null || row.highestDayDate > row.asOf)) || (row.highestDayWords != null && row.totalWords != null && row.highestDayWords > row.totalWords)) {
-      errors.push(`第 ${index + 1} 条累计快照指标不完整或相互矛盾`);
+      errors.push(`第 ${number(index + 1)} 条累计快照指标不完整或相互矛盾`);
       continue;
     }
     if (snapshots.has(row.asOf)) {

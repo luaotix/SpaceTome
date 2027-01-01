@@ -128,6 +128,7 @@ pub struct Settings {
     )]
     pub kaomoji: Option<std::sync::Arc<serde_json::Value>>,
     pub recording: bool,
+    pub history: space_core::clip::HistoryPolicy,
     pub statistics: bool,
     pub resume: bool,
     pub slot_count: u8,
@@ -160,6 +161,7 @@ impl Default for Settings {
         Self {
             kaomoji: None,
             recording: false,
+            history: Default::default(),
             statistics: true,
             resume: true,
             slot_count: DEFAULT_SLOTS,

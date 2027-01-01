@@ -5,7 +5,7 @@ use request::CURRENT;
 pub(crate) use request::{
     current_target, forward, ready, routed, scoped, Posted, Request, RequestSlot, Stamp,
 };
-use space_platform::activation::{self as native, Focus, Outcome};
+use space_platform::activation::{self as native, covered, raise_once, Focus, Outcome};
 pub(crate) use space_platform::activation::{Intent, Transition};
 use std::{
     cell::Cell,
@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT, RECT},
+    Foundation::HWND,
     UI::{Input::KeyboardAndMouse::GetFocus, WindowsAndMessaging::*},
 };
 
@@ -111,7 +111,7 @@ impl Entry {
         match seconds {
             0..=59 => format!("{seconds} 秒前"),
             60..=3599 => format!("{} 分前", seconds / 60),
-            _ => format!("{} 小时前", seconds / 3600),
+            _ => format!("{} 小时前", space_core::grouped(seconds / 3600)),
         }
     }
 }
@@ -467,43 +467,6 @@ impl Check {
                 KillTimer(self.window, self.timer());
             }
         }
-    }
-}
-
-// HWND_TOP alone is still subject to foreground restrictions. Change bands
-// only for this failed reveal. Never demote a window already marked topmost.
-fn raise_once(h: HWND) -> bool {
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
-    unsafe {
-        let topmost = || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
-        if topmost() {
-            return true;
-        }
-        if SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags) == 0 {
-            return false;
-        }
-        // Always restore the ordinary band without activating on the way back.
-        SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-        if topmost() {
-            SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-        }
-        !topmost()
-    }
-}
-
-// Sample only the window centre. This is a hit-test, not a screenshot or
-// an assertion that the entire window is unobstructed.
-fn covered(h: HWND) -> bool {
-    unsafe {
-        let mut rect: RECT = std::mem::zeroed();
-        if GetWindowRect(h, &mut rect) == 0 {
-            return false;
-        }
-        let other = WindowFromPoint(POINT {
-            x: rect.left + (rect.right - rect.left) / 2,
-            y: rect.top + (rect.bottom - rect.top) / 2,
-        });
-        other != 0 && GetAncestor(other, GA_ROOT) != h && GetAncestor(other, GA_ROOTOWNER) != h
     }
 }
 

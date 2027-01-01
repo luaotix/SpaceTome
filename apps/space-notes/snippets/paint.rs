@@ -447,7 +447,7 @@ impl View {
                     dc,
                     small,
                     area(side - s(45), y, side - s(20), r.bottom),
-                    &count.to_string(),
+                    &space_core::grouped(count),
                     c,
                     DT_RIGHT | DT_SINGLELINE | DT_VCENTER,
                 );

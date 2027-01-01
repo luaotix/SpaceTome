@@ -808,12 +808,12 @@ impl App {
                         if activation::foreground() != h {
                             self.return_to = activation::ReturnTo::capture(h);
                         }
-                        let attempt =
-                            activation::present(h, self.focus_target(), isolated, || true);
+                        let outcome =
+                            activation::present_companion(h, self.focus_target(), isolated);
                         self.window_active =
                             activation::foreground() == h || isolated && GetActiveWindow() == h;
                         self.layout();
-                        report(h, w, attempt.outcome);
+                        report(h, w, outcome);
                     }
                 }
             }
@@ -889,6 +889,7 @@ unsafe extern "system" fn window(h: HWND, m: u32, w: usize, l: isize) -> isize {
             }
         }
         WM_DESTROY => {
+            begin_clipboard_exit(h);
             PostQuitMessage(0);
             return 0;
         }
@@ -976,6 +977,43 @@ unsafe fn open_collection() -> Result<(), String> {
     }
     Ok(())
 }
+// RichEdit may render the same copy again when the child or OLE apartment
+// disappears. Bound that interval without changing how the editor copies,
+// cuts or supplies delayed formats. There is no background listener here.
+thread_local! { static CLIPBOARD_EXIT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+
+unsafe fn begin_clipboard_exit(h: HWND) {
+    use windows_sys::Win32::System::DataExchange::{
+        GetClipboardOwner, GetClipboardSequenceNumber, RegisterClipboardFormatW,
+    };
+    let sequence = GetClipboardSequenceNumber();
+    let owner = GetClipboardOwner();
+    let mut pid = 0;
+    if sequence == 0 || GetWindowThreadProcessId(owner, &mut pid) == 0 || pid != std::process::id()
+    {
+        return;
+    }
+    if post_host(
+        space_protocol::window::NOTES_CLIPBOARD_EXIT,
+        sequence as usize,
+        h,
+    ) {
+        CLIPBOARD_EXIT.set(sequence);
+    }
+    // A fast exit can precede the first reader. Ask RichEdit for its existing
+    // RTF before the child is destroyed. Never clear or rewrite the clipboard,
+    // and never request data from a third party that may have just copied.
+    if let Some(open) = space_platform::clipboard::Opened::new(h) {
+        if GetClipboardOwner() == owner && GetClipboardSequenceNumber() == sequence {
+            let rich = RegisterClipboardFormatW(windows_sys::w!("Rich Text Format"));
+            if rich != 0 {
+                open.available_data(rich as u16);
+            }
+            open.available_data(13);
+        }
+    }
+}
+
 unsafe fn post_host(msg: u32, w: usize, l: isize) -> bool {
     use space_protocol::window::{DESKTOP_MARK, HOST};
     let Ok(exe) = std::env::current_exe() else {
@@ -995,6 +1033,13 @@ unsafe fn post_host(msg: u32, w: usize, l: isize) -> bool {
             && GetWindowThreadProcessId(h, &mut pid) != 0
             && space_platform::process::image(pid).as_deref() == Some(&expected)
         {
+            if msg == space_protocol::window::NOTES_CLIPBOARD_EXIT {
+                // A posted message may arrive after the window has gone.
+                // Never wait for the host to open or read the clipboard.
+                let mut reply = 0;
+                return SendMessageTimeoutW(h, msg, w, l, SMTO_ABORTIFHUNG, 60, &mut reply) != 0
+                    && reply != 0;
+            }
             if msg == space_protocol::window::OPEN_COLLECTION {
                 return activation::post_reveal(h, pid, msg, w, l).is_ok();
             }
@@ -1176,7 +1221,7 @@ unsafe fn run(ready: impl FnOnce(HWND)) -> Result<(), String> {
 fn main() {
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ole = space_platform::com::Apartment::ole();
+        let ole = space_platform::com::Apartment::ole();
         let snippets_mode = std::env::args_os()
             .nth(1)
             .is_some_and(|s| s == space_core::snippets::COMMAND);
@@ -1185,6 +1230,15 @@ fn main() {
         } else {
             run(|_| {})
         };
+        drop(ole);
+        let sequence = CLIPBOARD_EXIT.take();
+        if sequence != 0 {
+            post_host(
+                space_protocol::window::NOTES_CLIPBOARD_EXIT,
+                sequence as usize,
+                0,
+            );
+        }
         if let Err(e) = result {
             if snippets_mode {
                 ask(0, &e, Question::SnippetError);

@@ -165,9 +165,9 @@ impl State {
         }
         let first = if n > 0 { p.start + 1 } else { 0 };
         let last = n.min(p.start + grid.capacity());
-        let show_total = end - start >= 302;
+        let show_total = end - start >= 350;
         let controls = if many && show_total {
-            192
+            240
         } else if many || show_total {
             82
         } else {
@@ -183,9 +183,9 @@ impl State {
         );
         if many {
             if show_total {
-                c.label(
-                    B(end - 191, 80, 108, 48),
-                    &format!("{first}–{last} / {n}"),
+                c.fit(
+                    B(end - 239, 80, 156, 48),
+                    &format!("{}–{} / {}", grouped(first), grouped(last), grouped(n)),
                     13,
                     MUTED,
                     false,
@@ -204,10 +204,9 @@ impl State {
                 }
             }
         } else if n > 0 && show_total {
-            let units = "个";
             c.label(
                 B(end - 80, 80, 70, 48),
-                &format!("{n} {units}"),
+                &format!("{} 个", grouped(n)),
                 13,
                 MUTED,
                 false,

@@ -77,7 +77,10 @@ impl State {
         let tag = y + h - 152;
         c.text(
             B(x + 26, tag, w - 130, 30),
-            &format!("文匣分组   ·   已选 {} 个", self.editor.draft_labels.len()),
+            &format!(
+                "文匣分组   ·   已选 {} 个",
+                grouped(self.editor.draft_labels.len())
+            ),
             13,
             MUTED,
             true,

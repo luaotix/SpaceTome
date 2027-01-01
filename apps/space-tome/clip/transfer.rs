@@ -268,6 +268,8 @@ pub(super) fn prepare(
     let mut content = None;
     let mut html = String::new();
     let mut formatted = false;
+    let single_drag = ids.len() == 1 && matches!(method, Method::Drag(_));
+    let mut formats = Vec::new();
     // Maintain a bounded fallback for formats that expand when encoded.
     const HTML_LIMIT: usize = 32 * 1024 * 1024;
     let mut use_html = !text_only;
@@ -320,6 +322,20 @@ pub(super) fn prepare(
             if path_bytes + image_bytes > MAX_CONTENT {
                 return Err(LARGE);
             }
+            if single_drag {
+                // Editors can take pixels directly. Explorer still gets a
+                // leased PNG file and HTML editors get an inline fallback.
+                if let Some(id) = super::native::format_id("PNG") {
+                    formats.push((id, data.to_vec()));
+                }
+                if let Some((name, dib)) = parts.iter().find(|(name, b)| {
+                    matches!(name.as_str(), "CF_DIB" | "CF_DIBV5") && !b.is_empty()
+                }) {
+                    formats.push((if name == "CF_DIB" { 8 } else { 17 }, dib.clone()));
+                } else if let Some(dib) = media::dib(&parts) {
+                    formats.push((8, dib));
+                }
+            }
             if use_html && html.len() + data.len().div_ceil(3) * 4 < HTML_LIMIT {
                 formatted = true;
                 html.push_str("<img alt=\"图片\" src=\"data:image/png;base64,");
@@ -341,6 +357,28 @@ pub(super) fn prepare(
             } else {
                 ""
             };
+            if single_drag {
+                // A single item can retain the source formatting. Batches
+                // need one combined HTML document in visual order instead.
+                for name in ["HTML Format", "Rich Text Format"] {
+                    if let Some((_, bytes)) = parts
+                        .iter()
+                        .find(|(key, b)| key.eq_ignore_ascii_case(name) && !b.is_empty())
+                    {
+                        if let Some(id) = super::native::format_id(name) {
+                            formats.push((id, bytes.clone()));
+                            if name == "HTML Format" {
+                                use_html = false;
+                            }
+                        }
+                    }
+                }
+                if !address.is_empty() {
+                    if let Some(id) = super::native::format_id("UniformResourceLocatorW") {
+                        formats.push((id, media::utf16(address)));
+                    }
+                }
+            }
             let mut text = item.body;
             if text.is_empty() {
                 text.push_str(address);
@@ -351,6 +389,9 @@ pub(super) fn prepare(
                 text.push_str(address);
             }
             if text.is_empty() {
+                if single_drag && !formats.is_empty() {
+                    continue;
+                }
                 return Err("部分富文本没有纯文字，请单独粘贴该条目");
             }
             if plain.len() + text.len() + usize::from(!plain.is_empty()) * 2 > MAX_TEXT {
@@ -377,7 +418,6 @@ pub(super) fn prepare(
             }
         }
     }
-    let mut formats = Vec::with_capacity(2);
     if originals && !words.is_empty() && scratch.is_none() {
         scratch = Some(Scratch::new(profile)?);
     }
@@ -439,6 +479,47 @@ mod tests {
                 },
                 vec![],
             ))
+        }
+    }
+    #[test]
+    fn single_drag_has_native_formats_and_fallbacks() {
+        let profile = crate::test_output::root();
+        let drag = Method::Drag(42);
+        let text = prepare(&profile, &[1], &drag, read).unwrap();
+        assert_eq!(text.formats, vec![(13, media::utf16("字1😀"))]);
+        assert!(text.scratch.is_none());
+        let image = prepare(&profile, &[2], &drag, read).unwrap();
+        assert!(image.scratch.is_some());
+        let named = |s| super::super::native::format_id(s).unwrap();
+        for id in [15, named("PNG"), named("HTML Format")] {
+            assert!(image.formats.iter().any(|v| v.0 == id));
+        }
+        let html = rich::clipboard_html("<strong>标题</strong>");
+        let rtf = br"{\rtf1 heading}".to_vec();
+        let url = "https://example.org/book";
+        let link = prepare(&profile, &[3], &drag, |_| {
+            Ok((
+                Entry {
+                    kind: Kind::Link,
+                    body: "标题".into(),
+                    link: url.into(),
+                    ..Default::default()
+                },
+                vec![
+                    ("HTML Format".into(), html.clone()),
+                    ("Rich Text Format".into(), rtf.clone()),
+                ],
+            ))
+        })
+        .unwrap();
+        for (id, bytes) in [
+            (13, media::utf16("标题")),
+            (named("HTML Format"), html),
+            (named("Rich Text Format"), rtf),
+            (named("UniformResourceLocatorW"), media::utf16(url)),
+        ] {
+            assert_eq!(link.formats.iter().filter(|v| v.0 == id).count(), 1);
+            assert!(link.formats.contains(&(id, bytes)));
         }
     }
     #[test]

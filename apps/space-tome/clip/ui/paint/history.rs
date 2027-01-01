@@ -7,13 +7,17 @@ pub(super) fn when(stamp: i64, full: bool) -> String {
     let Some(t) = Local.timestamp_millis_opt(stamp).single() else {
         return String::new();
     };
-    let days = (Local::now().date_naive() - t.date_naive()).num_days();
-    match (days, full) {
-        (_, true) => t.format("%Y年%-m月%-d日 %H:%M").to_string(),
-        (0, _) => t.format("%H:%M").to_string(),
-        (1, _) => t.format("昨天 %H:%M").to_string(),
-        _ => t.format("%-m月%-d日").to_string(),
-    }
+    local_time(t.naive_local(), Local::now().date_naive(), full)
+}
+
+fn local_time(t: chrono::NaiveDateTime, today: chrono::NaiveDate, full: bool) -> String {
+    // Calendar boundaries also cover New Year and daylight saving changes.
+    let format = match ((today - t.date()).num_days(), full) {
+        (0, false) => "%H:%M:%S",
+        (1, false) => "昨日 %H:%M:%S",
+        _ => "%Y-%m-%d %H:%M:%S",
+    };
+    t.format(format).to_string()
 }
 impl State {
     pub(super) fn list(&self, c: &mut Canvas, a: i32, recording: bool) {
@@ -23,7 +27,7 @@ impl State {
             c.rect(r, SELECT, 7);
             c.text(
                 B(r.0 + 10, 66, r.2 - 44, 29),
-                &format!("来源  ·  {name}"),
+                &format!("来源  ·  {}", source_label(name)),
                 13,
                 TEAL,
                 true,
@@ -36,6 +40,7 @@ impl State {
             );
         }
         if self.history.page.items.is_empty() {
+            c.scrollbar(&self.bar, self.history_rail());
             let y = self.list_top() + ((self.list_bottom() - self.list_top() - 110) / 2).max(0);
             let (title, action) = if self.history.load_failed {
                 ("暂时无法读取剪藏", Some((Op::Retry, "重试")))
@@ -82,30 +87,32 @@ impl State {
                 rect.3 = rect.3.min((bottom - rect.1).max(0));
             }
         }
-        c.unclip(saved);
-        let n = self.history.page.total;
-        let rows = self.rows();
-        if n > rows {
-            let length = bottom - top - 7;
-            let size = (length as usize * rows / n).max(25) as i32;
-            let scroll = (q.offset + self.history.row).min(n - rows);
-            let y = ((length - size) as usize * scroll / (n - rows)) as i32;
-            c.rect(B(self.w - 9, top + y, 4, size), RIM, 2);
+        if let Some(gap) = self.insertion() {
+            let x = a + 12;
+            let w = self.card_width();
+            c.rect(B(x + 3, gap.y - 1, w - 6, 3), TEAL, 1);
+            for dx in [x, x + w - 7] {
+                c.rect(B(dx, gap.y - 3, 7, 7), TEAL, 3);
+            }
         }
+        c.unclip(saved);
+        c.scrollbar(&self.bar, self.history_rail());
     }
 
     fn card(&self, c: &mut Canvas, e: &Entry, b: B, faces: Option<&flow::Faces>) {
         let B(x, y, w, h) = b;
         let id = e.id;
         let checked = self.batch.marked.contains(&id);
-        let selected = if self.batch.marked.is_empty() {
+        // Turning a page chooses a keyboard focus on the new page. During
+        // a drag only the original lifted card(s) should look selected.
+        let selected = if let [lifted] = self.batch.lifted.as_slice() {
+            *lifted == id
+        } else if self.batch.marked.is_empty() {
             self.history.selected == id
         } else {
             checked
         };
-        let hot = self.cards.hover == id
-            && self.menu.is_none()
-            && self.hot != Some(Op::Card(id, CardOp::Source));
+        let hot = self.cards.hover == id && self.menu.is_none();
         let line = if selected {
             TEAL
         } else if hot {
@@ -158,7 +165,101 @@ impl State {
             c.center(B(right, y + 5, 26, 23), &e.rank.to_string(), 12, TEAL, true);
         }
         right -= 30;
-        c.kind(B(right + 3, y + 5, 23, 23), e.kind);
+        let md = self.cards.flows.get(&id).is_some_and(|flow| flow.markdown);
+        c.kind(B(right + 3, y + 5, 23, 23), e.kind, md);
+        let mut left = x + 14;
+        if self.multiple() {
+            let box_ = B(left, y + 8, 17, 17);
+            c.border(
+                box_,
+                if checked { PRIMARY } else { WHITE },
+                if checked { TEAL } else { RIM },
+                5,
+            );
+            if checked {
+                c.icon(box_, "\u{e73e}", 12, ON_PRIMARY);
+            }
+            left += 24;
+        }
+        let time = when(e.stamp, false);
+        let measure = match e.kind {
+            Kind::Image => {
+                let dims = format!("{} × {}", grouped(e.width), grouped(e.height));
+                match self.cards.picture(id) {
+                    Some(p) => format!("{dims}  ·  {}", bytes(p.original_bytes)),
+                    None => dims,
+                }
+            }
+            Kind::Files => format!("{} 个文件", grouped(e.paths)),
+            _ => format!("{} 字符", grouped(e.characters)),
+        };
+        // Retain seconds and the source on compact cards. Hide the size
+        // before cutting off the timestamp. Hit testing uses the same widths
+        // on the no-DC layout pass.
+        let slot = e.slots.first().map(|&pos| match e.slots.as_slice() {
+            [_] => (format!("位置 {pos}"), 75_i32),
+            [_, other] if w >= 430 => (format!("位置 {pos}、{other}"), 115),
+            many => (format!("位置 {pos} +{}", many.len() - 1), 110),
+        });
+        // Size the title once for both states. The toolbar uses only the
+        // remainder. In particular a hover on Source must not move Source.
+        let badges = if e.star { 24 } else { 0 } + slot.as_ref().map_or(0, |(_, w)| w + 4);
+        let reserve = if self.multiple() {
+            badges
+        } else {
+            badges.max(if right - left >= 260 { 84 } else { 28 })
+        };
+        let space = (right - left - reserve).max(0);
+        let units = |text: &str| {
+            text.chars()
+                .map(|v| match v {
+                    ' ' | '·' | '.' | ':' | ',' | '-' => 4,
+                    '×' => 8,
+                    v if v.is_ascii() => 6,
+                    _ => 10,
+                })
+                .sum::<i32>()
+                * self.style.size(12)
+                / 10
+                + 8
+        };
+        let short = units(&time);
+        let source = source_label(&e.source);
+        let show_source = space >= short + 52
+            && !source.is_empty()
+            && !(e.manual && self.history.query.shelf.collection());
+        let name_width = if show_source {
+            (units(source) + 12).clamp(52, 165)
+        } else {
+            0
+        };
+        let available = (space - name_width.min(80))
+            .max(short.min(space))
+            .min(space);
+        let info = format!("{time}  ·  {measure}");
+        let (label, width) = if units(&info) <= available {
+            (info.as_str(), units(&info))
+        } else {
+            (time.as_str(), short.min(available))
+        };
+        c.fit(B(left, y + 3, width, 27), label, 12, MUTED, false, DT_LEFT);
+        let mut header_end = left + width;
+        if show_source {
+            let sx = header_end;
+            let r = B(sx, y + 4, name_width.min(space - width), 25);
+            header_end += r.2;
+            let filter = self.can_filter_source(e);
+            if filter && c.hit(r, Op::Card(id, CardOp::Source)) {
+                c.rect(r, SELECT, 6);
+            }
+            c.text(
+                B(sx + 4, y + 3, r.2 - 6, 27),
+                source,
+                12,
+                if filter { TEAL } else { MUTED },
+                false,
+            );
+        }
         if hot && !self.multiple() {
             let mut ops = vec![
                 (CardOp::More, "\u{e712}"),
@@ -173,6 +274,11 @@ impl State {
                 ops.push((CardOp::Delete, "\u{e74d}"));
             }
             for (op, icon) in ops {
+                // Keep all header hit boxes stable. Remaining actions are
+                // available from More or the card's context menu.
+                if right - 28 < header_end {
+                    break;
+                }
                 right -= 28;
                 if op == CardOp::Star && e.star && !e.important {
                     let b = B(right, y + 3, 27, 27);
@@ -204,12 +310,8 @@ impl State {
                     c.drawer(right + 12, y + 16, 9);
                 }
             }
-            if let Some(&pos) = e.slots.first() {
-                let (label, width) = match e.slots.as_slice() {
-                    [_] => (format!("位置 {pos}"), 75),
-                    [_, other] if w >= 430 => (format!("位置 {pos}、{other}"), 115),
-                    many => (format!("位置 {pos} +{}", many.len() - 1), 110),
-                };
+            if let Some((label, width)) = slot {
+                let width = width.min((right - header_end - 4).max(0));
                 right -= width + 4;
                 c.fit(
                     B(right, y + 4, width, 24),
@@ -220,74 +322,6 @@ impl State {
                     DT_RIGHT,
                 );
             }
-        }
-        let mut left = x + 14;
-        if self.multiple() {
-            let box_ = B(left, y + 8, 17, 17);
-            c.border(
-                box_,
-                if checked { PRIMARY } else { WHITE },
-                if checked { TEAL } else { RIM },
-                5,
-            );
-            if checked {
-                c.icon(box_, "\u{e73e}", 12, ON_PRIMARY);
-            }
-            left += 24;
-        }
-        let time = when(e.stamp, false);
-        let measure = match e.kind {
-            Kind::Image => {
-                let dims = format!("{} × {}", e.width, e.height);
-                match self.cards.picture(id) {
-                    Some(p) => format!("{dims}  ·  {}", bytes(p.original_bytes)),
-                    None => dims,
-                }
-            }
-            Kind::Files => format!("{} 个文件", e.paths),
-            _ => format!("{} 字符", e.characters),
-        };
-        let info = format!("{time}  ·  {measure}");
-        let units = info
-            .chars()
-            .map(|v| match v {
-                ' ' | '·' | '.' | ':' => 3,
-                '×' => 8,
-                v if v.is_ascii() => 6,
-                _ => 10,
-            })
-            .sum::<i32>();
-        let space = right - left;
-        let show_source = space >= 188
-            && !e.source.is_empty()
-            && !(e.manual && self.history.query.shelf.collection());
-        let width = (units * self.style.size(12) / 10 + 8).min(space - 60);
-        c.text(
-            B(
-                left,
-                y + 3,
-                if show_source { width } else { right - left - 4 },
-                27,
-            ),
-            &info,
-            12,
-            MUTED,
-            false,
-        );
-        if show_source {
-            let sx = left + width;
-            let r = B(sx, y + 4, (right - sx - 4).min(165), 25);
-            let filter = self.can_filter_source(e);
-            if filter && c.hit(r, Op::Card(id, CardOp::Source)) {
-                c.rect(r, SELECT, 6);
-            }
-            c.text(
-                B(sx + 4, y + 3, r.2 - 6, 27),
-                &e.source,
-                12,
-                if filter { TEAL } else { MUTED },
-                false,
-            );
         }
         let mut content = B(x + 14, y + 33, w - 28, h - 43);
         if cards::caption(e) {
@@ -367,7 +401,7 @@ impl State {
         c.rect(B(a, y, w, 1), RULE, 0);
         c.text(
             B(a + 13, y, 105, 54),
-            &format!("已选 {} 条", self.batch.marked.len()),
+            &format!("已选 {} 条", grouped(self.batch.marked.len())),
             13,
             TEAL,
             true,
@@ -420,7 +454,8 @@ impl State {
         } else if !prefs.statistics {
             "剪贴板统计已关闭".into()
         } else if let Some([copy, paste]) = self.history.today {
-            if room >= 433 {
+            let (copy, paste) = (grouped(copy), grouped(paste));
+            if room >= 433 && copy.len() + paste.len() <= 9 {
                 format!("剪贴板统计 · 今日复制 {copy}  粘贴 {paste}")
             } else {
                 format!("今日复制 {copy}  粘贴 {paste}")
@@ -446,29 +481,57 @@ impl State {
         let n = if p.total > PAGE {
             format!(
                 "{} / {} 页",
-                (self.history.query.offset / PAGE) + 1,
-                p.total.div_ceil(PAGE)
+                grouped((self.history.query.offset / PAGE) + 1),
+                grouped(p.total.div_ceil(PAGE))
             )
         } else if self.history.query.shelf == Shelf::History && p.history == p.total {
-            format!("历史 {} 条", p.history)
+            format!("历史 {} 条", grouped(p.history))
         } else {
-            format!("{} 条", p.total)
+            format!("{} 条", grouped(p.total))
         };
         let storage = bytes(p.storage_bytes as i64);
         let label = if room > 506 && p.total > PAGE {
-            format!("{n}  ·  历史 {} 条  ·  {storage}", p.history)
+            format!("{n}  ·  历史 {} 条  ·  {storage}", grouped(p.history))
         } else if room > 348 {
             format!("{n}  ·  {storage}")
         } else {
             n
         };
-        c.label(
+        c.fit(
             B(a + width + 6, y, right - a - width - 12, FOOTER),
             &label,
             12,
             MUTED,
             false,
             DT_RIGHT,
+        );
+    }
+}
+
+#[cfg(test)]
+mod time_tests {
+    use super::local_time;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn card_times_respect_local_midnight_and_details_are_unambiguous() {
+        let today = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        let at = |d: NaiveDate| d.and_hms_opt(22, 5, 55).unwrap();
+        let yesterday = today.pred_opt().unwrap();
+        assert_eq!(local_time(at(today), today, false), "22:05:55");
+        assert_eq!(local_time(at(yesterday), today, false), "昨日 22:05:55");
+        assert_eq!(
+            local_time(at(yesterday.pred_opt().unwrap()), today, false),
+            "2026-12-30 22:05:55"
+        );
+        assert_eq!(
+            local_time(at(today.succ_opt().unwrap()), today, false),
+            "2027-01-02 22:05:55"
+        );
+        assert_eq!(local_time(at(today), today, true), "2027-01-01 22:05:55");
+        assert_eq!(
+            local_time(at(yesterday), today, true),
+            "2026-12-31 22:05:55"
         );
     }
 }

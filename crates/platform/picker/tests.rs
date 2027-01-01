@@ -12,6 +12,13 @@ fn magnifier_keeps_center_pixel_at_edges_and_across_dpi() {
     };
     let mut o = Overlay {
         readout: Readout {
+            // Independently supply the grouped labels used by the mixed and
+            // minimum-size fixtures without pulling the app into the platform.
+            coordinate: |n| match n {
+                -1770 => "-1,770".into(),
+                -32768 => "-32,768".into(),
+                _ => n.to_string(),
+            },
             wash: None,
             motion: 0,
             surface: 0x302620,

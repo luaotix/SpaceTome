@@ -1,11 +1,13 @@
 //! Win32 adapter for QcClip's format reader. The passive path never calls
 //! EmptyClipboard or SetClipboardData. It releases the lock before any file I/O.
+mod notes;
 use super::{
     media,
     qc::{self, capture::*, NativeFormat},
     settings::Settings,
 };
-use space_core::clip::{Kind, Parts, MAX_CONTENT, MAX_FORMATS, MAX_TEXT};
+pub(crate) use notes::notes_exit;
+use space_core::clip::{source_label, Kind, Parts, MAX_CONTENT, MAX_FORMATS, MAX_TEXT};
 use space_platform::clipboard::{Data, Opened, Owner};
 use std::{
     path::PathBuf,
@@ -43,7 +45,20 @@ fn direct_copy() -> bool {
         && (h == COLOR_WRITER.load(Ordering::Acquire) || h == WRITER.load(Ordering::Acquire))
         && pid(h) == std::process::id()
 }
-pub(crate) fn copy_color(text: &str) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) enum ColorSource {
+    Picker,
+    Studio,
+}
+impl ColorSource {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Picker => "取色",
+            Self::Studio => "调色",
+        }
+    }
+}
+pub(crate) fn copy_color(text: &str, source: ColorSource) -> bool {
     thread_local! {
         static OWNER:std::cell::OnceCell<Owner> = const {std::cell::OnceCell::new()};
     }
@@ -62,6 +77,8 @@ pub(crate) fn copy_color(text: &str) -> bool {
     let foreground = unsafe { GetForegroundWindow() };
     let prefs = super::active().filter(|s| {
         !s.excludes("SpaceTome")
+            && !s.excludes("SpaceColor")
+            && !s.excludes(source.label())
             && (pid(foreground) == std::process::id()
                 || !name(foreground).is_some_and(|a| s.excludes(&a)))
     });
@@ -89,6 +106,7 @@ pub(crate) fn copy_color(text: &str) -> bool {
         };
         let stamp = chrono::Utc::now().timestamp_millis();
         if !super::send(super::Job::Color(
+            source,
             text.to_owned(),
             stamp,
             s.statistics.then_some(token),
@@ -376,23 +394,32 @@ fn capture_formats(
             },
         }))
 }
-pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Option<Observation> {
+pub(super) fn observe(
+    owner: &Owner,
+    settings: &Settings,
+    expected: u32,
+    previous: Option<u32>,
+) -> Option<(Observation, u32)> {
     if SELECTING.load(Ordering::Acquire) || direct_copy() {
         return None;
     }
+    // Focus may already have returned to the app underneath a closing
+    // window. It remains an exclusion signal, never evidence of authorship.
     let foreground = unsafe { GetForegroundWindow() };
+    let origin = unsafe { GetClipboardOwner() };
+    let app = notes::publisher(origin, expected, previous)?;
+    let excluded = |key: &str| {
+        let label = source_label(key);
+        settings.excludes(key) || (label != key && settings.excludes(label))
+    };
+    if excluded(&app) || name(foreground).is_some_and(|s| excluded(&s)) {
+        return None;
+    }
     for delay in [0, 8, 18, 32, 60, 110, 160, 230] {
         if delay != 0 {
             thread::sleep(Duration::from_millis(delay));
         }
         if sequence() != expected || SELECTING.load(Ordering::Acquire) || direct_copy() {
-            return None;
-        }
-        let origin = unsafe { GetClipboardOwner() };
-        let app = name(origin)
-            .or_else(|| name(foreground))
-            .unwrap_or_else(|| "未知来源".into());
-        if settings.excludes(&app) || name(foreground).is_some_and(|s| settings.excludes(&s)) {
             return None;
         }
         let Some(open) = Opened::new(owner.hwnd()) else {
@@ -402,8 +429,10 @@ pub(super) fn observe(owner: &Owner, settings: &Settings, expected: u32) -> Opti
             return None;
         }
         let set = formats(&open, FormatUse::Capture)?;
-        if let Ok(value) = capture(&open, set, app, delay < 230) {
-            return value;
+        if let Ok(value) = capture(&open, set, app.clone(), delay < 230) {
+            // Delayed rendering can advance the sequence as we read. No
+            // unrelated writer can acquire the clipboard until this lock drops.
+            return value.map(|shot| (shot, sequence()));
         }
     }
     None
@@ -470,7 +499,10 @@ impl Target {
     }
 }
 fn acquire(owner: &Owner, expected: u32) -> Output<Opened> {
-    for i in 0..18 {
+    acquire_with_limit(owner, expected, 18)
+}
+fn acquire_with_limit(owner: &Owner, expected: u32, attempts: usize) -> Output<Opened> {
+    for i in 0..attempts {
         if i != 0 {
             thread::sleep(Duration::from_millis(12));
         }
@@ -481,18 +513,160 @@ fn acquire(owner: &Owner, expected: u32) -> Output<Opened> {
                 Err(CHANGED)
             };
         }
+        if sequence() != expected {
+            return Err(CHANGED);
+        }
     }
     Err(BUSY)
 }
-fn protect(open: &Opened) -> Output<Private> {
+
+// Jobs queued during a paste can carry either the original sequence or
+// a temporary one. Only a completed restoration by this writer makes
+// those stamps equivalent. A new copy breaks the chain immediately.
+#[derive(Default)]
+pub(super) struct PasteSeries {
+    restored: Option<(u32, u32)>,
+    pending: Option<FileRestore>,
+}
+struct FileRestore {
+    original: Private,
+    before: u32,
+    temporary: u32,
+    next: Instant,
+}
+impl PasteSeries {
+    pub fn resolve(&self, owner: &Owner, requested: u32) -> u32 {
+        if let Some((first, last)) = self.restored {
+            if (first..=last).contains(&requested)
+                && sequence() == last
+                && unsafe { GetClipboardOwner() } == owner.hwnd()
+            {
+                return last;
+            }
+        }
+        requested
+    }
+
+    fn restored(&mut self, owner: &Owner, before: u32) {
+        let after = sequence();
+        let first = self
+            .restored
+            .take()
+            .filter(|&(_, last)| last == before)
+            .map_or(before, |(start, _)| start);
+        if first != 0 && after > before && unsafe { GetClipboardOwner() } == owner.hwnd() {
+            self.restored = Some((first, after));
+        }
+    }
+    pub fn deadline(&self) -> Option<Instant> {
+        self.pending.as_ref().map(|p| p.next)
+    }
+    // Keep a busy recipient from blocking every subsequent worker job.
+    // A newer copy always wins, including a copy by our own writer.
+    pub fn retry(&mut self, owner: &Owner, closing: bool) -> Output<Option<u32>> {
+        let Some(mut p) = self.pending.take() else {
+            return Ok(None);
+        };
+        if sequence() != p.temporary || unsafe { GetClipboardOwner() } != owner.hwnd() {
+            return Ok(None);
+        }
+        match acquire_with_limit(owner, p.temporary, if closing { 18 } else { 1 }) {
+            Ok(open) => {
+                restore(open, p.original, || self.restored(owner, p.before))?;
+                Ok(Some(p.before))
+            }
+            Err(CHANGED) => Ok(None),
+            Err(BUSY) if !closing => {
+                p.next = Instant::now() + Duration::from_millis(500);
+                self.pending = Some(p);
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
+pub(super) enum Delivery<'a> {
+    History(Vec<Data>, &'a mut PasteSeries),
+    Prepared(Vec<Data>),
+    Plain,
+}
+impl<'a> Delivery<'a> {
+    pub fn history(kind: Kind, parts: &Parts, pastes: &'a mut PasteSeries) -> Output<Self> {
+        Ok(Self::History(payload(kind, parts)?, pastes))
+    }
+}
+
+// Unlike capture, a temporary history paste must also preserve a cut. Keep
+// the original DROPFILES bytes and effect, never rebuild a copy-only list.
+fn file_snapshot_exclusions(open: &Opened, set: &[NativeFormat]) -> Option<Vec<u16>> {
+    find(set, "CF_HDROP")?;
+    if let Some(id) = find(set, "Preferred DropEffect") {
+        let effect = open
+            .bytes(id, 4096)
+            .and_then(|bytes| Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?)));
+        // Explorer allows COPY | LINK for a copy, MOVE for a cut.
+        if !matches!(effect, Some(1 | 2 | 5)) {
+            return None;
+        }
+    }
+    let paths = open.file_drop(|_| true, super::files::MAX_PATHS)?;
+    if paths.is_empty() || !paths.iter().all(|p| super::files::valid(p)) {
+        return None;
+    }
+    // Explorer also advertises indexed streams for ordinary files. Never
+    // read FileContents or re-advertise a descriptor without its streams.
+    // Require a Shell item for every path before relying on the file list.
+    let mut skip: Vec<_> = [
+        "FileContents",
+        "FileGroupDescriptor",
+        "FileGroupDescriptorW",
+    ]
+    .into_iter()
+    .filter_map(|name| find(set, name))
+    .collect();
+    if !skip.is_empty() {
+        let id = find(set, "Shell IDList Array")?;
+        let list = open.bytes(id, 16 * 1024 * 1024)?;
+        let count = u32::from_le_bytes(list.get(..4)?.try_into().ok()?) as usize;
+        if count != paths.len() || list.len() < (count + 2) * 4 {
+            return None;
+        }
+    }
+    // The OLE owner's interface and format map expire on EmptyClipboard.
+    skip.extend(
+        ["DataObject", "Ole Private Data"]
+            .into_iter()
+            .filter_map(|name| find(set, name)),
+    );
+    // Local files can advertise optional Shell metadata without rendering it.
+    for name in ["ZoneIdentifier", "FileName", "FileNameW"] {
+        if let Some(id) = find(set, name) {
+            if !open.available_data(id) {
+                skip.push(id);
+            }
+        }
+    }
+    Some(skip)
+}
+
+fn protect(open: &Opened, history_paste: bool) -> Output<Private> {
     let set = formats(open, FormatUse::Restore).ok_or(READ)?;
+    // Never start another temporary transfer on top of an unrestored paste.
+    if find(&set, MARK).is_some() && published_here() {
+        return Err("正在恢复原剪贴板，请稍后重试");
+    }
+    let mut skip = Vec::new();
     if file_formats(&set) {
-        return Err(FILES);
+        if !history_paste {
+            return Err(FILES);
+        }
+        skip = file_snapshot_exclusions(open, &set).ok_or(FILES)?;
     }
     if set.is_empty() && unsafe { CountClipboardFormats() } > 0 {
         return Err(READ);
     }
-    let saved = open.snapshot().ok_or(READ)?;
+    let saved = open.snapshot_except(&skip).ok_or(READ)?;
     private(saved, false)
 }
 const PRIVACY: [&str; 3] = [
@@ -607,31 +781,24 @@ pub(super) fn tool_text(
     }
     let data = Data::text(value).ok_or(READ)?;
     if let Some(target) = target {
-        deliver(owner, target, expected, vec![data], || {})
+        deliver(
+            owner,
+            target,
+            expected,
+            Delivery::Prepared(vec![data]),
+            || {},
+        )
     } else {
         let open = acquire(owner, expected)?;
         put(&open, vec![data])
     }
 }
 
-pub(super) fn paste(
-    owner: &Owner,
-    target: Target,
-    entry: Option<(Kind, &Parts)>,
-    expected: u32,
-    restored: impl FnOnce(),
-) -> Output<()> {
-    let data = match entry {
-        Some((kind, parts)) => payload(kind, parts)?,
-        None => vec![],
-    };
-    deliver(owner, target, expected, data, restored)
-}
 pub(super) fn deliver(
     owner: &Owner,
     target: Target,
     expected: u32,
-    data: Vec<Data>,
+    data: Delivery<'_>,
     restored: impl FnOnce(),
 ) -> Output<()> {
     let keys = if name(target.hwnd).is_some_and(|app| qc::prefers_shift_insert(&app)) {
@@ -653,25 +820,38 @@ pub(super) fn deliver(
 fn temporary(
     owner: &Owner,
     expected: u32,
-    mut data: Vec<Data>,
+    delivery: Delivery<'_>,
     ready: impl FnOnce() -> Output<()>,
     deliver: impl FnOnce() -> Output<()>,
     restored: impl FnOnce(),
 ) -> Output<()> {
     let open = acquire(owner, expected)?;
+    let old = protect(&open, matches!(delivery, Delivery::History(..)))?;
+    let (data, mut series) = match delivery {
+        Delivery::History(data, series) => (data, Some(series)),
+        Delivery::Prepared(data) => (data, None),
+        Delivery::Plain => {
+            let text = open
+                .unicode(MAX_TEXT * 2, false)
+                .filter(|v| !v.is_empty())
+                .ok_or("剪贴板没有纯文本")?;
+            (vec![Data::text(&text).ok_or(READ)?], None)
+        }
+    };
     if data.is_empty() {
-        let text = open
-            .unicode(MAX_TEXT * 2, false)
-            .filter(|v| !v.is_empty())
-            .ok_or("剪贴板没有纯文本")?;
-        data.push(Data::text(&text).ok_or(READ)?);
+        return Err("此条目没有可粘贴的内容");
     }
-    let old = protect(&open)?;
     let transfer = private(data, true)?;
     ready()?;
+    let completed = |series: Option<&mut PasteSeries>| {
+        if let Some(series) = series {
+            series.restored(owner, expected);
+        }
+        restored();
+    };
     if let Err(e) = publish(&open, transfer) {
         if unsafe { GetClipboardOwner() } == owner.hwnd() {
-            restore(open, old, restored)?;
+            restore(open, old, || completed(series))?;
         }
         return Err(e);
     }
@@ -687,8 +867,17 @@ fn temporary(
     }
     if unsafe { GetClipboardOwner() } == owner.hwnd() {
         match acquire(owner, ours) {
-            Ok(open) => restore(open, old, restored)?,
+            Ok(open) => restore(open, old, || completed(series))?,
             Err(CHANGED) => {} // a newer user copy always wins
+            Err(BUSY) if old.data.iter().any(|d| d.format() == 15) => {
+                let series = series.take().ok_or(BUSY)?;
+                series.pending = Some(FileRestore {
+                    original: old,
+                    before: expected,
+                    temporary: ours,
+                    next: Instant::now() + Duration::from_millis(500),
+                });
+            }
             Err(_) => return Err("剪贴板被占用，临时内容未能还原"),
         }
     }
@@ -724,7 +913,7 @@ fn selection(
     restored: impl FnOnce(),
 ) -> Output<CapturedClipboard> {
     let open = acquire(owner, expected)?;
-    let old = protect(&open)?;
+    let old = protect(&open, false)?;
     drop(open);
     SELECTING.store(true, Ordering::Release);
     struct Selecting;
@@ -915,7 +1104,7 @@ mod tests {
         temporary(
             &owner,
             sequence(),
-            vec![Data::text("历史第十条").unwrap()],
+            Delivery::Prepared(vec![Data::text("历史第十条").unwrap()]),
             || Ok(()),
             paste,
             || {},
@@ -926,7 +1115,7 @@ mod tests {
         temporary(
             &owner,
             sequence(),
-            vec![],
+            Delivery::Plain,
             || Ok(()),
             || {
                 assert_eq!(unsafe { IsClipboardFormatAvailable(html as u32) }, 0);
@@ -1027,7 +1216,15 @@ mod tests {
         unsafe {
             SetWindowTextW(edit.raw(), w!(""));
         }
-        temporary(&owner, sequence(), files(&merged), || Ok(()), paste, || {}).unwrap();
+        temporary(
+            &owner,
+            sequence(),
+            Delivery::Prepared(files(&merged)),
+            || Ok(()),
+            paste,
+            || {},
+        )
+        .unwrap();
         assert_eq!(string(), "第9条🙂\r\n第4条🙂");
         original();
         let images = transfer::prepare(
@@ -1053,7 +1250,7 @@ mod tests {
         temporary(
             &owner,
             sequence(),
-            files(&images),
+            Delivery::Prepared(files(&images)),
             || Ok(()),
             || {
                 let open = Opened::new(owner.hwnd()).unwrap();
@@ -1071,7 +1268,14 @@ mod tests {
         assert!(paths.iter().all(|p| !p.exists()));
         let seq = sequence();
         assert_eq!(
-            temporary(&owner, seq, vec![], || Err(LOST), || panic!(), || panic!()),
+            temporary(
+                &owner,
+                seq,
+                Delivery::Plain,
+                || Err(LOST),
+                || panic!(),
+                || panic!()
+            ),
             Err(LOST)
         );
         assert_eq!(sequence(), seq);
@@ -1085,7 +1289,11 @@ mod tests {
             let result = temporary(
                 &owner,
                 before,
-                data,
+                if data.is_empty() {
+                    Delivery::Plain
+                } else {
+                    Delivery::Prepared(data)
+                },
                 || Ok(()),
                 || Err(LOST),
                 || failed.restored(before),
@@ -1104,7 +1312,7 @@ mod tests {
         temporary(
             &owner,
             sequence(),
-            vec![Data::text("临时").unwrap()],
+            Delivery::Prepared(vec![Data::text("临时").unwrap()]),
             || Ok(()),
             || {
                 let open = Opened::new(owner.hwnd()).unwrap();
@@ -1140,7 +1348,14 @@ mod tests {
         drop(open);
         let seq = sequence();
         assert_eq!(
-            temporary(&owner, seq, vec![], || Ok(()), || panic!(), || panic!()),
+            temporary(
+                &owner,
+                seq,
+                Delivery::Plain,
+                || Ok(()),
+                || panic!(),
+                || panic!()
+            ),
             Err(FILES)
         );
         assert_eq!(sequence(), seq);
@@ -1157,6 +1372,377 @@ mod tests {
             .bytes(marker, 100)
             .unwrap()
             .starts_with(&2u32.to_le_bytes()));
+        drop(open);
+        history_over_files(&owner, marker);
+        private_drag_receiver();
         println!("PASS isolated native selection, history and plain paste, full restore, new-copy and file guards");
+    }
+
+    fn private_drag_receiver() {
+        use crate::clip::transfer::{prepare, Method};
+        use space_core::clip::Entry;
+        let start = sequence();
+        let profile = std::env::current_dir().unwrap();
+        for (kind, text) in [
+            (Kind::Text, "剪藏 🙂"),
+            (Kind::Link, "https://example.test/link"),
+            (Kind::Rich, "fallback"),
+        ] {
+            let rich = kind == Kind::Rich;
+            let transfer = prepare(&profile, &[1], &Method::Drag(1), |_| {
+                let mut parts = vec![("CF_UNICODETEXT".to_owned(), media::utf16(text))];
+                if rich {
+                    parts.push((
+                        "Rich Text Format".into(),
+                        br"{\rtf1\ansi\b styled}".to_vec(),
+                    ));
+                }
+                Ok((
+                    Entry {
+                        kind,
+                        body: text.to_owned(),
+                        link: if kind == Kind::Link {
+                            text.to_owned()
+                        } else {
+                            String::new()
+                        },
+                        ..Default::default()
+                    },
+                    parts,
+                ))
+            })
+            .unwrap();
+            let format = if rich {
+                format_id("Rich Text Format").unwrap()
+            } else {
+                13
+            };
+            let imported =
+                space_platform::com::drag::private_rich_edit(&transfer.formats, format).unwrap();
+            assert_eq!(
+                imported.trim_end_matches('\r'),
+                if rich { "styled" } else { text }
+            );
+            assert_eq!(start, sequence());
+        }
+        println!(
+            "PASS real RichEdit OLE import of drag text, URL and RTF with unchanged clipboard"
+        );
+
+        // Use the isolated working directory. No user images or real file selection.
+        use space_platform::com::drag::private_shell_path;
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(3, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        let image = prepare(&profile, &[2], &Method::Drag(2), |_| {
+            Ok((
+                Entry {
+                    kind: Kind::Image,
+                    ..Default::default()
+                },
+                vec![("PNG".into(), png.clone())],
+            ))
+        })
+        .unwrap();
+        assert!(image
+            .formats
+            .iter()
+            .any(|(id, b)| *id == 8 && b.len() == 64));
+        let path = private_shell_path(&image.formats).unwrap();
+        assert!(path.starts_with(profile.join("Runtime/SpaceClip")));
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        let file = prepare(&profile, &[3], &Method::Drag(3), |_| {
+            let (space_core::clip::Command::Save { entry, .. }, parts) =
+                crate::clip::files::record(std::slice::from_ref(&path), "shell", 1).unwrap()
+            else {
+                unreachable!()
+            };
+            Ok((entry, parts))
+        })
+        .unwrap();
+        assert!(file.scratch.is_none());
+        assert_eq!(private_shell_path(&file.formats).unwrap(), path);
+        assert_eq!(std::fs::read(&path).unwrap(), png);
+        drop(image);
+        assert!(!path.exists());
+        assert_eq!(start, sequence());
+        println!(
+            "PASS Shell HDROP for PNG and file, native DIB, lease cleanup and unchanged clipboard"
+        );
+    }
+
+    fn history_over_files(owner: &Owner, marker: u16) {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(3, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let text = |s| ("CF_UNICODETEXT".to_owned(), media::utf16(s));
+        let url = "https://example.test/paste";
+        let cases = [
+            (Kind::Text, vec![text("剪藏 🙂")]),
+            (Kind::Image, vec![("PNG".to_owned(), png.into_inner())]),
+            (
+                Kind::Link,
+                vec![
+                    text(url),
+                    ("UniformResourceLocatorW".into(), media::utf16(url)),
+                ],
+            ),
+            (
+                Kind::Rich,
+                vec![
+                    text("bold"),
+                    ("HTML Format".into(), b"<b>bold</b>\0".to_vec()),
+                    ("Rich Text Format".into(), br"{\rtf1\b bold}".to_vec()),
+                ],
+            ),
+        ];
+        let mut series = PasteSeries::default();
+        let paths = [
+            PathBuf::from(r"C:\文件夹\文稿.txt"),
+            PathBuf::from(r"D:\目录"),
+        ];
+        let drop_bytes = crate::clip::transfer::file_drop(&paths);
+        let files = || Data::bytes(15, &drop_bytes).unwrap();
+        let effect = |n: u32| Data::bytes(marker, &n.to_le_bytes()).unwrap();
+        let set = |data| put(&Opened::new(owner.hwnd()).unwrap(), data).unwrap();
+        let receive = |kind: Kind, parts: &Parts| {
+            let open = Opened::new(owner.hwnd()).unwrap();
+            for (name, value) in parts {
+                assert!(
+                    open.bytes(format_id(name).unwrap(), 8192)
+                        .unwrap()
+                        .starts_with(value),
+                    "{name}"
+                );
+            }
+            if kind == Kind::Image {
+                assert!(open.bytes(8, 8192).is_some());
+            }
+            assert_eq!(unsafe { IsClipboardFormatAvailable(15) }, 0);
+            assert_eq!(unsafe { IsClipboardFormatAvailable(marker.into()) }, 0);
+            Ok(())
+        };
+        let check_files = |mode: u32| {
+            let open = Opened::new(owner.hwnd()).unwrap();
+            assert_eq!(open.file_drop(|_| true, 10).unwrap(), paths);
+            assert!(open.bytes(15, 8192).unwrap().starts_with(&drop_bytes));
+            if mode != 0 {
+                assert!(open
+                    .bytes(marker, 64)
+                    .unwrap()
+                    .starts_with(&mode.to_le_bytes()));
+            } else {
+                assert_eq!(unsafe { IsClipboardFormatAvailable(marker.into()) }, 0);
+            }
+            assert_eq!(open.unicode(200, true).as_deref(), Some("原路径文字"));
+            for name in [
+                MARK,
+                "PNG",
+                "HTML Format",
+                "Rich Text Format",
+                "UniformResourceLocatorW",
+            ] {
+                assert_eq!(
+                    unsafe { IsClipboardFormatAvailable(format_id(name).unwrap().into()) },
+                    0
+                );
+            }
+        };
+        for mode in [0, 1, 2, 5] {
+            let mut original = vec![files(), Data::text("原路径文字").unwrap()];
+            if mode != 0 {
+                original.push(effect(mode));
+            }
+            set(original);
+            let first = sequence();
+            assert_eq!(
+                temporary(
+                    owner,
+                    first,
+                    Delivery::Plain,
+                    || Ok(()),
+                    || panic!(),
+                    || panic!()
+                ),
+                Err(FILES)
+            );
+            assert_eq!(sequence(), first);
+            let mut queued = first;
+            for (kind, parts) in &cases {
+                for result in [Ok(()), Err(LOST)] {
+                    // Model both a hotkey already queued at the start, and
+                    // one queued while the last temporary payload was live.
+                    assert_eq!(series.resolve(owner, first), sequence());
+                    let expected = series.resolve(owner, queued);
+                    assert_eq!(expected, sequence());
+                    let mut restored = false;
+                    assert_eq!(
+                        temporary(
+                            owner,
+                            expected,
+                            Delivery::history(*kind, parts, &mut series).unwrap(),
+                            || Ok(()),
+                            || {
+                                receive(*kind, parts)?;
+                                queued = sequence();
+                                result
+                            },
+                            || restored = true
+                        ),
+                        result
+                    );
+                    assert!(restored && series.deadline().is_none());
+                    check_files(mode);
+                }
+            }
+            set(vec![Data::text("后来的复制").unwrap()]);
+            assert_eq!(series.resolve(owner, queued), queued);
+            assert_eq!(
+                temporary(
+                    owner,
+                    queued,
+                    Delivery::history(Kind::Text, &cases[0].1, &mut series).unwrap(),
+                    || panic!(),
+                    || panic!(),
+                    || panic!()
+                ),
+                Err(CHANGED)
+            );
+        }
+        println!("PASS history text, image, link and HTML/RTF across file lists, copy, cut, queued presses and failures");
+        let (kind, parts) = &cases[0];
+        for bad in [
+            vec![effect(2)],
+            vec![files(), effect(3)],
+            vec![
+                files(),
+                Data::bytes(format_id("FileContents").unwrap(), b"virtual").unwrap(),
+            ],
+        ] {
+            set(bad);
+            let before = sequence();
+            assert_eq!(
+                temporary(
+                    owner,
+                    before,
+                    Delivery::history(*kind, parts, &mut series).unwrap(),
+                    || Ok(()),
+                    || panic!(),
+                    || panic!()
+                ),
+                Err(FILES)
+            );
+            assert_eq!(sequence(), before);
+        }
+        set(vec![files(), effect(2)]);
+        temporary(
+            owner,
+            sequence(),
+            Delivery::history(*kind, parts, &mut series).unwrap(),
+            || Ok(()),
+            || {
+                receive(*kind, parts)?;
+                set(vec![Data::text("更新").unwrap()]);
+                Ok(())
+            },
+            || panic!("must not revive a superseded cut"),
+        )
+        .unwrap();
+        assert_eq!(
+            Opened::new(owner.hwnd())
+                .unwrap()
+                .unicode(100, true)
+                .as_deref(),
+            Some("更新")
+        );
+        // Hold the private clipboard across the normal retry window. Keep
+        // the file snapshot only until release or an intervening copy.
+        for replace in [false, true] {
+            set(vec![files(), effect(2), Data::text("原路径文字").unwrap()]);
+            let before = sequence();
+            thread::scope(|scope| {
+                let (start, go) = std::sync::mpsc::channel();
+                let (locked, wait) = std::sync::mpsc::channel();
+                let (release, done) = std::sync::mpsc::channel();
+                let reader = scope.spawn(move || {
+                    go.recv_timeout(Duration::from_secs(2)).unwrap();
+                    let _open = Opened::new(0).unwrap();
+                    locked.send(()).unwrap();
+                    let _ = done.recv_timeout(Duration::from_secs(3));
+                });
+                temporary(
+                    owner,
+                    before,
+                    Delivery::history(*kind, parts, &mut series).unwrap(),
+                    || Ok(()),
+                    || {
+                        start.send(()).unwrap();
+                        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+                        Ok(())
+                    },
+                    || panic!("still locked"),
+                )
+                .unwrap();
+                assert!(series.deadline().is_some());
+                assert_eq!(series.retry(owner, false), Ok(None));
+                release.send(()).unwrap();
+                reader.join().unwrap();
+            });
+            if replace {
+                set(vec![Data::text("新复制").unwrap()]);
+                assert_eq!(series.retry(owner, false), Ok(None));
+                assert_eq!(
+                    Opened::new(owner.hwnd())
+                        .unwrap()
+                        .unicode(100, true)
+                        .as_deref(),
+                    Some("新复制")
+                );
+            } else {
+                assert_eq!(series.retry(owner, false), Ok(Some(before)));
+                check_files(2);
+            }
+            assert!(series.deadline().is_none());
+        }
+        println!("PASS delayed file restoration after clipboard lock and superseding copy");
+
+        // Use a Shell file object with delayed formats as well as flat HGLOBALs.
+        use windows::{
+            core::{Interface, PCWSTR},
+            Win32::{
+                System::Com::IDataObject,
+                UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName},
+            },
+        };
+        use windows_sys::Win32::System::Ole::OleSetClipboard;
+        let _apartment = space_platform::com::Apartment::ole().unwrap();
+        let path = std::env::current_dir().unwrap().join("prepared");
+        let wide = crate::native::wide(path.to_str().unwrap());
+        unsafe {
+            let item: IShellItem =
+                SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).unwrap();
+            let object: IDataObject = item.BindToHandler(None, &BHID_DataObject).unwrap();
+            assert!(OleSetClipboard(object.as_raw()) >= 0);
+            for (kind, parts) in &cases {
+                temporary(
+                    owner,
+                    sequence(),
+                    Delivery::history(*kind, parts, &mut series).unwrap(),
+                    || Ok(()),
+                    || receive(*kind, parts),
+                    || {},
+                )
+                .unwrap();
+                let open = Opened::new(owner.hwnd()).unwrap();
+                assert_eq!(
+                    open.file_drop(|_| true, 10).unwrap(),
+                    std::slice::from_ref(&path)
+                );
+            }
+        }
+        println!("PASS all four history formats over a Windows Shell file data object");
     }
 }

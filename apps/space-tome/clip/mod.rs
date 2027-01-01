@@ -5,7 +5,7 @@ mod files;
 mod kaomoji;
 mod media;
 mod native;
-pub(crate) use native::copy_color;
+pub(crate) use native::{copy_color, notes_exit, ColorSource};
 mod qc;
 mod reveal;
 mod rich;

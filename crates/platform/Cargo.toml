@@ -8,5 +8,9 @@ license.workspace = true
 [lib]
 path = "lib.rs"
 
+[features]
+# Enabled by the private clipboard fixture only. No test receiver in the app.
+isolated-tests = []
+
 [dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Power", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell_PropertiesSystem"] }

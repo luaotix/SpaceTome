@@ -6,6 +6,7 @@ use windows_sys::Win32::{
     Foundation::HWND,
     System::{
         Com::{DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL},
+        DataExchange::GetClipboardFormatNameW,
         Ole::DROPEFFECT_COPY,
     },
     UI::Shell::SHDoDragDrop,
@@ -46,6 +47,33 @@ fn format(id: u16) -> FORMATETC {
     }
 }
 
+// A registered number has meaning only in the current Windows session.
+// Accept the flat formats the clip exporter produces, never private handles,
+// indexed streams, file move flags or arbitrary registered objects.
+fn supported(id: u16) -> bool {
+    match id {
+        8 | 13 | 15 | 17 => true, // DIB, Unicode text, file list, DIBV5
+        0xc000.. => {
+            let mut buf = [0u16; 64];
+            let n =
+                unsafe { GetClipboardFormatNameW(id.into(), buf.as_mut_ptr(), buf.len() as i32) };
+            if n <= 0 {
+                return false;
+            }
+            let name = String::from_utf16_lossy(&buf[..n as usize]);
+            [
+                "HTML Format",
+                "Rich Text Format",
+                "PNG",
+                "UniformResourceLocatorW",
+            ]
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(&name))
+        }
+        _ => false,
+    }
+}
+
 fn build(_apartment: &Apartment, parts: &[(u16, Vec<u8>)]) -> Result<Com<DataObject>> {
     require(!parts.is_empty())?;
     unsafe {
@@ -54,7 +82,7 @@ fn build(_apartment: &Apartment, parts: &[(u16, Vec<u8>)]) -> Result<Com<DataObj
         })?;
         for (id, bytes) in parts {
             // These are flat HGLOBAL formats. No private handles or GDI objects.
-            require(matches!(*id, 13 | 15))?;
+            require(supported(*id))?;
             let data = Data::bytes(*id, bytes).ok_or(Unavailable)?;
             let descriptor = format(*id);
             require(data.transfer(|_, h| {
@@ -89,13 +117,23 @@ pub fn copy(owner: HWND, parts: &[(u16, Vec<u8>)]) -> Result<bool> {
     Ok(effect & DROPEFFECT_COPY != 0)
 }
 
+#[cfg(feature = "isolated-tests")]
+mod receiver;
+#[cfg(feature = "isolated-tests")]
+pub use receiver::{private_rich_edit, private_shell_path};
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use windows_sys::Win32::System::{
+        DataExchange::RegisterClipboardFormatW,
         Memory::{GlobalLock, GlobalSize, GlobalUnlock},
         Ole::ReleaseStgMedium,
     };
+    fn register(name: &str) -> u16 {
+        let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+        unsafe { RegisterClipboardFormatW(name.as_ptr()) as u16 }
+    }
     #[test]
     fn drag_data_roundtrip() {
         let apt = Apartment::ole().unwrap();
@@ -107,6 +145,15 @@ mod tests {
                 .encode_utf16()
                 .flat_map(u16::to_le_bytes),
         );
+        for id in [
+            0,
+            2,
+            14,
+            register("Preferred DropEffect"),
+            register("FileContents"),
+        ] {
+            assert!(!supported(id));
+        }
         let data = [
             (
                 13,
@@ -116,6 +163,18 @@ mod tests {
                     .collect(),
             ),
             (15, files),
+            (register("HTML Format"), b"<b>drop</b>\0".to_vec()),
+            (register("Rich Text Format"), br"{\rtf1 drop}".to_vec()),
+            (register("PNG"), b"\x89PNG\r\n\x1a\n".to_vec()),
+            (
+                register("UniformResourceLocatorW"),
+                "https://example.com/\0"
+                    .encode_utf16()
+                    .flat_map(u16::to_le_bytes)
+                    .collect(),
+            ),
+            (8, vec![0; 44]),
+            (17, vec![0; 128]),
         ];
         let obj = build(&apt, &data).unwrap();
         for (id, bytes) in data {

@@ -33,6 +33,92 @@ fn sweep(a: &mut Archive, high: u64, amount: u64) -> Result<usize> {
 }
 
 #[test]
+fn separate_copies_are_billable_individually_and_protected_by_identity() -> Result<()> {
+    use space_core::clip::{Command, Edit, HistoryPolicy, Kind, Pick, Reply};
+    let mut a = new()?;
+    budget::install(&mut a.db)?;
+    let separate = HistoryPolicy {
+        deduplicate: false,
+        ..Default::default()
+    };
+    let first = add(&mut a, 1, 32)?;
+    let duplicate = |a: &mut Archive, id| -> Result<i64> {
+        let (Reply::Saved(new), _) =
+            a.apply(Command::Update(Edit::Copied(id, separate)), vec![])?
+        else {
+            panic!("missing occurrence")
+        };
+        Ok(new)
+    };
+    let second = duplicate(&mut a, first)?;
+    let third = duplicate(&mut a, second)?;
+    assert_eq!(budget::totals(&a.db)?, [0, 96]);
+    a.apply(Command::Update(Edit::Star(first, true)), vec![])?;
+    a.apply(Command::Update(Edit::Promote(second)), vec![])?;
+    assert_eq!(budget::totals(&a.db)?, [0, 64]);
+    assert_eq!(sweep(&mut a, 64, 32)?, 1);
+    assert_eq!(ids(&a.db)?, [first, second]);
+    assert!(a.pick(Pick::Id(third))?.is_none());
+    assert_eq!(budget::totals(&a.db)?, [0, 32]);
+    let raw = vec![("CF_DIB".into(), vec![32; 8192])];
+    let photo = a.capture(
+        Entry {
+            kind: Kind::Image,
+            ..Default::default()
+        },
+        &[8; 32],
+        0,
+        raw.clone(),
+        separate,
+    )?;
+    let single = budget::totals(&a.db)?[0];
+    assert!((1..8192).contains(&single));
+    let copy = duplicate(&mut a, photo)?;
+    assert_eq!(budget::totals(&a.db)?, [2 * single, 32]);
+    assert_eq!(a.read(Pick::Id(copy))?.1, raw);
+    a.apply(Command::Update(Edit::Slot(1, copy)), vec![])?;
+    assert_eq!(budget::totals(&a.db)?, [single, 32]);
+    assert!(!a.db.prepare("PRAGMA foreign_key_check")?.exists([])?);
+    Ok(())
+}
+
+#[test]
+fn dragged_order_changes_only_the_victim_not_usage_or_protection() -> Result<()> {
+    use space_core::clip::{Command, Edit, Pick, Query, Reply};
+    let mut a = new()?;
+    budget::install(&mut a.db)?;
+    for i in 1..=5 {
+        add(&mut a, i, usize::from(i) * 8)?;
+    }
+    a.apply(Command::Update(Edit::Slot(1, 3)), vec![])?;
+    a.apply(Command::Update(Edit::Star(4, true)), vec![])?;
+    assert_eq!(budget::totals(&a.db)?, [0, 64]);
+    // 5,4,3,2,1 becomes 2,1,5,4,3. Both cards below 5 are protected.
+    let edit = Edit::Reorder {
+        view: Query::default(),
+        ids: vec![1, 2],
+        target: 5,
+        after: false,
+    };
+    let (reply, _) = a.apply(Command::Update(edit), vec![])?;
+    assert!(matches!(
+        reply,
+        Reply::Reordered {
+            first: 2,
+            position: 0
+        }
+    ));
+    assert_eq!(budget::totals(&a.db)?, [0, 64]);
+    assert_eq!(ordinary_bytes(&a.db, Class::Text)?, 64);
+    assert_eq!(sweep(&mut a, 64, 40)?, 1);
+    assert_eq!(ids(&a.db)?, [1, 2, 3, 4]);
+    assert_eq!(a.pick(Pick::Rank(1))?, Some(2));
+    assert_eq!(a.pick(Pick::Slot(1))?, Some(3));
+    assert_eq!(budget::totals(&a.db)?, [0, 24]);
+    Ok(())
+}
+
+#[test]
 fn inclusive_high_threshold_overshoot_and_recopied_order() -> Result<()> {
     let mut a = new()?;
     for k in 1..=9 {
@@ -490,6 +576,7 @@ fn commit_crosses_limit_and_protecting_the_item_cancels_it() -> Result<()> {
         },
         digest: [7; 32],
         slot: 0,
+        policy: Default::default(),
     };
     for _ in 0..2 {
         service.apply(

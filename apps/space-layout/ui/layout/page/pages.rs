@@ -226,7 +226,7 @@ impl<S: Surface> PageLayout<'_, S> {
         if u.page == Page::Add {
             self.text(
                 r(x, bottom - 51, w - 211, 38),
-                &format!("已选 {} 个窗口", app.list.picked.len()),
+                &format!("已选 {} 个窗口", grouped(app.list.picked.len())),
                 self.p.soft,
             );
             self.button(r(right - 198, bottom - 49, 65, 34), "取消", Cancel, false);

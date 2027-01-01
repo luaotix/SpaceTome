@@ -111,6 +111,7 @@ const BINDINGS:&[(&str,&str,&str,&str,&str)]=&[
     ("crates/monitor-win/glass/glass.rs", "bind.CreateWindowExW", "Taskbar", "", ""),
     ("crates/monitor-win/xaml/layout.rs", "bind.CreateWindowExW", "Taskbar", "", ""),
     ("crates/monitor-win/xaml/mod.rs", "begin.CreateWindowExW", "Taskbar", "", ""),
+    ("crates/platform/com/drag/receiver.rs", "private_rich_edit.CreateWindowExW", "IsolatedTest", "", ""),
     ("crates/platform/clipboard.rs", "new.CreateWindowExW", "MessageOnly", "", ""),
     ("crates/platform/hint.rs", "ensure_window.CreateWindowExW", "Owner", "", "pubstructStyle"),
     ("crates/platform/picker/mod.rs", "pick_start.CreateWindowExW", "Color", "", "readout.surface"),

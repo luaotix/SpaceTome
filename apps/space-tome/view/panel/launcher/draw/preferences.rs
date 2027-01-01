@@ -1,5 +1,6 @@
 use super::*;
 use settings::{FILTER_TABS, SECTIONS};
+use space_core::grouped;
 mod appearance;
 mod backups;
 mod data;
@@ -119,7 +120,7 @@ impl Painter<'_> {
             for (i, (label, op)) in matches.into_iter().skip(start).take(limit).enumerate() {
                 let hint = match op {
                     Op::GoKey(KeyLine::Action(id)) => s.key_for(id).label(),
-                    Op::GoKey(KeyLine::Delay) => format!("{} 毫秒", s.cfg.number_delay),
+                    Op::GoKey(KeyLine::Delay) => format!("{} 毫秒", grouped(s.cfg.number_delay)),
                     _ => String::new(),
                 };
                 self.row(149 + 51 * i as i32, label, &hint, Op::SettingHit(start + i));
@@ -335,7 +336,7 @@ impl Painter<'_> {
             self.button(Box2(747, y + 11, 32, 29), "−", Op::Step(limit, -1));
             self.button(Box2(816, y + 11, 32, 29), "+", Op::Step(limit, 1));
             self.c.surface(Box2(779, y + 11, 37, 29), self.p.card, 0);
-            self.center(Box2(779, y + 10, 37, 31), &n.to_string(), 14, self.p.ink);
+            self.center(Box2(779, y + 10, 37, 31), &grouped(n), 14, self.p.ink);
         }
         self.caption(518, "搜索来源");
         self.card(550, 153);
@@ -343,11 +344,14 @@ impl Painter<'_> {
             0 => "添加名称和网址".into(),
             1 => cfg.sites[0].name.clone(),
             n => format!(
-                "{n} 个网页   ·   {} 个文件夹",
-                sites::folders(&cfg.sites)
-                    .iter()
-                    .filter(|f| !f.is_empty())
-                    .count()
+                "{} 个网页   ·   {} 个文件夹",
+                grouped(n),
+                grouped(
+                    sites::folders(&cfg.sites)
+                        .iter()
+                        .filter(|f| !f.is_empty())
+                        .count()
+                )
             ),
         };
         for (i, (kind, name, value, editor)) in [
@@ -646,8 +650,8 @@ impl Painter<'_> {
                 entry.name.into(),
                 entry.result.into(),
                 entry.close.into(),
-                entry.wait.map_or_else(|| "—".into(), |v| v.to_string()),
-                entry.total.to_string(),
+                entry.wait.map_or_else(|| "—".into(), grouped),
+                grouped(entry.total),
             ];
             for ((x, w), value) in fields.into_iter().zip(values) {
                 self.label(Box2(x, y + 3, w, 34), &value, 14, p.ink);
@@ -655,7 +659,11 @@ impl Painter<'_> {
         }
         self.label(
             Box2(250, 590, 240, 32),
-            &format!("第 {} 页 · 共 {} 条", page + 1, rows.len()),
+            &format!(
+                "第 {} 页 · 共 {} 条",
+                grouped(page + 1),
+                grouped(rows.len())
+            ),
             14,
             p.soft,
         );

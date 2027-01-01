@@ -78,11 +78,11 @@ export function createKeyRankingView(ctx) {
       average,
       onSelect: (key) => ctx.openKey(key, 'heat', heatState.appId, true),
       onRender: (heatmap) => {
-        el('ks-key-scope').textContent = scopeText + (ctx.heatReport.counts === null ? '没有可用的按键明细' : `${number(ctx.heatReport.total)} ${average ? '次/日' : '次按下'} · ${ctx.heatReport.sampleDays} 个${average ? '已结束样本日' : '有记录日期'} · ${heatmap.activeKeys} 个活跃键位`);
+        el('ks-key-scope').textContent = scopeText + (ctx.heatReport.counts === null ? '没有可用的按键明细' : `${number(ctx.heatReport.total)} ${average ? '次/日' : '次按下'} · ${number(ctx.heatReport.sampleDays)} 个${average ? '已结束样本日' : '有记录日期'} · ${number(heatmap.activeKeys)} 个活跃键位`);
       }
     });
     const averaging = average
-      ? (ctx.heatReport.sampleDays ? `日均按 ${ctx.heatReport.sampleDays} 个已结束且有明细的日期计算，包含零值，排除缺失和今天。` : '日均需要至少一个已结束且有明细的日期。')
+      ? (ctx.heatReport.sampleDays ? `日均按 ${number(ctx.heatReport.sampleDays)} 个已结束且有明细的日期计算，包含零值，排除缺失和今天。` : '日均需要至少一个已结束且有明细的日期。')
       : ctx.heatReport.includesToday ? '包含尚未结束的今天。' : '';
     el('ks-heatmap-note').textContent = averaging + keyboardBasis(source.days, ctx.heatReport.period, !!heatState.appId) + ' 点击键位查看同一范围的构成和每日变化。';
     window.keyHeatmapReportState = { state: { ...heatState }, report: ctx.heatReport };
@@ -106,7 +106,7 @@ export function createKeyRankingView(ctx) {
     const categories = new Map(profile.categories.map((group) => [group.id, group]));
     const known = profile.known, hasData = profile.items.length > 0;
     el('ks-rank-scope').textContent = `${ctx.periodText()} · ${state.appFilter ? summary.appStats[state.appFilter]?.displayName : '所有应用'} · ` + (known ? `${number(total)} 次已记录标签事件` : '按键明细未完整获取');
-    el('ks-rank-summary').textContent = hasData ? `前 ${top.length} 项覆盖 ${rankPercent(top.reduce((s, item) => s + item.count, 0) / total)} · 共 ${profile.items.length} 种标签` : (known ? '此范围没有按键事件' : '此范围的按键明细未完整获取');
+    el('ks-rank-summary').textContent = hasData ? `前 ${number(top.length)} 项覆盖 ${rankPercent(top.reduce((s, item) => s + item.count, 0) / total)} · 共 ${number(profile.items.length)} 种标签` : (known ? '此范围没有按键事件' : '此范围的按键明细未完整获取');
     const root = el('ks-rank-list');
     root.replaceChildren();
     el('ks-rank-axis').hidden = !hasData;
@@ -145,7 +145,7 @@ export function createKeyRankingView(ctx) {
     more.setAttribute('aria-expanded', String(rankLimit === 20));
     el('ks-rank-composition').dataset.empty = String(!hasData);
     el('ks-rank-total').textContent = known ? number(total) : '—';
-    el('ks-rank-types').textContent = known ? `${profile.items.length} 种事件标签` : '等待按键明细';
+    el('ks-rank-types').textContent = known ? `${number(profile.items.length)} 种事件标签` : '等待按键明细';
     const parts = profile.categories.filter((group) => group.count > 0);
     ctx.drawChart('ks-distribution-chart', 'doughnut', parts.map((group) => group.label), [{
       data: parts.map((group) => group.count),
@@ -167,7 +167,7 @@ export function createKeyRankingView(ctx) {
       const swatch = node('i');
       swatch.setAttribute('aria-hidden', 'true');
       const name = node('span', undefined, 'kr-category-name');
-      name.append(node('span', group.label), node('small', `${group.keys.length} 种标签`));
+      name.append(node('span', group.label), node('small', `${number(group.keys.length)} 种标签`));
       const value = node('span', undefined, 'kr-category-value');
       value.append(node('strong', rankPercent(group.share)), node('small', `${number(group.count)} 次`));
       row.append(swatch, name, value);
@@ -176,7 +176,7 @@ export function createKeyRankingView(ctx) {
     }
     if (!parts.length) legend.append(node('li', known ? '暂无类别构成' : '明细缺失时不显示零占比', 'kr-empty'));
     const count = renderKeyTable(profile, el('ks-keys-body'), el('ks-key-search').value, el('ks-key-mode').value);
-    el('ks-key-count').textContent = `显示 ${count} / ${profile.items.length} 种标签；占比以本范围已记录标签的次数合计为分母。`;
+    el('ks-key-count').textContent = `显示 ${number(count)} / ${number(profile.items.length)} 种标签；占比以本范围已记录标签的次数合计为分母。`;
   }
 
   el('ks-app-filter').addEventListener('change', (event) => { ctx.heatState.appId = event.target.value; renderHeatmap(); });

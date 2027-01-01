@@ -103,7 +103,7 @@ export function dayCard(days, data) {
   const prior = reference(days, date);
   const note = node('p');
   if (total != null && prior.count) {
-    const base = '前 30 天' + (prior.count < 30 ? '（有记录 ' + prior.count + ' 天）' : '');
+    const base = '前 30 天' + (prior.count < 30 ? '（有记录 ' + number(prior.count) + ' 天）' : '');
     note.textContent = base + '日均 ' + bytes(prior.average) + ' · 中位数 ' + bytes(prior.median);
     note.title = '不含所选日。中位数取每日总流量排序后的中间值，受大流量日影响较小。';
     if (date !== data.today && prior.average > 0) {

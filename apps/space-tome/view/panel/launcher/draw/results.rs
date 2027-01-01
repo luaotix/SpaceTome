@@ -1,4 +1,5 @@
 use super::*;
+use space_core::grouped;
 
 impl Painter<'_> {
     fn shortcuts(&self, pairs: &[(u8, &str)]) -> String {
@@ -83,7 +84,7 @@ impl Painter<'_> {
         }
         self.center(
             Box2(w - 162, y, 65, 33),
-            &format!("{} / {pages}", start / limit + 1),
+            &format!("{} / {}", grouped(start / limit + 1), grouped(pages)),
             13,
             self.p.soft,
         );
@@ -251,7 +252,7 @@ impl Painter<'_> {
             };
             self.text(
                 Box2(26, 81, 264, 38),
-                &format!("{name}  ·  {}", s.results.total),
+                &format!("{name}  ·  {}", grouped(s.results.total)),
                 17,
                 self.p.ink,
                 true,

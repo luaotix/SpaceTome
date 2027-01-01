@@ -4,9 +4,9 @@ use super::*;
 
 fn amount(mib: u32) -> String {
     if mib.is_multiple_of(1024) {
-        format!("{} GiB", mib / 1024)
+        format!("{} GiB", grouped(mib / 1024))
     } else {
-        format!("{mib} MiB")
+        format!("{} MiB", grouped(mib))
     }
 }
 
@@ -85,9 +85,11 @@ impl Painter<'_> {
                 "不自动备份".to_owned()
             } else {
                 match scope.versions() {
-                    None => format!("每天最多 1 版 · 保留 {STATS_DAYS} 天"),
-                    Some(n) if scope == History => format!("每天最多 1 版 · 最近 {n} 版"),
-                    Some(n) => format!("最多 {n} 版 · 优先保留跨日备份"),
+                    None => format!("每天最多 1 版 · 保留 {} 天", grouped(STATS_DAYS)),
+                    Some(n) if scope == History => {
+                        format!("每天最多 1 版 · 最近 {} 版", grouped(n))
+                    }
+                    Some(n) => format!("最多 {} 版 · 优先保留跨日备份", grouped(n)),
                 }
             };
             self.label(Box2(257, y, 99, 51), key, 15, self.p.ink);

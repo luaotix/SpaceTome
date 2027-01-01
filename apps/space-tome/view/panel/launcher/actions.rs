@@ -715,16 +715,28 @@ impl State {
     }
 }
 
+pub(super) enum SpaceSource {
+    Native,
+    Hook { third: bool },
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct HeldSpace {
     key: u16,
     chord: u32,
     at: Instant,
     used: bool,
+    repeated: bool,
+    home: bool,
+    down: usize,
 }
 impl HeldSpace {
     fn tap(self, delay: u32) -> bool {
-        self.chord == prefs::SPACE && !self.used && self.at.elapsed().as_millis() < delay as u128
+        self.chord == prefs::SPACE
+            && !self.used
+            && !self.repeated
+            && self.down == crate::popup::down_sequence()
+            && self.at.elapsed().as_millis() < delay as u128
     }
 }
 
@@ -733,23 +745,23 @@ fn releasing_ctrl_first_cannot_convert_the_trial_prefix_to_a_space_tap() {
     let mut s = State::new(0, [0; 5], None);
     s.preview = Some(String::new());
     s.theme = "Desk".into();
-    assert!(s.paused_pick(VK_SPACE, true, 2, false));
-    assert!(!s.paused_pick(
+    assert!(s.native_pick(VK_SPACE, true, 2, false));
+    assert!(!s.native_pick(
         windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_LCONTROL,
         false,
         0,
         false
     ));
-    let held = s.paused_space.unwrap();
+    let held = s.native_space.unwrap();
     assert_eq!(held.chord, s.number_masks()[1]);
     assert!(!held.tap(u32::MAX));
-    assert!(s.paused_pick(VK_SPACE, false, 0, false));
-    assert!(s.paused_space.is_none());
-    assert!(s.paused_pick(VK_SPACE, true, 0, false));
-    assert!(s.paused_space.unwrap().tap(u32::MAX));
-    assert!(s.paused_pick(VK_ESCAPE, true, 0, false));
-    assert!(!s.paused_space.unwrap().tap(u32::MAX));
-    assert!(s.paused_pick(VK_SPACE, false, 0, false));
+    assert!(s.native_pick(VK_SPACE, false, 0, false));
+    assert!(s.native_space.is_none());
+    assert!(s.native_pick(VK_SPACE, true, 0, false));
+    assert!(s.native_space.unwrap().tap(u32::MAX));
+    assert!(s.native_pick(VK_ESCAPE, true, 0, false));
+    assert!(!s.native_space.unwrap().tap(u32::MAX));
+    assert!(s.native_pick(VK_SPACE, false, 0, false));
 }
 
 #[test]
@@ -795,6 +807,18 @@ fn space_confirmation_only_on_an_empty_quick_grid() {
 }
 
 impl State {
+    pub(super) fn home_space(&self) -> bool {
+        self.quick() && !self.decorating() && self.picker.is_none()
+    }
+
+    pub(super) fn ime_owns_space(&self) -> bool {
+        self.composing
+            || (!cfg!(test)
+                && !space_storage::isolated_station()
+                && (crate::popup::has_ime_composition(self.h)
+                    || crate::native::is_composing(self.h)))
+    }
+
     pub(super) fn quick_selection(&self) -> Option<Op> {
         if self.on_desk()
             && self
@@ -804,16 +828,13 @@ impl State {
         {
             return Some(Op::Browse(Page::All));
         }
-        (self.quick()
-            && !self.decorating()
-            && self.picker.is_none()
-            && self.results.selected < self.results.rows.len())
-        .then_some(Op::Row(self.results.selected))
+        (self.home_space() && self.results.selected < self.results.rows.len())
+            .then_some(Op::Row(self.results.selected))
     }
 
     // Just like Enter, use the keyboard selection, never the pointer hover.
     // Read the actual EDIT as well: its change notification may still be queued.
-    pub(super) fn confirm_space(&mut self, third: bool) {
+    pub(super) fn confirm_space(&mut self, source: SpaceSource) {
         let Some(op) = self.quick_selection() else {
             return;
         };
@@ -825,7 +846,10 @@ impl State {
         }
         // An external candidate window can precede WM_IME_STARTCOMPOSITION.
         // Preserve the normal space/third-candidate output only for that IME.
-        if !space_storage::isolated_station() && crate::native::is_composing(self.h) {
+        if self.ime_owns_space() {
+            let SpaceSource::Hook { third } = source else {
+                return;
+            };
             if self.preview.is_none() && !disabled() && unsafe { GetForegroundWindow() } == self.h {
                 if let Err(error) = space_keys::output::chord(if third { "3" } else { "Space" }) {
                     self.error(&error);
@@ -836,9 +860,9 @@ impl State {
         self.perform(op);
     }
 
-    // Pausing the global engine gives the focused EDIT the physical events.
-    // Resolve the same tap on release. Replayed text is never a command.
-    fn paused_pick(&mut self, vk: u16, down: bool, mods: u32, repeat: bool) -> bool {
+    // A bare space reaching the empty home edit belongs to the panel even
+    // when the global hook is enabled. Only the owner of a down may confirm.
+    fn native_pick(&mut self, vk: u16, down: bool, mods: u32, repeat: bool) -> bool {
         let masks = self.number_masks();
         // A standalone preview has no keyboard hook. Use physical key events
         // only while its own search box has focus, including Ctrl + Space.
@@ -848,17 +872,25 @@ impl State {
         } else {
             prefs::SPACE
         };
-        if let Some(held) = self.paused_space {
+        if let Some(held) = self.native_space {
             // Keep the original chord until its prefix is released. In
             // particular Ctrl-up can precede Space-up in the trial.
             if vk == held.key {
-                if !down {
-                    self.paused_space = None;
+                if down {
+                    self.native_space = Some(HeldSpace {
+                        repeated: true,
+                        ..held
+                    });
+                } else {
+                    self.native_space = None;
                     self.layer(None);
                     if held.tap(self.cfg.number_delay) {
-                        if self.quick_selection().is_some() {
-                            if mods == 0 {
-                                self.confirm_space(false);
+                        if held.home {
+                            if mods == 0
+                                && (space_storage::isolated_station()
+                                    || unsafe { GetForegroundWindow() } == self.h)
+                            {
+                                self.confirm_space(SpaceSource::Native);
                             }
                         } else {
                             self.insert_space();
@@ -870,8 +902,8 @@ impl State {
             if let (Some(pos), Some(group)) =
                 (keys::digit(vk), masks.iter().position(|&m| m == held.chord))
             {
-                if down && !repeat && !held.used {
-                    self.paused_space = Some(HeldSpace { used: true, ..held });
+                if down && !repeat && !held.used && held.down == crate::popup::down_sequence() {
+                    self.native_space = Some(HeldSpace { used: true, ..held });
                     self.choose_number(group, pos);
                 }
                 return true;
@@ -879,31 +911,42 @@ impl State {
             if down {
                 self.layer(None);
                 if vk == VK_ESCAPE {
-                    self.paused_space = Some(HeldSpace { used: true, ..held });
+                    self.native_space = Some(HeldSpace { used: true, ..held });
                     return true;
                 }
-                self.paused_space = None;
-                if held.tap(self.cfg.number_delay) && self.quick_selection().is_none() {
+                self.native_space = None;
+                if held.tap(self.cfg.number_delay) && !held.home {
                     self.insert_space();
                 }
             }
-        } else if (vk == VK_SPACE || vk == VK_F13 && MODEL.with(|m| m.borrow().modes.split))
-            && down
-            && !repeat
-            && ((mods == 0 && (preview || disabled())) || (preview && masks.contains(&chord)))
+        } else if (vk == VK_SPACE || vk == VK_F13 && MODEL.with(|m| m.borrow().modes.split)) && down
         {
-            let group = masks.iter().position(|&m| m == chord);
-            let confirm = self.quick_selection().is_some();
-            if confirm && !space_storage::isolated_station() && crate::native::is_composing(self.h)
+            let home = self.home_space()
+                && self.visible
+                && unsafe {
+                    GetFocus() == self.edits[0] && GetWindowTextLengthW(self.edits[0]) == 0
+                };
+            if !(mods == 0 && (home || preview || disabled()) || preview && masks.contains(&chord))
             {
                 return false;
             }
-            if group.is_some() || confirm {
-                self.paused_space = Some(HeldSpace {
+            let group = masks.iter().position(|&m| m == chord);
+            if self.ime_owns_space() {
+                return false;
+            }
+            if repeat {
+                // Focus can arrive midway through a physical hold.
+                return home;
+            }
+            if group.is_some() || home {
+                self.native_space = Some(HeldSpace {
                     key: vk,
                     chord,
                     at: Instant::now(),
                     used: false,
+                    repeated: false,
+                    home,
+                    down: crate::popup::down_sequence(),
                 });
                 self.layer(group);
                 return true;
@@ -959,7 +1002,7 @@ impl State {
             }
             return down && self.settings_key(vk, mods, repeat);
         }
-        if self.paused_pick(vk, down, mods, repeat) {
+        if self.native_pick(vk, down, mods, repeat) {
             return true;
         }
         let masks = self.number_masks();

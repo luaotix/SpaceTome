@@ -1,5 +1,5 @@
 //! SpaceTome owns the command and clipboard. JFLib owns the picker.
-use crate::clip::copy_color as copy_text;
+use crate::clip::{copy_color, ColorSource};
 use space_platform::picker::value;
 use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SendMessageW, WM_CLOSE};
 
@@ -18,6 +18,7 @@ pub(crate) use editor::{refresh_fonts, refresh_shortcut, shutdown};
 fn readout() -> space_platform::picker::Readout {
     let p = super::appearance::colors(space_theme::Module::Color);
     space_platform::picker::Readout {
+        coordinate: space_core::grouped,
         surface: super::rgb(p.bar),
         wash: if p.tactile() {
             Some(space_theme::Finish::Ivory.mesh())
@@ -37,7 +38,7 @@ pub(crate) fn refresh_theme() {
 }
 
 fn copy(color: u32, format: usize) -> bool {
-    let ok = copy_text(&value(color, format));
+    let ok = copy_color(&value(color, format), ColorSource::Picker);
     if ok {
         LAST.set(Some(color));
     }
@@ -82,6 +83,15 @@ pub(crate) fn show() -> Result<(), String> {
         "已置前并聚焦"
     });
     result
+}
+
+#[test]
+fn signed_coordinates_use_the_same_grouping_as_the_rest_of_the_ui() {
+    let format = readout().coordinate;
+    assert_eq!(format(-1770), "-1,770");
+    assert_eq!(format(-32768), "-32,768");
+    assert_eq!(format(1200), "1,200");
+    assert_eq!(format(940), "940");
 }
 
 #[test]

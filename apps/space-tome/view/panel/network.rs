@@ -775,12 +775,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                                 format!(
                                     "SpaceTome · 应用网络 · {} {} 项",
                                     PERIODS[s.history.period],
-                                    space_monitor_core::grouped(s.total())
+                                    space_core::grouped(s.total())
                                 )
                             } else {
                                 format!(
                                     "SpaceTome · 应用网络 · 今日 {} 项",
-                                    space_monitor_core::grouped(s.data.rows.len())
+                                    space_core::grouped(s.data.rows.len())
                                 )
                             }
                         })

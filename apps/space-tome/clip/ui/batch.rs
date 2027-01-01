@@ -4,6 +4,23 @@ use super::*;
 use crate::clip::transfer::Payload;
 use std::collections::BTreeSet;
 
+#[derive(Clone, Copy)]
+struct Press {
+    x: i32,
+    y: i32,
+    target: PressTarget,
+}
+
+#[derive(Clone, Copy)]
+enum PressTarget {
+    Card {
+        id: i64,
+        collapse: bool,
+        source: bool,
+    },
+    Label(u32),
+}
+
 #[derive(Default)]
 pub(super) struct Selection {
     pub marked: BTreeSet<i64>,
@@ -15,9 +32,13 @@ pub(super) struct Selection {
     pub(super) anchor: i64,
     pub(super) extend_page: bool,
     seq: u64,
-    press: Option<(i32, i32, i64, bool)>,
+    press: Option<Press>,
+    pub(super) order: reorder::Drag,
     dragging: Option<u64>,
-    lifted: bool,
+    // Keep the identities from lift-off, even when a new history page
+    // arrives or the mouse returns from outside before the payload is ready.
+    pub(super) lifted: Vec<i64>,
+    pub(super) lifted_label: Option<u32>,
     deferred: Option<i64>,
 }
 
@@ -139,15 +160,33 @@ impl State {
         };
         self.choose(focus);
     }
-    pub(super) fn press_row(&mut self, x: i32, y: i32, id: i64, flags: usize) {
+    pub(super) fn press_row(&mut self, x: i32, y: i32, id: i64, flags: usize, source: bool) {
         self.cancel_collapse();
         let ctrl = flags & 8 != 0;
         let shift = flags & 4 != 0;
         let collapse = !ctrl && !shift && self.multiple() && self.batch.marked.contains(&id);
-        if !collapse {
+        if !source && !collapse {
             self.select_key(id, ctrl, shift);
         }
-        self.batch.press = Some((x, y, id, collapse));
+        self.batch.press = Some(Press {
+            x,
+            y,
+            target: PressTarget::Card {
+                id,
+                collapse: collapse && !source,
+                source,
+            },
+        });
+        unsafe {
+            SetCapture(self.hwnd());
+        }
+    }
+    pub(super) fn press_label(&mut self, x: i32, y: i32, id: u32) {
+        self.batch.press = Some(Press {
+            x,
+            y,
+            target: PressTarget::Label(id),
+        });
         unsafe {
             SetCapture(self.hwnd());
         }
@@ -168,32 +207,143 @@ impl State {
             self.select_one(id);
         }
     }
-    pub(super) fn drop_at(&mut self, hit: Option<Op>) {
-        let onto = if self.batch.lifted && self.batch.dragging.is_none() {
-            match hit {
-                Some(Op::Label(k)) => Some(Shelf::Label(k)),
-                Some(Op::Favorites) => Some(Shelf::Favorites),
-                Some(Op::Important) => Some(Shelf::Important),
-                _ => None,
+    pub(super) fn lifting(&self) -> bool {
+        !self.batch.lifted.is_empty() || self.batch.lifted_label.is_some()
+    }
+    pub(super) fn drop_target(&self, op: Option<Op>) -> Option<Shelf> {
+        if self.batch.lifted.is_empty() {
+            return None;
+        }
+        match op? {
+            Op::Label(k) => Some(Shelf::Label(k)),
+            Op::Favorites | Op::NewLabel => Some(Shelf::Favorites),
+            Op::Important => Some(Shelf::Important),
+            // Never remove existing groups as a side effect of a drop.
+            Op::Untagged
+                if self.batch.lifted.iter().all(|id| {
+                    self.history
+                        .page
+                        .items
+                        .iter()
+                        .any(|e| e.id == *id && e.labels.is_empty())
+                }) =>
+            {
+                Some(Shelf::Favorites)
             }
-        } else {
-            None
+            _ => None,
+        }
+    }
+    pub(super) fn drag_tip(&self) -> Option<String> {
+        if !self.lifting() {
+            return None;
+        }
+        if self.batch.lifted_label.is_some() {
+            return Some(
+                if self.label_insertion().is_some() {
+                    "松开鼠标移动分组    贴边滚动    Esc 取消"
+                } else {
+                    "上下拖动分组排序    收藏和未分类位置固定    Esc 取消"
+                }
+                .into(),
+            );
+        }
+        Some(match self.drop_target(self.hot) {
+            Some(Shelf::Label(k)) => format!("松开鼠标，加入文匣分组「{}」", self.label_name(k)),
+            Some(Shelf::Favorites) => "松开鼠标，加入文匣".into(),
+            Some(Shelf::Important) => "松开鼠标，加入文匣并收藏".into(),
+            _ if self.batch.dragging.is_some() => "正在准备拖放，请保持按住鼠标…".into(),
+            _ if self.hot == Some(Op::Untagged) => "已有分组会保留，请拖到文匣或具体分组".into(),
+            _ if self.insertion().is_some() => {
+                "松开鼠标移到插入线处    贴边滚动    Esc 取消".into()
+            }
+            _ if self.history.query.shelf.collection() => {
+                "上下拖动排序，也可拖到其他分组或应用    Esc 取消".into()
+            }
+            _ if self.history.query.shelf == Shelf::History => {
+                "上下拖动排序，也可拖到文匣或其他应用    Esc 取消".into()
+            }
+            _ => "拖到其他应用或左侧文匣分组    滚轮查找分组    Esc 取消".into(),
+        })
+    }
+    pub(super) fn drop_at(&mut self, x: i32, y: i32) {
+        let Some(press) = self.batch.press else {
+            return;
         };
-        self.end_pointer(true);
+        let (id, source) = match press.target {
+            PressTarget::Label(id) => {
+                let dragging = self.batch.lifted_label.is_some();
+                let gap = self.label_gap_at(x, y);
+                let open = if dragging {
+                    false
+                } else {
+                    self.rebuild_hits();
+                    self.hit(x, y) == Some(Op::Label(id))
+                };
+                self.end_pointer(false);
+                if let Some((target, after, _)) = gap {
+                    self.update(Edit::ReorderLabel { id, target, after });
+                } else if open {
+                    self.run(Op::Label(id));
+                }
+                return;
+            }
+            PressTarget::Card { id, source, .. } => (id, source),
+        };
+        // A layout change can clear hits between two pointer messages.
+        if self.lifting() || source {
+            self.rebuild_hits();
+        }
+        let hit = self.hit(x, y);
+        let onto = self.drop_target(hit);
+        let gap = self.gap_at(x, y);
+        let ids = std::mem::take(&mut self.batch.lifted);
+        let click = ids.is_empty();
+        self.end_pointer(click);
         if let Some(target) = onto {
-            self.collect_to(target);
+            self.update(Edit::Collect(ids, target));
+        } else if let Some(gap) = gap {
+            self.update(Edit::Reorder {
+                view: self.history.query.clone(),
+                ids,
+                target: gap.target,
+                after: gap.after,
+            });
+        } else if click && source {
+            let source = Op::Card(id, actions::CardOp::Source);
+            if hit == Some(source) {
+                self.run(source);
+            }
+        }
+        if !click {
+            self.hot = None;
+            self.invalidate();
         }
     }
     pub(super) fn end_pointer(&mut self, click: bool) {
+        self.stop_reorder();
         let press = self.batch.press.take();
-        let dragged = self.batch.dragging.take().is_some() | std::mem::take(&mut self.batch.lifted);
+        let dragged = self.lifting() || self.batch.dragging.is_some();
+        self.batch.dragging = None;
+        self.batch.lifted.clear();
+        self.batch.lifted_label = None;
+        if dragged {
+            self.hot = None;
+            self.invalidate();
+        }
         unsafe {
-            if GetCapture() == self.hwnd() {
+            if press.is_some() && GetCapture() == self.hwnd() {
                 ReleaseCapture();
             }
         }
         if click && !dragged {
-            if let Some((_, _, id, true)) = press {
+            if let Some(Press {
+                target:
+                    PressTarget::Card {
+                        id, collapse: true, ..
+                    },
+                ..
+            }) = press
+            {
                 // Windows dispatches the first button-up before WM_LBUTTONDBLCLK.
                 self.batch.deferred = Some(id);
                 unsafe {
@@ -203,30 +353,78 @@ impl State {
         }
     }
     pub(super) fn moving(&mut self, x: i32, y: i32, flags: usize) -> bool {
-        let Some((px, py, _, _)) = self.batch.press else {
+        let Some(Press {
+            x: px,
+            y: py,
+            target,
+        }) = self.batch.press
+        else {
             return false;
         };
         if flags & 1 == 0 {
             self.end_pointer(false);
             return false;
         }
-        if (x - px).abs().max((y - py).abs()) >= 5
-            && self.batch.dragging.is_none()
-            && self.batch.pending.is_none()
-        {
-            let over = self.hit(x, y);
-            if !self.batch.lifted || self.hot != over {
-                self.cards.hover = 0;
-                self.hot = over;
-                self.invalidate();
-            }
-            self.batch.lifted = true;
-            if x >= 0 && y >= 0 && x < self.w && y < self.h {
+        let first = !self.lifting();
+        if first && ((x - px).abs().max((y - py).abs()) < 5 || self.batch.pending.is_some()) {
+            return true;
+        }
+        let (id, source) = match target {
+            PressTarget::Label(id) => {
+                if first {
+                    self.batch.lifted_label = Some(id);
+                    self.hot = None;
+                    self.cards.hover = 0;
+                    self.invalidate();
+                }
+                // Moving a label never selects it, changes group membership,
+                // or starts an external transfer, even outside the window.
+                self.track_reorder(x, y, py);
                 return true;
             }
+            PressTarget::Card { id, source, .. } => (id, source),
+        };
+        if first {
+            if source && !self.batch.marked.contains(&id) {
+                if !self.history.page.items.iter().any(|e| e.id == id) {
+                    self.end_pointer(false);
+                    return true;
+                }
+                self.select_one(id);
+            }
+            let ids = self.ids();
+            if !ids.contains(&id) {
+                self.end_pointer(false);
+                return true;
+            }
+            self.batch.lifted = ids;
+            self.close_preview();
+            self.hint.cancel(self.hwnd(), HINT);
+            self.cards.hover = 0;
+            self.rebuild_hits();
+        }
+        self.track_reorder(x, y, py);
+        let over = self.hit(x, y);
+        let inside = (0..self.w).contains(&x) && (0..self.h).contains(&y);
+        if first || self.hot != over || inside == self.batch.dragging.is_some() {
+            self.hot = over;
+            self.invalidate();
+        }
+        if inside {
+            self.batch.dragging = None;
+        } else if self.batch.dragging.is_none() {
             self.batch.seq += 1;
-            self.batch.dragging = Some(self.batch.seq);
-            self.transfer(Method::Drag(self.batch.seq));
+            let seq = self.batch.seq;
+            if self.submit(Job::Transfer(
+                self.history.query.clone(),
+                self.batch.lifted.clone(),
+                Method::Drag(seq),
+                self.batch.reverse,
+            )) {
+                self.batch.dragging = Some(seq);
+            } else {
+                self.end_pointer(false);
+            }
         }
         true
     }
@@ -269,7 +467,11 @@ impl State {
         }
     }
     pub(super) fn gestures(&self) -> bool {
-        self.busy || self.splitting.is_some() || self.batch.press.is_some()
+        self.busy
+            || self.splitting.is_some()
+            || self.batch.press.is_some()
+            || self.bar.dragging()
+            || self.lens.bar.dragging()
     }
 }
 
@@ -295,16 +497,30 @@ pub(super) fn choose_dir(h: HWND) {
     });
 }
 
-pub(super) fn drag(seq: u64, ids: Vec<i64>, data: Payload) {
-    let Some(h) = with(|s| {
+pub(super) fn drag(seq: u64, result: Output<(Vec<i64>, Payload)>) {
+    let Some((h, ids, data)) = with(|s| {
         if s.batch.dragging != Some(seq) || s.busy {
             return None;
         }
-        let holding =
-            unsafe { GetCapture() == s.hwnd() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 };
+        let (ids, data) = match result {
+            Ok(items) => items,
+            Err(msg) => {
+                s.end_pointer(false);
+                s.note(msg);
+                return None;
+            }
+        };
+        let holding = unsafe {
+            let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+                VK_RBUTTON
+            } else {
+                VK_LBUTTON
+            };
+            GetCapture() == s.hwnd() && GetAsyncKeyState(primary as i32) < 0
+        };
         s.end_pointer(false);
         s.busy = holding;
-        holding.then_some(s.hwnd())
+        holding.then_some((s.hwnd(), ids, data))
     })
     .flatten() else {
         return;

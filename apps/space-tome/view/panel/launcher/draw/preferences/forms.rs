@@ -153,7 +153,7 @@ impl Painter<'_> {
         let folders = sites::folders(&s.cfg.sites);
         let rows = s.visible_sites();
         let count = rows.len();
-        let all = format!("全部  {}", s.cfg.sites.len());
+        let all = format!("全部  {}", grouped(s.cfg.sites.len()));
         let mut tabs = vec![(all.as_str(), Op::SiteFilter(None), o.site_folder.is_none())];
         let overflow = folders.len() > 5;
         for (i, &name) in folders
@@ -282,7 +282,7 @@ impl Painter<'_> {
         let s = self.state;
         let o = &s.options;
         let n = s.managed_items();
-        self.caption(y - 33, &format!("已添加   ·   {n}"));
+        self.caption(y - 33, &format!("已添加   ·   {}", grouped(n)));
         if n == 0 {
             self.c.surface(Box2(240, y, 625, 85), self.p.even, 10);
             self.center(Box2(240, y, 625, 85), "还没有自定义项目", 15, self.p.soft);

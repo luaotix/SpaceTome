@@ -1,3 +1,4 @@
+import { number } from '../shared/format.js';
 import { recordingStatus } from './status.js';
 import { request } from '../core/api.ts';
 import { formatDate, shiftDate, setDateInput, validDate } from '../shared/dates.js';
@@ -29,7 +30,7 @@ function name(id) {
   n.title=id;
   return n;
 }
-const num=n=>n==null?'—':n.toLocaleString('zh-CN');
+const num=n=>number(n,3);
 const pct=v=>v/864+'%';
 function lane(label,line,tone,total) {
   const row=node('div',null,'snd-row');
@@ -57,7 +58,7 @@ export function createSound({ online }) {
     const longest=all.reduce((n,[a,b])=>Math.max(n,b-a),0);
     get('metrics').replaceChildren(...[
       ['有声时间',time(covered?seconds:null)],['有效观测',time(covered||null)],
-      ['发声应用',covered?rows.length+' 个':'—'],['最长连续有声',time(covered?longest:null)]
+      ['发声应用',covered?number(rows.length)+' 个':'—'],['最长连续有声',time(covered?longest:null)]
     ].map(([label,value])=>{
       const item=node('div');
       item.append(node('span',label),node('strong',value));
@@ -115,7 +116,7 @@ export function createSound({ online }) {
       btn.type='button';
       btn.dataset.app=r.app;
       btn.setAttribute('aria-expanded',String(r.app===expanded));
-      btn.append(name(r.app),node('span',r.days+' 天'),node('strong',time(key==='longest'?r.longest:r.total)));
+      btn.append(name(r.app),node('span',number(r.days)+' 天'),node('strong',time(key==='longest'?r.longest:r.total)));
       btn.style.setProperty('--share',r[key]/rows[0][key]*100+'%');
       btn.style.setProperty('--tone',color(r.app));
       item.append(btn);
@@ -138,7 +139,7 @@ export function createSound({ online }) {
   }
   function render(){
     const {info,today,day}=data;
-    get('policy').textContent='当前规则 · 每 '+data.sampleSeconds+' 秒采样一次，不足 '+data.sampleSeconds+' 秒不记录。同一应用发声间隔不超过 '+data.mergeSeconds+' 秒时合并。';
+    get('policy').textContent='当前规则 · 每 '+number(data.sampleSeconds)+' 秒采样一次，不足 '+number(data.sampleSeconds)+' 秒不记录。同一应用发声间隔不超过 '+number(data.mergeSeconds)+' 秒时合并。';
     const start=get('start');
     const sec=first ? firstSecond : (data.current||data.tracks)['']?.[0]?.[0];
     start.textContent=sec==null ? '暂无观测记录' : '记录始于 '+formatDate(first||today)+' '+clock(sec);

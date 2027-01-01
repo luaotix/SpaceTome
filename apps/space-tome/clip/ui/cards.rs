@@ -1,7 +1,7 @@
 //! Page geometry and a small, disposable cache of visible formatted cards.
 //! Only one enrichment request may be outstanding. Scrolling cancels obsolete work.
 use super::*;
-use crate::clip::rich::Document;
+use crate::clip::rich::{card_preview, Document};
 use flow::{Flow, Typesetter};
 use std::collections::BTreeMap;
 
@@ -171,12 +171,19 @@ impl State {
                                 Typesetter::new(self, w, max_lines.min(prefs.lines))
                             })
                         };
+                        let markdown = card_preview(e);
+                        // Keep search hits visible even inside hidden link targets.
+                        let display = match markdown.as_ref() {
+                            Some(_) if !self.history.query.term.is_empty() => None,
+                            other => other.or(rich),
+                        };
                         let mut flow = layout.layout(
                             text,
-                            rich,
+                            display,
                             &self.history.query.term,
                             e.kind == Kind::Link,
                         );
+                        flow.markdown = markdown.is_some();
                         let fits = ((h - frame - ACTIONS) / flow.height).max(1) as usize;
                         if flow.lines.len() > fits {
                             flow.lines.truncate(fits);

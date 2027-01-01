@@ -447,11 +447,11 @@ def exercise():
             move_on_home(40, lambda: value("QuickItems") - len(pins) + 1, "down to first pin")
             return pins[0]
 
-        def open_selected(item, *, paused=False, reopen=invoke):
+        def open_selected(item, *, native=False, reopen=invoke):
             before = cfg()
             selected = value("Selected")
             assert selected and value("Focus") and not text(query)
-            if paused:
+            if native:
                 key(32)
             else:
                 edge(32,1)
@@ -469,6 +469,9 @@ def exercise():
         wait(lambda: value("Selected")==1 and value("QuickItems")>=8,"default first recent")
         first_two = cfg()["Recent"][:2]
         open_selected(first_two[0])
+        # Route actual edit messages while global control is enabled.
+        # No hook is installed in this private station.
+        open_selected(first_two[0],native=True)
         # Opening the second item moves it to the front. Check identity,
         # counts and history on each reopen, including when pairs swap back.
         for turn in range(5):
@@ -482,6 +485,31 @@ def exercise():
         edge(32,1)
         edge(32,0)
         wait(lambda:not value("Numbers") and value("Focus"), "hold release stays on home")
+        with recording_state():
+            post_to(query,0x100,32,1)
+            wait(lambda:value("Numbers")==1,"native hold shows numbers")
+            for _ in range(16):
+                post_to(query,0x100,32,0x40000001)
+            post_to(query,0x101,32,0xc0000001)
+            wait(lambda:not value("Numbers") and value("Focus"),"native hold released")
+            # The first down belonged to the window that opened the panel.
+            for _ in range(6):
+                post_to(query,0x100,32,0x40000001)
+            post_to(query,0x101,32,0xc0000001)
+            time.sleep(.08)
+        send(query,0x102,32,1)
+        assert visible(panel) and not text(query) and cfg()["Uses"]==original
+        # If the same press is seen through both routes, the native hold
+        # still owns its release. The hook cannot confirm it ahead of time.
+        with recording_state():
+            post_to(query,0x100,32,1)
+            wait(lambda:value("Numbers")==1,"hold before overlapping hook delivery")
+            mapped(32)
+            time.sleep(.06)
+            post_to(query,0x101,32,0xc0000001)
+            time.sleep(.06)
+        assert visible(panel) and not text(query) and cfg()["Uses"]==original
+        print("PASS native space repeats, orphan repeats, direct character and overlapping hook")
         mapped(32,27)
         send(panel,0x8000+327,0,value("Generation"))
         time.sleep(.08)
@@ -496,21 +524,32 @@ def exercise():
         send(query,0xb1,2,2)
         key(32)
         wait(lambda:text(query)==" a b", "space inside an existing query")
-        set_edit(query," ")
-        send(query,0xb1,1,1)
+        send(query,0xb1,4,4)
         key(32)
-        wait(lambda:text(query)=="  ", "whitespace is still an active search")
+        key(32)
+        wait(lambda:text(query)==" a b  ", "trailing spaces in an actual search")
+        buf = c.create_unicode_buffer("   ")
+        _check(send(query,0x0c,0,c.addressof(buf)))
+        wait(lambda: not text(query) and value("View")==1, "ASCII spaces alone return to home")
         set_edit(query,"")
         shown(828,434)
-        send(query,0x10d,0,0)  # WM_IME_STARTCOMPOSITION
+        with recording_state():
+            post_to(query,0x100,32,1)
+            post_to(query,0x10d)  # WM_IME_STARTCOMPOSITION cancels a pending tap
+            post_to(query,0x101,32,0xc0000001)
+            time.sleep(.06)
+        assert visible(panel) and cfg()["Uses"]==original
         mapped(32)
+        send(query,0x102,32,1)
+        wait(lambda:text(query)==" ", "IME character bypasses the home guard")
+        set_edit(query,"")
         send(query,0x10e,0,0)  # WM_IME_ENDCOMPOSITION
         time.sleep(.08)
         assert visible(panel) and value("Focus") and not text(query) and cfg()["Uses"]==original
         post_to(frame,0x8001,103)
         wait(lambda:prop(frame,"SpaceTome.KeyControl.Paused"), "pause for native tap")
         move_on_home(9, lambda: 2, "Tab during pause")
-        open_selected(cfg()["Recent"][1],paused=True)
+        open_selected(cfg()["Recent"][1],native=True)
         set_edit(query,"ab")
         send(query,0xb1,1,1)
         key(32)
@@ -1080,6 +1119,8 @@ def exercise():
         set_edit(query, "")
         tap(699, 42)
         shown(828, 88)
+        key(32)
+        wait(lambda:text(query)==" ","empty Google search accepts a space")
         set_edit(query, "查询 33")
         key(13)
         wait(lambda: not visible(panel), "Google Enter")
@@ -1376,6 +1417,9 @@ def exercise():
         shown(630,482)
         key(69, modifier=17)
         wait(lambda:value("FileMode"),"Ctrl+E enters Everything")
+        key(32)
+        wait(lambda:text(query)==" ","empty file search accepts a space")
+        set_edit(query,"")
         key(69, modifier=17)
         shown(630,482)
         print("PASS single-row overflow, two-row drag, arrow keys, Tab, Shift+Tab and Ctrl+E")
@@ -1452,11 +1496,9 @@ def exercise():
         empty_home = cfg()["Uses"]
         assert not value("QuickItems")
         mapped(32)
-        # The isolated reducer never sends text to the OS. Deliver the space
-        # through the real edit after any queued command and wait for its input.
+        # An empty grid has no item to open and stays blank on both paths.
         key(32)
-        wait(lambda: visible(panel) and text(query) == " " and value("View") == 0,
-             "space with no selectable entries")
+        assert visible(panel) and not text(query) and not value("QuickItems")
         set_edit(query, "")
         shown(630,146)
         assert cfg()["Uses"] == empty_home and cfg()["Pins"] == pins

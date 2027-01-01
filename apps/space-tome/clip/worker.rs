@@ -38,7 +38,7 @@ pub(super) struct Inserted {
 pub(super) enum Job {
     Inserted(Inserted, Option<i64>),
     Observed(Observation, Instant, i64, Option<u32>),
-    Color(String, i64, Option<u32>),
+    Color(native::ColorSource, String, i64, Option<u32>),
     SystemPaste {
         sequence: u32,
         app: String,
@@ -91,7 +91,7 @@ pub(super) enum Notice {
     Today([i64; 2]),
     Insert(usize, Inserted, String),
     Selected(Query, u64, Vec<i64>),
-    Drag(u64, Vec<i64>, Payload),
+    Drag(u64, Output<(Vec<i64>, Payload)>),
     Exported(usize),
     Saved(i64),
     SaveFailed(&'static str),
@@ -102,10 +102,15 @@ pub(super) enum Notice {
         Arc<crate::view::wenxia::Badges>,
     ),
     ListFailed(Query),
-    Detail(Entry, Option<Pixels>, Option<super::rich::Document>),
+    Detail(Entry, Option<Pixels>, super::rich::Preview),
     Card(i64, u64, Option<Pixels>, Option<super::rich::Document>),
     Tools(Tab, Output<Loaded>),
     Returned(Target),
+    Promoted {
+        from: i64,
+        to: i64,
+    },
+    Reordered(Query, i64, usize),
     Changed,
     Status(&'static str),
     Error(&'static str),
@@ -241,6 +246,7 @@ impl Worker {
                     };
                     let Some(owner) = Owner::new() else { return };
                     let mut seen = native::sequence();
+                    let mut captured = None;
                     if tx.send(monitor.shutdown_channel()).is_err() {
                         return;
                     }
@@ -255,12 +261,15 @@ impl Worker {
                         let Some(prefs) = super::active() else {
                             continue;
                         };
-                        let Some(shot) = native::observe(&owner, &prefs, current) else {
+                        let Some((shot, read_through)) =
+                            native::observe(&owner, &prefs, current, captured)
+                        else {
                             continue;
                         };
                         if super::active().is_none() {
                             continue;
                         }
+                        seen = read_through;
                         let size = shot.bytes();
                         let reserved = reserve(&queue.bytes, size);
                         if !reserved
@@ -270,7 +279,7 @@ impl Worker {
                                     shot,
                                     observed,
                                     stamp,
-                                    prefs.statistics.then_some(current),
+                                    prefs.statistics.then_some(read_through),
                                 ))
                                 .is_err()
                         {
@@ -280,6 +289,8 @@ impl Worker {
                             queue
                                 .post
                                 .notify(Notice::Error("剪藏队列已满，本次复制未记录"));
+                        } else {
+                            captured = Some(read_through);
                         }
                     }
                 })
@@ -353,6 +364,7 @@ fn shutdown_drains_even_a_full_queue_without_waiting_for_another_wakeup() {
 
 struct Writer {
     owner: Owner,
+    pastes: native::PasteSeries,
     root: PathBuf,
     q: Queue,
     pending: TransientClipboardFilter,
@@ -429,7 +441,10 @@ impl Writer {
             self.q.post.notify(Notice::Today(*n));
         }
     }
-    fn save(&mut self, data: (Command, Parts), seq: Option<u32>) -> Output<()> {
+    fn save(&mut self, mut data: (Command, Parts), seq: Option<u32>) -> Output<()> {
+        if let Command::Save { policy, .. } = &mut data.0 {
+            *policy = super::resolved().map(|p| p.history).unwrap_or_default();
+        }
         let tally = match (&data.0, seq) {
             (Command::Save { entry: e, .. }, Some(token)) => {
                 let content = Content::from(e.kind);
@@ -478,9 +493,13 @@ impl Writer {
         match action {
             Action::Plain(target) => {
                 let known = self.book.current.is_some_and(|(seq, _)| seq == expected);
-                native::paste(&self.owner, target, None, expected, || {
-                    self.book.restored(expected)
-                })?;
+                native::deliver(
+                    &self.owner,
+                    target,
+                    expected,
+                    native::Delivery::Plain,
+                    || self.book.restored(expected),
+                )?;
                 if known {
                     self.book
                         .delivered(target, Content::Text, Via::Plain, 0, true);
@@ -507,27 +526,36 @@ impl Writer {
                     return Err("对应位置还没有内容");
                 };
                 if let Action::Paste(_, target, via) = action {
-                    native::paste(
-                        &self.owner,
-                        target,
-                        Some((entry.kind, &parts)),
-                        expected,
-                        || self.book.restored(expected),
-                    )?;
+                    let expected = self.pastes.resolve(&self.owner, expected);
+                    let delivery = native::Delivery::history(entry.kind, &parts, &mut self.pastes)?;
+                    native::deliver(&self.owner, target, expected, delivery, || {
+                        self.book.restored(expected)
+                    })?;
                     if matches!(pick, Pick::Id(_)) {
                         self.q.post.notify(Notice::Returned(target));
                     }
                     self.book
                         .delivered(target, entry.kind.into(), via, 1, false);
+                    // Number pastes must never move their own targets.
+                    self.request(Command::Update(Edit::Used(entry.id)), vec![])?;
                 } else {
                     native::copy(&self.owner, entry.kind, &parts, expected)?;
                     self.book.published(entry.kind.into(), Volume::item(&entry));
                     self.q.post.notify(Notice::Status("已复制到剪贴板"));
+                    // Our own clipboard notifications are filtered out. Apply
+                    // the history policy once, after publication succeeds.
+                    let policy = super::active()
+                        .filter(|p| !p.excludes("SpaceTome"))
+                        .map(|p| p.history);
+                    let edit = policy.map_or(Edit::Used(entry.id), |p| Edit::Copied(entry.id, p));
+                    let (reply, _) = self.request(Command::Update(edit), vec![])?;
+                    if let Reply::Saved(to) = reply {
+                        if to > 0 {
+                            self.q.post.notify(Notice::Promoted { from: entry.id, to });
+                        }
+                    }
                 }
                 self.summary();
-                // Use counters are read on demand by the preview. They do not
-                // change card content, list order, or membership.
-                self.request(Command::Update(Edit::Used(entry.id)), vec![])?;
             }
         }
         Ok(())
@@ -609,7 +637,7 @@ impl Writer {
         };
         match method {
             Method::Drag(seq) => {
-                self.q.post.notify(Notice::Drag(seq, ids, data));
+                self.q.post.notify(Notice::Drag(seq, Ok((ids, data))));
                 return Ok(());
             }
             Method::Paste(target, stamp, _) => {
@@ -619,9 +647,13 @@ impl Writer {
                     .map(convert)
                     .collect::<Output<Vec<_>>>()?;
                 payload.sort_by_key(|v| u8::from(v.format() < 0xc000));
-                native::deliver(&self.owner, target, stamp, payload, || {
-                    self.book.restored(stamp)
-                })?;
+                native::deliver(
+                    &self.owner,
+                    target,
+                    stamp,
+                    native::Delivery::Prepared(payload),
+                    || self.book.restored(stamp),
+                )?;
                 self.q.post.notify(Notice::Returned(target));
                 self.book
                     .delivered(target, data.content, via, ids.len(), plain);
@@ -645,6 +677,15 @@ impl Writer {
         self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
         Ok(())
     }
+    fn retry_files(&mut self, closing: bool) {
+        match self.pastes.retry(&self.owner, closing) {
+            Ok(Some(before)) => self.book.restored(before),
+            Ok(None) => {}
+            Err(error) => {
+                self.q.post.notify(Notice::Error(error));
+            }
+        }
+    }
     fn job(&mut self, job: Job) -> Output<()> {
         if let Some(confirmed) = self.q.take_receipt() {
             if !confirmed {
@@ -654,6 +695,12 @@ impl Writer {
             }
         }
         match job {
+            Job::Transfer(q, ids, method @ Method::Drag(seq), reverse) => {
+                if let Err(msg) = self.batch(q, ids, method, reverse) {
+                    // Cancellation and re-entry invalidate errors as well as payloads.
+                    self.q.post.notify(Notice::Drag(seq, Err(msg)));
+                }
+            }
             Job::Transfer(q, ids, method, reverse) => self.batch(q, ids, method, reverse)?,
             Job::StatsReady => {}
             Job::ResetSource => self.book.current = None,
@@ -703,12 +750,12 @@ impl Writer {
                 };
                 self.q.post.notify(Notice::Selected(q, seq, ids));
             }
-            Job::Color(text, stamp, seq) => {
+            Job::Color(source, text, stamp, seq) => {
                 // A completed native copy cannot be a transient selection.
                 // Commit earlier observations first so history keeps its order.
                 self.flush(Instant::now() + Duration::from_secs(1));
                 self.book.current = seq.map(|s| (s, Content::Text));
-                if let Some(record) = media::color(&text, stamp) {
+                if let Some(record) = media::color(&text, source, stamp) {
                     self.save(record, seq)?;
                 }
             }
@@ -864,12 +911,10 @@ impl Writer {
                         None
                     };
                     if request == self.q.detail.load(Ordering::Relaxed) {
-                        let rich = if matches!(e.kind, Kind::Rich | Kind::Link) {
-                            super::rich::Document::display(&parts, &e.link, 450000)
-                        } else {
-                            None
-                        };
-                        self.q.post.notify(Notice::Detail(e, image, rich));
+                        let formats = super::rich::Preview::new(&e, &parts);
+                        if request == self.q.detail.load(Ordering::Relaxed) {
+                            self.q.post.notify(Notice::Detail(e, image, formats));
+                        }
                     }
                 } else if request == self.q.detail.load(Ordering::Relaxed) {
                     return Err("条目已移除，请重新选择");
@@ -920,6 +965,13 @@ impl Writer {
                 ));
             }
             Job::Update(edit, badge) => {
+                let moved = match &edit {
+                    Edit::Reorder { view, .. } => Some(view.clone()),
+                    _ => None,
+                };
+                let reorder_label = matches!(edit, Edit::ReorderLabel { .. });
+                let promote = matches!(edit, Edit::Promote(_));
+                let collected = matches!(edit, Edit::Collect(..));
                 let label = match edit {
                     Edit::Label(..) | Edit::CollectNew(..) => Some(0),
                     Edit::DropLabel(id) => Some(id),
@@ -937,6 +989,21 @@ impl Writer {
                         | Edit::DropGroup(_)
                 );
                 match self.request(Command::Update(edit), vec![]) {
+                    Ok((Reply::Reordered { first, position }, _)) => {
+                        if let Some(view) = moved {
+                            self.q.post.notify(Notice::Reordered(view, first, position));
+                        }
+                    }
+                    Err(_) if moved.is_some() || reorder_label => {
+                        self.q
+                            .post
+                            .notify(Notice::Error("未能调整顺序，请刷新后重试"));
+                        self.q.post.notify(Notice::Changed);
+                    }
+                    Ok((Reply::Saved(id), _)) if promote => {
+                        self.q.post.notify(Notice::Promoted { from: id, to: id });
+                        self.q.post.notify(Notice::Status("已移到历史最前"));
+                    }
                     Ok((Reply::Saved(id), _)) if dialog => {
                         // The database decides the stable ID. Never edit the
                         // shared appearance on cancel or a failed transaction.
@@ -952,6 +1019,9 @@ impl Writer {
                         }
                     }
                     Ok(_) => {
+                        if collected {
+                            self.q.post.notify(Notice::Status("已加入文匣"));
+                        }
                         self.q.post.notify(Notice::Changed);
                     }
                     Err(e) if dialog => {
@@ -977,6 +1047,7 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
     let mut writer = Writer {
         root,
         owner,
+        pastes: Default::default(),
         q,
         pending: TransientClipboardFilter::new(None),
         changed: false,
@@ -985,6 +1056,13 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         badges: None,
     };
     loop {
+        if writer
+            .pastes
+            .deadline()
+            .is_some_and(|t| t <= Instant::now())
+        {
+            writer.retry_files(false);
+        }
         if writer.book.deadline.is_some_and(|t| t <= Instant::now()) {
             writer.book.checkpoint(&writer.root, &writer.q, false);
         }
@@ -993,6 +1071,7 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
             .pending
             .next_deadline()
             .into_iter()
+            .chain(writer.pastes.deadline())
             .chain(writer.book.deadline)
             .chain(writer.leases.iter().map(|temp| temp.until))
             .min();
@@ -1012,6 +1091,7 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         }
         writer.flush(Instant::now());
     }
+    writer.retry_files(true);
     writer.flush(Instant::now() + Duration::from_secs(1));
     if writer.book.deadline.is_some() {
         writer.book.checkpoint(&writer.root, &writer.q, true);

@@ -18,9 +18,10 @@ impl History {
         self.query.offset = offset;
         self.select_last = select_last;
         self.row = 0;
+        self.seek = None;
         self.selected = 0;
         self.detail = None;
-        self.rich = None;
+        self.formats = Default::default();
         self.pending_edit = 0;
         self.load_failed = false;
         self.loaded = false;
@@ -127,15 +128,20 @@ impl State {
             self.dismiss_menu();
         }
         if self.history.selected != id {
+            if self.lens.id != 0 {
+                self.close_preview();
+            }
             self.history.detail = None;
             self.history.pending_edit = 0;
-            self.history.rich = None;
+            self.history.formats = Default::default();
         }
         self.history.selected = id;
         self.layout();
     }
 
     fn begin_query(&mut self) {
+        self.end_pointer(false);
+        self.bar.reset(self.hwnd());
         self.close_preview();
         self.hits.clear();
         self.cards.begin_query();
@@ -222,7 +228,51 @@ impl State {
             self.refresh();
         }
     }
+    /// Coalesce pending drag positions. At most one page request is in flight,
+    /// even if the pointer traverses hundreds of pages before the first reply.
+    pub(super) fn seek_history(&mut self, target: usize) {
+        if self.history.seek.is_some() && !self.history.loaded && !self.history.load_failed {
+            self.history.seek = Some(target);
+            return;
+        }
+        let offset = target / PAGE * PAGE;
+        if self.history.query.offset != offset {
+            self.history.start_page(offset, false);
+            self.history.seek = Some(target);
+            self.history.focus_saved = 0;
+            self.batch.extend_page = false;
+            if !self.multiple() {
+                self.clear_marks();
+            }
+            self.cards.reset(&[]);
+            self.layout();
+            self.refresh();
+        } else {
+            self.apply_seek(target);
+        }
+    }
+
+    fn apply_seek(&mut self, target: usize) {
+        let row = target
+            .saturating_sub(self.history.query.offset)
+            .min(self.last_row());
+        let was = self.history.row;
+        self.history.row = row;
+        if !self.multiple()
+            && !self
+                .history
+                .selected_index()
+                .is_some_and(|i| (row..row + self.rows()).contains(&i))
+        {
+            let id = self.history.page.items.get(row).map_or(0, |e| e.id);
+            self.choose(id);
+        } else if was != row {
+            self.hits.clear();
+            self.request_card();
+        }
+    }
     pub(super) fn navigate(&mut self, step: isize, shift: bool) {
+        self.flash_history();
         let i = self.history.selected_index().unwrap_or(0);
         let n = i
             .saturating_add_signed(step)
@@ -265,7 +315,7 @@ impl State {
                 self.finish_write();
                 self.note(e);
             }
-            Notice::Exported(n) => self.note(&format!("已导出 {n} 张图片")),
+            Notice::Exported(n) => self.note(&format!("已导出 {} 张图片", space_core::grouped(n))),
             Notice::Tools(tab, data) => {
                 if let Some(p) = self.picker.as_mut().filter(|p| p.tab == tab) {
                     p.accept(data);
@@ -303,6 +353,9 @@ impl State {
             }
             Notice::Detail(..) if self.picker.is_some() => {}
             Notice::ListFailed(q) if q == self.history.query => {
+                self.end_pointer(false);
+                self.history.seek = None;
+                self.bar.reset(self.hwnd());
                 self.history.loaded = false;
                 self.clear_marks();
                 self.history.load_failed = true;
@@ -315,6 +368,17 @@ impl State {
             }
             Notice::Listed(q, page, thumbs, badges) if q == self.history.query => {
                 self.history.badges = badges;
+                let seek = self
+                    .history
+                    .seek
+                    .take()
+                    .filter(|_| page.total > 0)
+                    .map(|t| t.min(page.total - 1));
+                if let Some(target) = seek.filter(|t| t / PAGE * PAGE != q.offset) {
+                    self.history.page.total = page.total;
+                    self.seek_history(target);
+                    return;
+                }
                 if page.items.is_empty() {
                     self.clear_marks();
                     self.close_preview();
@@ -328,6 +392,7 @@ impl State {
                 self.history.loaded = true;
                 self.history.load_failed = false;
                 let can_follow = !self.settings
+                    && !self.lens.manual
                     && self.menu.is_none()
                     && !self.gestures()
                     && self.editor.prompt.is_none()
@@ -357,6 +422,11 @@ impl State {
                     .history
                     .group_row
                     .min(self.nav_count().saturating_sub(self.group_rows()));
+                if let Some(target) = seek {
+                    self.apply_seek(target);
+                    self.invalidate();
+                    return;
+                }
                 let saved = self.history.focus_saved != 0;
                 let id = self.history.focus_after_refresh(focus, self.rows());
                 if focus == Focus::Last {
@@ -372,13 +442,16 @@ impl State {
                 } else {
                     self.choose(id);
                 }
+                if self.lifting() {
+                    self.arm_edge_scroll(true);
+                }
             }
             Notice::Detail(e, p, doc)
                 if self.lens.id == e.id || self.history.pending_edit == e.id =>
             {
                 let id = e.id;
                 self.history.detail = Some((e, p));
-                self.history.rich = doc;
+                self.history.formats = doc;
                 if self.history.pending_edit == id {
                     self.history.pending_edit = 0;
                     if self.history.selected == id && self.list_view() {
@@ -387,6 +460,38 @@ impl State {
                 } else {
                     self.show_preview();
                 }
+            }
+            Notice::Promoted { from, to } => {
+                if self.list_view()
+                    && self.history.query.shelf == Shelf::History
+                    && self.history.selected == from
+                    && !self.multiple()
+                    && !self.gestures()
+                    && self.menu.is_none()
+                {
+                    // Keep filters and the selected identity even across pages.
+                    self.begin_query();
+                    self.history.focus_saved = to;
+                    self.layout();
+                }
+                self.refresh();
+            }
+            Notice::Reordered(view, first, position) => {
+                if self.list_view()
+                    && self.history.query == view
+                    && !self.gestures()
+                    && self.menu.is_none()
+                {
+                    self.close_preview();
+                    let offset = position / PAGE * PAGE;
+                    if self.history.query.offset != offset {
+                        self.history.start_page(offset, false);
+                        self.cards.reset(&[]);
+                        self.layout();
+                    }
+                    self.history.focus_saved = first;
+                }
+                self.refresh();
             }
             Notice::Changed => self.refresh(),
             Notice::Error(msg) => {

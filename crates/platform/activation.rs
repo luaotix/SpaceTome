@@ -2,10 +2,12 @@
 //! foreground ownership and keyboard focus are four different observations.
 //! Never attach queues or send artificial input to acquire the foreground.
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, WPARAM},
+    Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
     System::SystemInformation::GetTickCount,
     UI::{
-        Input::KeyboardAndMouse::{GetActiveWindow, GetFocus, IsWindowEnabled, SetFocus},
+        Input::KeyboardAndMouse::{
+            GetActiveWindow, GetFocus, GetLastInputInfo, IsWindowEnabled, SetFocus, LASTINPUTINFO,
+        },
         WindowsAndMessaging::*,
     },
 };
@@ -55,7 +57,7 @@ impl Outcome {
 
 /// A new child can take time to construct. Carry the same ticket and
 /// original foreground through the process-local launch environment.
-/// A late child remains available on the taskbar without stealing input.
+/// A late child may show without stealing input or raising itself.
 const START: &str = "SPACE_WINDOW_REQUEST";
 #[derive(Clone, Copy, Default)]
 pub struct Launch {
@@ -99,7 +101,7 @@ impl Launch {
             }
             return Outcome::Superseded;
         }
-        present(h, focus, isolated, || true).outcome
+        present_companion(h, focus, isolated)
     }
 }
 
@@ -269,6 +271,98 @@ pub fn present(h: HWND, focus: Focus, isolated: bool, current: impl Fn() -> bool
     }
 }
 
+fn last_input() -> Option<u32> {
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    (unsafe { GetLastInputInfo(&mut info) } != 0).then_some(info.dwTime)
+}
+
+fn can_raise(
+    attempt: Attempt,
+    current: HWND,
+    elapsed: u32,
+    input: Option<u32>,
+    now: Option<u32>,
+) -> bool {
+    attempt.outcome == Outcome::Background
+        && !attempt.was_front
+        && current != 0
+        && current == attempt.previous
+        && elapsed <= 400
+        && input.is_some()
+        && input == now
+}
+
+/// Both companion windows own their controls and Z order. If activation failed,
+/// reveal an obscured window without repeating the toggle or stealing focus.
+pub fn present_companion(h: HWND, focus: Focus, isolated: bool) -> Outcome {
+    let start = unsafe { GetTickCount() };
+    let input = last_input();
+    let attempt = present(h, focus, isolated, || true);
+    if attempt.outcome != Outcome::Background || isolated {
+        return attempt.outcome;
+    }
+    // WindowFromPoint can run hit testing. Recheck the original foreground,
+    // input stamp and window state after that call, just before changing order.
+    if covered(h)
+        && visible(h)
+        && unsafe { IsWindowEnabled(h) != 0 }
+        && can_raise(
+            attempt,
+            foreground(),
+            unsafe { GetTickCount() }.wrapping_sub(start),
+            input,
+            last_input(),
+        )
+    {
+        raise_once(h);
+    }
+    // A layer change alone does not confer keyboard focus.
+    focus.observe(h)
+}
+
+// HWND_TOP alone is still subject to foreground restrictions. Change bands
+// only for this failed reveal. Never demote a window already marked topmost.
+pub fn raise_once(h: HWND) -> bool {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER | SWP_NOACTIVATE;
+    unsafe {
+        let topmost = || GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+        // Notes starts pinned. Move it above other pinned windows without
+        // ever moving it to the ordinary band.
+        let pinned = topmost();
+        if SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags) == 0 {
+            return false;
+        }
+        if pinned {
+            return topmost();
+        }
+        // Always restore the ordinary band without activating on the way back.
+        SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        if topmost() {
+            SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+        }
+        !topmost()
+    }
+}
+
+// Sample only the window centre. This is a hit-test, not a screenshot or
+// an assertion that the entire window is unobstructed.
+pub fn covered(h: HWND) -> bool {
+    unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        if GetWindowRect(h, &mut rect) == 0 {
+            return false;
+        }
+        let other = WindowFromPoint(POINT {
+            x: rect.left + (rect.right - rect.left) / 2,
+            y: rect.top + (rect.bottom - rect.top) / 2,
+        });
+        other != 0 && GetAncestor(other, GA_ROOT) != h && GetAncestor(other, GA_ROOTOWNER) != h
+    }
+}
+
 /// A return address lives only for the current reveal. Do not follow a
 /// recycled handle into an unrelated process or reactivate a minimized app.
 #[derive(Clone, Copy, Default)]
@@ -398,6 +492,51 @@ pub fn current_toggle(origin: LPARAM) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_uninterrupted_failed_reveal_can_raise_a_companion() {
+        let failed = Attempt {
+            previous: 7,
+            accepted: false,
+            was_front: false,
+            outcome: Outcome::Background,
+        };
+        let allowed = |attempt| can_raise(attempt, 7, 400, Some(10), Some(10));
+        assert!(allowed(failed));
+        assert!(allowed(Attempt {
+            accepted: true,
+            ..failed
+        }));
+        assert!(!allowed(Attempt {
+            was_front: true,
+            ..failed
+        }));
+        for outcome in [
+            Outcome::Focused,
+            Outcome::Hidden,
+            Outcome::Superseded,
+            Outcome::Closing,
+            Outcome::Busy,
+            Outcome::Unfocused,
+            Outcome::Foreground,
+        ] {
+            assert!(!allowed(Attempt { outcome, ..failed }));
+        }
+        assert!(!can_raise(failed, 7, 401, Some(10), Some(10)));
+        assert!(!can_raise(failed, 8, 1, Some(10), Some(10)));
+        assert!(!can_raise(failed, 7, 1, Some(10), Some(11)));
+        assert!(!can_raise(failed, 7, 1, None, None));
+        assert!(!can_raise(
+            Attempt {
+                previous: 0,
+                ..failed
+            },
+            0,
+            1,
+            Some(10),
+            Some(10)
+        ));
+    }
 
     #[test]
     fn only_an_explicit_toggle_of_the_active_destination_can_dismiss() {

@@ -894,6 +894,41 @@ unsafe fn residency(root: &Path) {
         GetWindowLongW(h, GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW | WS_EX_APPWINDOW | WS_EX_TOPMOST)
     };
     assert_eq!(ex(), WS_EX_TOOLWINDOW);
+    // Force the failed-activation Z order on the private desktop. The
+    // companion must move above the ordinary window without taking its focus.
+    let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER;
+    SetActiveWindow(other);
+    SetFocus(other);
+    assert_ne!(SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, flags), 0);
+    let above = |first, second| {
+        let mut next = GetWindow(first, GW_HWNDNEXT);
+        while next != 0 && next != second {
+            next = GetWindow(next, GW_HWNDNEXT);
+        }
+        next == second
+    };
+    assert!(above(other, h));
+    assert!(activation::raise_once(h));
+    assert!(above(h, other));
+    assert_eq!(ex(), WS_EX_TOOLWINDOW);
+    assert_eq!(GetFocus(), other);
+    // Notes defaults to topmost. Use two pinned windows to check that the
+    // same operation works in this band without unpinning the target.
+    for window in [h, other] {
+        assert_ne!(SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, flags), 0);
+    }
+    assert!(above(other, h));
+    assert!(activation::raise_once(h));
+    assert!(above(h, other));
+    assert_eq!(ex(), WS_EX_TOOLWINDOW | WS_EX_TOPMOST);
+    assert_eq!(GetFocus(), other);
+    for window in [other, h] {
+        assert_ne!(SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, flags), 0);
+    }
+    SetActiveWindow(h);
+    SetFocus(h);
+    drain(&mut app);
+    assert!(!app.quitting);
     let mut saved = [0u8; 256];
     assert_ne!(GetKeyboardState(saved.as_mut_ptr()), 0);
     let mut ctrl = [0u8; 256];
@@ -1186,9 +1221,10 @@ fn private_desktop_real_controls_and_pair() {
                 break Some(status);
             }
             // The watchdog covers the entire debug child, including a full
-            // set of large screenshots per theme. Individual interaction
-            // and timer deadlines inside the child remain independent.
-            if started.elapsed() > Duration::from_secs(20) {
+            // set of large screenshots per theme (over 400 MiB at 150% DPI).
+            // Keep scheduling headroom during a full build. Individual
+            // interaction and timer deadlines inside the child stay strict.
+            if started.elapsed() > Duration::from_secs(35) {
                 child.kill().unwrap();
                 child.wait().unwrap();
                 break None;
@@ -1201,7 +1237,7 @@ fn private_desktop_real_controls_and_pair() {
             "{}",
             io::Error::last_os_error()
         );
-        let result = result.expect("private desktop test exceeded the 20 s watchdog");
+        let result = result.expect("private desktop test exceeded the 35 s watchdog");
         assert!(
             result.success(),
             "private desktop child exited with {result}"

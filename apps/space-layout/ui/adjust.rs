@@ -1,4 +1,5 @@
 use super::*;
+use space_core::grouped;
 pub(crate) struct Draft {
     pub(crate) entry: Entry,
     pub(crate) fields: [String; ARGS - WIDTH + 1],
@@ -268,8 +269,13 @@ impl App {
                     SetTimer(self.ui.h, VERIFY, 360, None);
                 } else {
                     let b = w.visible;
-                    self.state
-                        .status(&format!("实际 {} × {}  ({}, {})", b.w, b.h, b.x, b.y))
+                    self.state.status(&format!(
+                        "实际 {} × {}  ({}, {})",
+                        grouped(b.w),
+                        grouped(b.h),
+                        grouped(b.x),
+                        grouped(b.y)
+                    ))
                 }
             } else {
                 self.state.status("窗口已关闭或状态改变。")

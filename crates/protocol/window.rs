@@ -50,6 +50,10 @@ pub const RELOAD_LAYOUT: u32 = WM_APP + 112;
 /// Open a collection view. Only legacy action code and numeric tag ID cross this boundary.
 pub const OPEN_COLLECTION: u32 = WM_APP + 127;
 pub const NOTES_CHANGED: u32 = WM_APP + 115;
+/// The Notes clipboard owner is about to release delayed formats (lParam =
+/// Notes window), or has finished (zero). wParam is its initial sequence.
+/// No clipboard text, document path or target window crosses this boundary.
+pub const NOTES_CLIPBOARD_EXIT: u32 = WM_APP + 130;
 /// An optional reveal ticket and foreground HWND accompany TOGGLE. Zeroes
 /// retain the legacy local contract. Replies are diagnostic only.
 pub const TOGGLE: u32 = WM_APP + 31;

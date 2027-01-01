@@ -9,17 +9,7 @@ pub const PAPERS: [(&str, u32); 5] = [
     ("浅绿", 0xe4ede3),
     ("灰色纸纹", 0xe8e9e8),
 ];
-pub(super) fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',')
-        }
-        out.push(c)
-    }
-    out
-}
+pub(super) use space_core::grouped;
 pub fn label(file: &str) -> &str {
     match file {
         MAIN => "主便笺",
@@ -205,7 +195,7 @@ impl App {
                                 view.left + self.s(9) - self.s(16),
                                 y + height,
                             ),
-                            &(line + 1).to_string(),
+                            &grouped(line + 1),
                             if mark {
                                 skin::page().on
                             } else {
@@ -227,7 +217,11 @@ impl App {
         if self.query_empty {
             String::new()
         } else {
-            format!("{}/{}", self.hit.map_or(0, |i| i + 1), self.matches.len())
+            format!(
+                "{}/{}",
+                grouped(self.hit.map_or(0, |i| i + 1)),
+                grouped(self.matches.len())
+            )
         }
     }
     pub(super) unsafe fn find_field(&self, c: RECT) -> (RECT, i32, i32) {

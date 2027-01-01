@@ -40,7 +40,7 @@ impl<S: Surface> PageLayout<'_, S> {
             let t = match pairs.len() {
                 0 => "窗口范围".into(),
                 1 => "主屏".into(),
-                n => format!("{n} 块屏幕"),
+                n => format!("{} 块屏幕", grouped(n)),
             };
             self.text(r(b.x + 43, b.y + 9, 85, 31), &t, white);
             if let [(full, work)] = pairs.as_slice() {
@@ -65,7 +65,7 @@ impl<S: Surface> PageLayout<'_, S> {
                 if gap > 0 {
                     self.out.label(
                         r(b.x + b.w - 126, y, 120, 24),
-                        &format!("任务栏   {gap} px"),
+                        &format!("任务栏   {} px", grouped(gap)),
                         12,
                         false,
                         white,
@@ -230,13 +230,16 @@ impl<S: Surface> PageLayout<'_, S> {
                         c.out
                             .label(r(mid - 34, y - 12, 68, 24), t, 12, false, white, true)
                     };
-                    line(x, b.y + 13, w, &format!("{} px", e.bounds.w), self);
+                    line(x, b.y + 13, w, &format!("{} px", grouped(e.bounds.w)), self);
                     if pairs.len() == 1 && x - left > 65 {
                         line(
                             left,
                             b.y + b.h - 15,
                             x - left,
-                            &format!("{} px", i64::from(e.bounds.x) - i64::from(pairs[0].0.x)),
+                            &format!(
+                                "{} px",
+                                grouped(i64::from(e.bounds.x) - i64::from(pairs[0].0.x))
+                            ),
                             self,
                         )
                     }
@@ -248,7 +251,7 @@ impl<S: Surface> PageLayout<'_, S> {
                             .overlay(r(xx - 34, cy - 10, 68, 20), backdrop.paper, 155);
                         self.out.label(
                             r(xx - 35, cy - 11, 70, 22),
-                            &format!("{} px", e.bounds.h),
+                            &format!("{} px", grouped(e.bounds.h)),
                             12,
                             false,
                             white,

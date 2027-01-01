@@ -9,7 +9,7 @@ export function sourceSummary(online) {
   cards.classList.toggle('store-compact', visible.length === 4 || visible.length === 5);
   const manual = visible.filter(card => card.dataset.source === 'writing').length;
   el('store-summary').textContent = (online ? '' : '离线快照 · ') +
-    visible.length + ' 类数据来源 · ' + (visible.length - manual) + ' 类自动采集或同步 · ' + manual + ' 类手动录入';
+    number(visible.length) + ' 类数据来源 · ' + number(visible.length - manual) + ' 类自动采集或同步 · ' + number(manual) + ' 类手动录入';
 }
 
 export function renderSources(snapshot, {online = false, soundCard, monitorCard, clipboardCard, writingWarning = '', emptyWriting} = {}) {

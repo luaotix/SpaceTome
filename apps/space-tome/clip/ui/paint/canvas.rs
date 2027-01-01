@@ -372,6 +372,23 @@ impl Canvas {
             }
         }
     }
+    pub(super) fn scrollbar(&self, bar: &scroll::Bar, rail: Option<scroll::Rail>) {
+        let Some(rail) = bar.visible(rail) else {
+            return;
+        };
+        let active = bar.hover || bar.dragging();
+        let B(x, y, w, h) = rail.thumb;
+        if active {
+            self.rect(rail.lane, RULE, 4);
+        }
+        let width = if active { 8 } else { 5 };
+        self.rect(
+            B(x + (w - width) / 2, y, width, h),
+            if active { TEAL } else { MUTED },
+            width / 2,
+        );
+    }
+
     pub(super) fn flow(
         &self,
         b: B,
@@ -395,6 +412,39 @@ impl Canvas {
                 for run in line {
                     let s = run.style;
                     let x = r.left + run.x;
+                    use crate::clip::rich::Decoration;
+                    match s.decoration {
+                        Decoration::Rule => {
+                            let mid = y + (text.height as f64 * self.s / 2.).round() as i32;
+                            let brush = Object::solid(rgb(self.tone(RIM)));
+                            FillRect(
+                                self.dc,
+                                &RECT {
+                                    left: x,
+                                    top: mid,
+                                    right: x + run.width,
+                                    bottom: mid + self.s.round().max(1.) as i32,
+                                },
+                                brush.raw(),
+                            );
+                            continue;
+                        }
+                        Decoration::Chain => {
+                            let side = (run.width as f64 / self.s).round() as i32;
+                            self.kind_mark(
+                                B(
+                                    (x as f64 / self.s).round() as i32,
+                                    (y as f64 / self.s).round() as i32 + (text.height - side) / 2,
+                                    side,
+                                    side,
+                                ),
+                                Kind::Link,
+                                self.tone(LINK),
+                            );
+                            continue;
+                        }
+                        Decoration::None => {}
+                    }
                     if let Some(color) = run.sample {
                         self.sample(
                             x,
@@ -405,7 +455,21 @@ impl Canvas {
                         );
                         continue;
                     }
-                    let fallback = self.tone(if s.link { LINK } else { INK });
+                    let fallback = self.tone(if s.link {
+                        LINK
+                    } else if s.heading {
+                        TEAL
+                    } else {
+                        INK
+                    });
+                    let s = if s.code && s.fill.is_none() {
+                        crate::clip::rich::Style {
+                            fill: Some(crate::clip::rich::Color::solid(self.tone(SELECT))),
+                            ..s
+                        }
+                    } else {
+                        s
+                    };
                     let (ink, background) = super::content::colors(s, fallback, paper);
                     if let Some(fill) = background {
                         let brush = Object::solid(rgb(fill));

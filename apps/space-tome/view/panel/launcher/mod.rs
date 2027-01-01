@@ -536,7 +536,7 @@ struct State {
     feedback: feedback::Feedback,
     desk: desk::Scene,
     desk_draft: Option<desk::Arrangement>,
-    paused_space: Option<actions::HeldSpace>,
+    native_space: Option<actions::HeldSpace>,
 }
 
 const RELOAD_CONFIG: &str = "面板配置已变化或无法读取，原文件已保留。请检查后从托盘重新加载。";
@@ -634,7 +634,7 @@ impl State {
             dimensions: (0, 0),
             generation: 1,
             feedback: Default::default(),
-            paused_space: None,
+            native_space: None,
         }
     }
     fn home(&self) -> bool {
@@ -715,7 +715,7 @@ impl State {
     }
     fn change_generation(&mut self) {
         self.generation = self.generation.wrapping_add(1).max(1);
-        self.paused_space = None;
+        self.native_space = None;
         self.layer(None);
         self.dismiss_tip();
         self.publish_focus();

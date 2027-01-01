@@ -1,6 +1,7 @@
 //! One login or explicit launch. The worker sleeps on WinEvents while a
 //! minimized window awaits its first restore. It never owns a tray or focus.
 use crate::native::{class, image, wide};
+use space_core::grouped;
 use space_layout_core::{
     model::{identity, Bounds, Desktop, Entry, Scheme, Show, Window},
     native::{screens, Scope},
@@ -404,7 +405,13 @@ impl Job {
                 self.finish("未达到指定状态")
             } else {
                 let b = target.actual(&w);
-                self.finish(&format!("实测 {}×{} ({}, {})", b.w, b.h, b.x, b.y));
+                self.finish(&format!(
+                    "实测 {}×{} ({}, {})",
+                    grouped(b.w),
+                    grouped(b.h),
+                    grouped(b.x),
+                    grouped(b.y)
+                ));
             }
         } else {
             self.phase = Phase::Place {

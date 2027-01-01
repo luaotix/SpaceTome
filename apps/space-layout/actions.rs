@@ -1,6 +1,7 @@
 //! One command path for keyboard, mouse, menus and confirmation.
 use super::ui::{Menu as Tools, Name as Naming};
 use super::*;
+use space_core::grouped;
 use std::result::Result::Ok;
 use Act::*;
 
@@ -328,9 +329,12 @@ impl App {
             Refresh => {
                 let lost = self.refresh_list();
                 self.state.message = if lost > 0 {
-                    format!("已刷新，移除 {lost} 个已关闭或不可用的窗口。")
+                    format!("已刷新，移除 {} 个已关闭或不可用的窗口。", grouped(lost))
                 } else {
-                    format!("已刷新，共 {} 个普通窗口。", self.list.windows.len())
+                    format!(
+                        "已刷新，共 {} 个普通窗口。",
+                        grouped(self.list.windows.len())
+                    )
                 };
             }
             Check(j) => self.check_window(j),

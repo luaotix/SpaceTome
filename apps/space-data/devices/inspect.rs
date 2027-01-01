@@ -61,7 +61,11 @@ fn compare(history: &History, rows: Rows) -> String {
     } else {
         format!("{}至{}", window::date(lo), window::date(hi))
     };
-    format!("{range}，相同 {equal} 天，重叠有差异 {other} 天")
+    format!(
+        "{range}，相同 {} 天，重叠有差异 {} 天",
+        space_core::grouped(equal),
+        space_core::grouped(other)
+    )
 }
 pub fn check_wind(data: &Path, input: &Path) -> Result<String> {
     ensure!(input.is_absolute(), "请输入完整资料路径");

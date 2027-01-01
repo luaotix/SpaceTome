@@ -84,7 +84,7 @@ export function historyView(choose) {
       row.append(date, node('span', bytes(group.up)), node('span', bytes(group.down)), node('b', bytes(group.total)), bar);
       paintBar(row, group, max, scale());
       row.dataset.key = group.id;
-      row.title = unit === 'day' ? '查看 ' + group.label + ' 的分时数据' : group.label + ' · ' + group.count + ' 天有流量记录，点击展开';
+      row.title = unit === 'day' ? '查看 ' + group.label + ' 的分时数据' : group.label + ' · ' + number(group.count) + ' 天有流量记录，点击展开';
       row.onclick = () => {
         if (unit === 'day') return selectDay(group.id);
         filter = { id: group.id, label: group.label, unit };
@@ -140,7 +140,7 @@ export function historyView(choose) {
       day.onclick = () => selectDay(date);
       return day;
     }));
-    get('month-sum').replaceChildren(node('span', sum.count + ' 天有记录'), node('span', '↑ ' + bytes(sum.up) + '　↓ ' + bytes(sum.down)), node('b', bytes(sum.total)));
+    get('month-sum').replaceChildren(node('span', number(sum.count) + ' 天有记录'), node('span', '↑ ' + bytes(sum.up) + '　↓ ' + bytes(sum.down)), node('b', bytes(sum.total)));
   }
   function highlight() {
     const key = mode === 'list' ? groupKey(selected, period()) : selected;

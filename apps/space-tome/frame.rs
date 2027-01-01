@@ -314,6 +314,9 @@ unsafe extern "system" fn main_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             crate::activation::peer_result(wp, lp);
             return 0;
         }
+        space_protocol::window::NOTES_CLIPBOARD_EXIT => {
+            return crate::clip::notes_exit(wp, lp) as isize;
+        }
         WM_HOTKEY if crate::clip::hotkey(wp, lp) => return 0,
         crate::clip::OPEN => {
             crate::clip::dispatched(wp, lp);

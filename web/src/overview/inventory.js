@@ -58,13 +58,13 @@ async function read(query,signal){
 function growth(data){
   const box=el('details','inv-growth');
   const latest=data.history.at(-1);
-  const title=el('summary','', '主库变化 · '+data.history.length+' 份备份快照');
+  const title=el('summary','', '主库变化 · '+number(data.history.length)+' 份备份快照');
   box.append(title);
   const periods=el('div','inv-compare');
   for(const n of [7,30,365]){
     const match=data.history.findLast(x=>x.day===shiftDate(data.day,-n));
     const change=match?data.main-match.bytes:null;
-    periods.append(el('span','',n+' 天前对比　'+(change==null?'暂无快照':(change<0?'−':change>0?'+':'')+byteSize(Math.abs(change)))));
+    periods.append(el('span','',number(n)+' 天前对比　'+(change==null?'暂无快照':(change<0?'−':change>0?'+':'')+byteSize(Math.abs(change)))));
   }
   box.append(periods);
   if(latest){
@@ -78,7 +78,7 @@ function growth(data){
       mark.style.height=Math.max(2,sample.bytes/max*100)+'%';
       bars.append(mark);
     }
-    box.append(bars,el('p','inv-muted','最近 '+(samples.length-1)+' 份主库备份及当前大小，按时间排列。最近一次备份于 '+formatDate(latest.day)+'，主库 '+byteSize(latest.bytes)+'。'));
+    box.append(bars,el('p','inv-muted','最近 '+number(samples.length-1)+' 份主库备份及当前大小，按时间排列。最近一次备份于 '+formatDate(latest.day)+'，主库 '+byteSize(latest.bytes)+'。'));
   }
   return box;
 }

@@ -1,6 +1,6 @@
 use super::super::print::{curve, mix};
 use super::*;
-use space_monitor_core::grouped;
+use space_core::grouped;
 use space_theme::Finish;
 pub(super) fn amount(n: f64, rate: bool) -> String {
     let mut value = n;

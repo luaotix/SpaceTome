@@ -94,7 +94,7 @@ export function createKeyboardDashboard({ navigate, navigateDay, refreshIcons, l
     const bounds = M.bounds(source.days, state.trendRange, today);
     const rows = M.dailySeries(source.days, state.trendMetric, bounds);
     const values = rows.filter((r) => r.known), total = values.length ? values.reduce((s, r) => s + r.value, 0) : null;
-    el('ks-trend-caption').textContent = `${dateText(bounds.start)} — ${dateText(bounds.end)} · ${values.length} 天有记录 · 合计 ${ctx.valueText(state.trendMetric, total)}`;
+    el('ks-trend-caption').textContent = `${dateText(bounds.start)} — ${dateText(bounds.end)} · ${number(values.length)} 天有记录 · 合计 ${ctx.valueText(state.trendMetric, total)}`;
     ctx.drawChart('ks-trend-chart', state.trendStyle, rows.map((r) => r.date), [lineDataset(metricNames[state.trendMetric], rows)], {
       onClick: (_, items) => {
         const row = rows[items[0]?.index];
@@ -176,7 +176,7 @@ export function createKeyboardDashboard({ navigate, navigateDay, refreshIcons, l
     el('ks-key-title').textContent = position ? position.name : label(key);
     const scope = heatContext ? keyRankingView.heatPeriodText() : ctx.periodText();
     const appName = heatContext ? keyRankingView.heatAppName() : appId ? summary.appStats[appId]?.displayName || appId : '所有应用';
-    el('ks-key-caption').textContent = `${scope} · ${appName} · ${counts === null ? '按键明细未完整获取' : average ? `日均 ${number(total)} 次/日 · ${heatReport.sampleDays} 个样本日` : `${number(total)} 次${mode === 'heat' ? '按下' : '事件'}`}`;
+    el('ks-key-caption').textContent = `${scope} · ${appName} · ${counts === null ? '按键明细未完整获取' : average ? `日均 ${number(total)} 次/日 · ${number(heatReport.sampleDays)} 个样本日` : `${number(total)} 次${mode === 'heat' ? '按下' : '事件'}`}`;
     body.closest('table').tHead.rows[0].cells[1].textContent = average ? '日均次数' : '次数';
     if (position?.sourceKeys) el('ks-key-caption').textContent += ` · ${position.sourceKeys.join(' + ')}`;
     if (position?.estimated || position?.measured) el('ks-key-caption').textContent += ' · ' + positions.positionSummary(position, number);
@@ -212,7 +212,7 @@ export function createKeyboardDashboard({ navigate, navigateDay, refreshIcons, l
     const singleDay = detailPeriod.start === detailPeriod.end, observed = rows.filter((row) => row.known).length;
     el('ks-key-trend-heading').textContent = singleDay ? '近期每日次数' : '每日次数';
     el('ks-key-trend-note').textContent = rows.length
-      ? `${dateText(trendPeriod.start)} — ${dateText(trendPeriod.end)} · ${observed} 天有记录${singleDay ? ' · 截至所选日，最多展示近 7 天' : ''}${trendPeriod.end === today ? ' · 今日尚未结束' : ''}。${average ? '图中显示每天次数；上方与构成标签显示日均。' : '下方构成标签仍对应所选范围。'}${position && Object.hasOwn(position, 'historical') ? ' ' + positions.backspaceRule() : ''}`
+      ? `${dateText(trendPeriod.start)} — ${dateText(trendPeriod.end)} · ${number(observed)} 天有记录${singleDay ? ' · 截至所选日，最多展示近 7 天' : ''}${trendPeriod.end === today ? ' · 今日尚未结束' : ''}。${average ? '图中显示每天次数；上方与构成标签显示日均。' : '下方构成标签仍对应所选范围。'}${position && Object.hasOwn(position, 'historical') ? ' ' + positions.backspaceRule() : ''}`
       : '此范围暂无每日记录。';
     ctx.drawChart('ks-key-trend', 'bar', rows.map((r) => r.date), [lineDataset(mode === 'heat' ? '按下次数' : '按键事件', rows)], {
       plugins: { legend: { display: false }, tooltip: { callbacks: { title: (items) => dateText(items[0]?.label) } } },
@@ -286,7 +286,7 @@ export function createKeyboardDashboard({ navigate, navigateDay, refreshIcons, l
     el('keyboard-message').hidden = !warning;
     el('keyboard-imported').textContent = `最近获取 ${ctx.formattedTime(source.lastSuccessAt)}`;
     el('keyboard-saved').textContent = `来源保存 ${ctx.formattedTime(source.sourceUpdatedAt)}`;
-    el('ks-period').textContent = `${ctx.periodText()} · ${ctx.selectedDays.length} 天有记录${ctx.period.end === today ? ' · 包含尚未结束的今天' : ''}`;
+    el('ks-period').textContent = `${ctx.periodText()} · ${number(ctx.selectedDays.length)} 天有记录${ctx.period.end === today ? ' · 包含尚未结束的今天' : ''}`;
     for (const key of ['keyPresses', 'mouseClicks', 'scrollDistance', 'peakKPS', 'peakCPS']) {
       el(`ks-${key}`).textContent = number(ctx.summary[key]);
     }

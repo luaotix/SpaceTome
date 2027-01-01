@@ -1,7 +1,7 @@
 //! Pre-measure each visible paragraph with the same GDI faces as the painter.
 //! Positions are device pixels relative to the text origin. No clipboard I/O.
 use super::*;
-use crate::clip::rich::{samples, Color, Document, Style};
+use crate::clip::rich::{samples, Color, Decoration, Document, Style};
 use space_platform::gdi::{Selection, WindowDc};
 
 pub(super) struct Run {
@@ -15,6 +15,10 @@ pub(super) struct Run {
 pub(super) struct Flow {
     pub lines: Vec<Vec<Run>>,
     pub more: bool,
+    pub markdown: bool,
+    /// (source row, first visual line). Wraps share a row. A Markdown
+    /// fence or table separator can occupy no visual lines at all.
+    pub paragraphs: Vec<(usize, usize)>,
     pub height: i32,
 }
 pub(super) struct Faces {
@@ -94,7 +98,11 @@ impl Typesetter {
         }
     }
     pub fn layout(&self, plain: &str, styled: Option<&Document>, term: &str, link: bool) -> Flow {
+        let rows = styled.map_or(&[][..], |d| d.source_lines.as_slice());
+        let row = |i: usize| rows.get(i).copied().unwrap_or(i);
         let mut flow = Flow {
+            markdown: !rows.is_empty(),
+            paragraphs: vec![(row(0), 0)],
             height: self.faces.height,
             lines: vec![vec![]],
             more: styled.is_some_and(|d| d.truncated),
@@ -189,6 +197,8 @@ impl Typesetter {
                         flow.more = true;
                         return flow;
                     }
+                    flow.paragraphs
+                        .push((row(flow.paragraphs.len()), flow.lines.len()));
                     flow.lines.push(vec![]);
                 }
             }
@@ -215,6 +225,29 @@ impl Typesetter {
         true
     }
     fn line(&self, text: &str, style: Style, x: &mut i32, flow: &mut Flow) -> bool {
+        if style.decoration != Decoration::None {
+            let width = match style.decoration {
+                Decoration::Rule => self.max_width,
+                _ => (self.chip_width * 3 / 5).min(self.max_width / 2),
+            };
+            // Keep the link mark and at least the first character together.
+            if *x > 0 && *x + 2 * width > self.max_width {
+                if flow.lines.len() >= self.limit {
+                    return false;
+                }
+                flow.lines.push(vec![]);
+                *x = 0;
+            }
+            flow.lines.last_mut().unwrap().push(Run {
+                x: *x,
+                text: vec![],
+                width,
+                style,
+                sample: None,
+            });
+            *x += width;
+            return true;
+        }
         let dc = self.dc.raw();
         let _font = unsafe { Selection::select(dc, self.faces.font(style)) };
         let mut chars = text.encode_utf16().peekable();

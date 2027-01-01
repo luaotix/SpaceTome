@@ -25,21 +25,28 @@ pub(super) fn colors(s: Style, fallback: u32, paper: u32) -> (u32, Option<u32>) 
 }
 
 impl Canvas {
-    pub(super) fn kind(&self, b: B, kind: Kind) {
+    pub(super) fn kind(&self, b: B, kind: Kind, markdown: bool) {
         if self.dc == 0 {
             return;
         }
-        let role = match kind {
-            Kind::Text => TEAL,
-            Kind::Rich => AMBER,
-            Kind::Image => LINK,
-            Kind::Link => TEAL,
-            Kind::Files => AMBER,
+        let role = if markdown {
+            LINK
+        } else {
+            match kind {
+                Kind::Text => TEAL,
+                Kind::Rich => AMBER,
+                Kind::Image => LINK,
+                Kind::Link => TEAL,
+                Kind::Files => AMBER,
+            }
         };
         self.rect(b, role, 6);
-        self.kind_mark(b, kind, contrast_pole(self.tone(role)));
+        self.draw_mark(b, kind, contrast_pole(self.tone(role)), markdown);
     }
     pub(super) fn kind_mark(&self, b: B, kind: Kind, ink: u32) {
+        self.draw_mark(b, kind, ink, false);
+    }
+    fn draw_mark(&self, b: B, kind: Kind, ink: u32, markdown: bool) {
         if self.dc == 0 {
             return;
         }
@@ -58,6 +65,18 @@ impl Canvas {
             let line = |a, b, c, d| {
                 gp::GdipDrawLine(dc, pen, x(a), y(b), x(c), y(d));
             };
+            if markdown {
+                // M and a down arrow, scaled with the other content badges.
+                gp::GdipSetPenWidth(pen, 2.2 * k);
+                line(4., 17.5, 4., 6.5);
+                line(4., 6.5, 8.25, 12.5);
+                line(8.25, 12.5, 12.5, 6.5);
+                line(12.5, 6.5, 12.5, 17.5);
+                line(18., 6.5, 18., 16.5);
+                line(15., 13.5, 18., 17.);
+                line(18., 17., 21., 13.5);
+                return;
+            }
             match kind {
                 Kind::Text => {
                     gp::GdipSetPenWidth(pen, 2.35 * k);

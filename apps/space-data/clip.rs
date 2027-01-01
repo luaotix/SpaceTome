@@ -71,6 +71,8 @@ pub async fn serve(
 
 pub(crate) mod backup;
 mod collection;
+mod history;
+pub(crate) mod ordering;
 mod packed;
 pub(crate) mod restore;
 pub(crate) mod retention;
@@ -133,6 +135,7 @@ impl Archive {
         if version < 3 {
             t.execute_batch(include_str!("clip/slots.sql"))?;
         }
+        t.execute_batch(include_str!("clip/ordering.sql"))?;
         Ok(())
     }
     fn new(mut db: Connection) -> Result<Self> {
@@ -144,7 +147,7 @@ impl Archive {
             "PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
         )?;
         let version = Self::schema_version(&db)?;
-        if version < 3 {
+        if version < 3 || !ordering::present(&db)? {
             let t = db.transaction()?;
             Self::upgrade(&t, version)?;
             t.commit()?;
@@ -165,8 +168,9 @@ impl Archive {
                 entry,
                 digest,
                 slot,
+                policy,
             } => Ok((
-                Reply::Saved(self.save(entry, &digest, slot, parts)?),
+                Reply::Saved(self.capture(entry, &digest, slot, parts, policy)?),
                 vec![],
             )),
             Command::Read(pick) => self.read(pick),
@@ -185,6 +189,7 @@ impl Archive {
                 let collection = matches!(
                     &edit,
                     Edit::Label(..)
+                        | Edit::ReorderLabel { .. }
                         | Edit::DropLabel(_)
                         | Edit::Phrase { .. }
                         | Edit::Tag(..)
@@ -192,7 +197,8 @@ impl Archive {
                         | Edit::CollectNew(..)
                         | Edit::Star(..)
                         | Edit::Mark(..)
-                ) || matches!(&edit,Edit::Remove(_,s) if s.collection());
+                ) || matches!(&edit,Edit::Remove(_,s) if s.collection())
+                    || matches!(&edit,Edit::Reorder{view,..} if view.shelf.collection());
                 ensure!(!self.import_failed || !collection, "旧文匣读取失败");
                 let t = self
                     .db
@@ -215,6 +221,28 @@ impl Archive {
                     Edit::Collect(ids, target) => collection::collect(&t, &ids, &target)?,
                     Edit::Remove(ids, shelf) => collection::remove(&t, &ids, &shelf)?,
                     Edit::Used(id) => Self::used(&t, &[id])?,
+                    Edit::Copied(id, policy) => {
+                        Self::used(&t, &[id])?;
+                        result = history::copied(&t, id, policy)?;
+                    }
+                    Edit::Promote(id) => {
+                        history::promote(&t, id)?;
+                        result = id;
+                    }
+                    Edit::Reorder {
+                        view,
+                        ids,
+                        target,
+                        after,
+                    } => {
+                        let reply = if view.shelf.collection() {
+                            ordering::reorder(&t, &view, &ids, target, after)?
+                        } else {
+                            history::reorder(&t, &view, &ids, target, after)?
+                        };
+                        t.commit()?;
+                        return Ok((reply, vec![]));
+                    }
                     Edit::UsedMany(ids) => Self::used(&t, &ids)?,
                     Edit::Mark(id, on) => {
                         ensure!(
@@ -223,6 +251,9 @@ impl Archive {
                                 params![id, on]
                             )? == 1
                         );
+                    }
+                    Edit::ReorderLabel { id, target, after } => {
+                        ordering::labels(&t, id, target, after)?
                     }
                     Edit::Label(id, name) => result = collection::label(&t, id, &name)?,
                     Edit::DropLabel(id) => {
@@ -317,7 +348,18 @@ impl Archive {
         }
         Ok(())
     }
-    fn save(&mut self, e: Entry, digest: &[u8; 32], slot: u8, mut parts: Parts) -> Result<i64> {
+    #[cfg(test)]
+    fn save(&mut self, e: Entry, digest: &[u8; 32], slot: u8, parts: Parts) -> Result<i64> {
+        self.capture(e, digest, slot, parts, HistoryPolicy::default())
+    }
+    fn capture(
+        &mut self,
+        e: Entry,
+        digest: &[u8; 32],
+        slot: u8,
+        mut parts: Parts,
+        policy: HistoryPolicy,
+    ) -> Result<i64> {
         ensure!(
             e.body.len() <= MAX_TEXT
                 && e.source.len() <= 1024
@@ -344,11 +386,12 @@ impl Archive {
         let t = self
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let existing: Option<i64> = t
-            .query_row("SELECT id FROM items WHERE digest=?", [digest], |r| {
-                r.get(0)
-            })
-            .optional()?;
+        let separate = slot == 0 && !policy.deduplicate;
+        let existing = if separate {
+            None
+        } else {
+            history::matching(&t, digest)?
+        };
         let recent = if slot == 0 {
             t.query_row("SELECT coalesce(max(recent),0)+1 FROM items", [], |r| {
                 r.get::<_, i64>(0)
@@ -356,24 +399,24 @@ impl Archive {
         } else {
             0
         };
+        // An ownerless browser flush is not a user copy, even with duplicates enabled.
+        if slot == 0 && e.source == "未知来源" && history::is_echo(&t, digest, recent - 1)? {
+            return Ok(0);
+        }
         let id = if let Some(id) = existing {
             if slot == 0 {
-                let changed=t.execute(
-                    // A browser can flush delayed formats as its clipboard owner
-                    // exits. An identical ownerless echo must not erase the
-                    // original source or count as another user copy.
-                    "UPDATE items SET recent=?1,stamp=?2,source=?3,copies=copies+1
-                     WHERE id=?4 AND NOT (?3='未知来源' AND recent=?1-1 AND recent>0 AND source<>'未知来源')",
-                    params![recent, e.stamp, e.source, id],
+                t.execute(
+                    "UPDATE items SET recent=CASE WHEN ?5 OR recent=0 THEN ?1 ELSE recent END,
+                     stamp=?2,source=?3,copies=copies+1 WHERE id=?4",
+                    params![recent, e.stamp, e.source, id, policy.promote_on_copy],
                 )?;
-                if changed == 0 {
-                    return Ok(0);
-                }
             }
             id
         } else {
-            t.execute("INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-                params![digest,e.stamp,e.source,stored_kind as u8,e.title,e.link,e.width,e.height,size,thumb,recent])?;
+            t.execute("INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent)
+                VALUES(CASE WHEN ?12 THEN CAST(?1||randomblob(16) AS BLOB) ELSE ?1 END,
+                    ?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![digest,e.stamp,e.source,stored_kind as u8,e.title,e.link,e.width,e.height,size,thumb,recent,separate])?;
             let id = t.last_insert_rowid();
             t.execute(
                 "INSERT INTO finder(rowid,body) VALUES(?1,?2)",
@@ -549,7 +592,7 @@ impl Archive {
             .query_row("SELECT body FROM finder WHERE rowid=?", [id], |r| r.get(0))?;
         Ok((Reply::Item(e), parts))
     }
-    fn filter(q: &Query) -> Result<(String, Vec<Value>, &'static str)> {
+    fn filter(q: &Query) -> Result<(String, Vec<Value>, String)> {
         let mut args = Vec::<Value>::new();
         let mut cond = match q.shelf {
             Shelf::History => "recent>0".to_owned(),
@@ -603,7 +646,7 @@ impl Archive {
             vec![term]
         };
         for term in tokens {
-            let search = if term.chars().count() >= 3 {
+            let mut search = if term.chars().count() >= 3 {
                 args.push(format!("\"{}\"", term.replace('"', "\"\"")).into());
                 "id IN(SELECT rowid FROM finder WHERE finder MATCH ?)".to_owned()
             } else {
@@ -625,6 +668,10 @@ impl Archive {
                     format!("EXISTS(SELECT 1 FROM finder WHERE rowid=items.id AND {body})")
                 }
             };
+            if source_label(NOTES_SOURCE).contains(term) {
+                search.push_str(" OR source=? COLLATE NOCASE");
+                args.push(NOTES_SOURCE.to_owned().into());
+            }
             cond.push_str(&format!(" AND ({search}
                 OR instr(lower(title),lower(?))>0 OR instr(lower(source),lower(?))>0
                 OR instr(lower(link),lower(?))>0
@@ -633,22 +680,26 @@ impl Archive {
             args.extend(std::iter::repeat_n(Value::Text(term.to_owned()), 5));
         }
         let order = if q.shelf == Shelf::Slots {
-            "(SELECT min(position) FROM slots WHERE item=items.id)"
+            "(SELECT min(position) FROM slots WHERE item=items.id)".to_owned()
         } else if q.shelf.collection() {
-            "(SELECT important FROM favorite_meta WHERE item=items.id) DESC,(SELECT position FROM favorite_meta WHERE item=items.id) DESC,id DESC"
+            ordering::order(&q.shelf)?
         } else {
-            "recent DESC,stamp DESC,id DESC"
+            "recent DESC,stamp DESC,id DESC".to_owned()
         };
         Ok((cond, args, order))
     }
-    fn selection(&self, q: Query, ends: Option<(i64, i64)>) -> Result<(Reply, Parts)> {
-        let (cond, args, order) = Self::filter(&q)?;
-        let mut stmt = self.db.prepare(&format!(
+    fn ordered_ids(db: &Connection, q: &Query) -> Result<Vec<i64>> {
+        let (cond, args, order) = Self::filter(q)?;
+        let mut stmt = db.prepare(&format!(
             "SELECT id FROM items WHERE {cond} ORDER BY {order}"
         ))?;
-        let mut ids: Vec<i64> = stmt
+        let ids = stmt
             .query_map(rusqlite::params_from_iter(&args), |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+    fn selection(&self, q: Query, ends: Option<(i64, i64)>) -> Result<(Reply, Parts)> {
+        let mut ids = Self::ordered_ids(&self.db, &q)?;
         if let Some((a, b)) = ends {
             let first = ids.iter().position(|i| *i == a).context("选择已变化")?;
             let last = ids.iter().position(|i| *i == b).context("选择已变化")?;
@@ -931,6 +982,39 @@ mod tests {
         save(&mut a, 1, 0);
         assert_eq!(a.meta(id).unwrap().copies, 2);
     }
+    #[test]
+    fn source_search_accepts_both_the_visible_name_and_the_original_key() -> Result<()> {
+        let mut archive = fixture();
+        save(&mut archive, 1, 0);
+        let id = archive.save(
+            Entry {
+                source: "SpaceNotes".into(),
+                body: "海风".into(),
+                ..Default::default()
+            },
+            &[2; 32],
+            0,
+            vec![("CF_UNICODETEXT".into(), vec![2, 0])],
+        )?;
+        for term in ["便笺", "笺", "spacenotes"] {
+            let q = Query {
+                term: term.into(),
+                ..Default::default()
+            };
+            let (Reply::Selected(ids), _) = archive.selection(q.clone(), None)? else {
+                unreachable!()
+            };
+            let (Reply::Page(page), _) = archive.list(q)? else {
+                unreachable!()
+            };
+            assert_eq!(ids, [id]);
+            assert_eq!(page.total, 1);
+            assert_eq!(page.items[0].source, "SpaceNotes");
+            assert_eq!(source_label(&page.items[0].source), "便笺");
+        }
+        Ok(())
+    }
+
     #[test]
     fn search_counts_and_thumbnails_follow_the_same_page_as_range_selection() -> Result<()> {
         let mut archive = fixture();

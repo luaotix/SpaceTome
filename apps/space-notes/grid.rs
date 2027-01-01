@@ -5,30 +5,7 @@ use space_platform::clipboard::Opened;
 use std::{collections::HashMap, rc::Rc};
 use windows_sys::Win32::System::DataExchange::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Align {
-    Left,
-    Center,
-    Right,
-}
-
-#[derive(Debug)]
-struct Cell {
-    at: i32,
-    value: String,
-}
-#[derive(Debug)]
-struct Source {
-    start: i32,
-    end: i32,
-    cells: Vec<Cell>,
-    pipes: Vec<usize>,
-}
-#[derive(Debug)]
-struct Table {
-    columns: Vec<Align>,
-    lines: Vec<Source>,
-}
+use space_core::markdown::table::{self, code_end, Align, Table};
 
 #[derive(Default, Debug)]
 pub struct Tables {
@@ -52,175 +29,10 @@ pub struct SourceRow<'a> {
     pub pipes: &'a [usize],
 }
 
-fn run(bytes: &[u8], i: usize) -> usize {
-    bytes[i..].iter().take_while(|&&b| b == bytes[i]).count()
-}
-fn code_end(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
-    let n = run(bytes, start);
-    let mut j = start + n;
-    while j < bytes.len() {
-        if bytes[j] != b'`' {
-            j += 1;
-            continue;
-        }
-        let len = run(bytes, j);
-        if len == n {
-            return Some((j, n));
-        }
-        j += len;
-    }
-    None
-}
-
-// Accept optional outer delimiters and escaped pipes. A literal pipe inside
-// matched backticks is not a column boundary, even for multi-backtick spans.
-fn split(line: &str, start: i32) -> Option<Source> {
-    if !line.contains('|') {
-        return None;
-    }
-    let bytes = line.as_bytes();
-    let mut pipes = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\\' => i += 2,
-            b'`' => i = code_end(bytes, i).map_or_else(|| i + run(bytes, i), |(j, n)| j + n),
-            b'|' => {
-                pipes.push(i);
-                if pipes.len() > 129 {
-                    return None;
-                }
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-    let first = *pipes.first()?;
-    let last = *pipes.last()?;
-    let mut pos = if line[..first].trim().is_empty() {
-        first + 1
-    } else {
-        0
-    };
-    let end = if last >= pos && line[last + 1..].trim().is_empty() {
-        last
-    } else {
-        line.len()
-    };
-    if pos == end && first == last {
-        return None;
-    }
-    let mut cells = Vec::new();
-    let mut index = start + line[..pos].encode_utf16().count() as i32;
-    for &p in pipes.iter().chain(std::iter::once(&end)) {
-        if p < pos || p > end {
-            continue;
-        }
-        let raw = &line[pos..p];
-        let lead = raw.len() - raw.trim_start().len();
-        let at = index + raw[..lead].encode_utf16().count() as i32;
-        cells.push(Cell {
-            at,
-            value: raw.trim().replace("\\|", "|"),
-        });
-        index += raw.encode_utf16().count() as i32 + 1;
-        pos = p + 1;
-    }
-    if cells.is_empty() {
-        return None;
-    }
-    let mut before = 0;
-    let mut units = 0;
-    for pipe in &mut pipes {
-        units += line[before..*pipe].encode_utf16().count();
-        before = *pipe;
-        *pipe = units;
-    }
-    Some(Source {
-        start,
-        end: start + line.encode_utf16().count() as i32,
-        cells,
-        pipes,
-    })
-}
-
-fn alignment(cell: &Cell) -> Option<Align> {
-    let value = &cell.value;
-    let mid = value.strip_prefix(':').unwrap_or(value);
-    let mid = mid.strip_suffix(':').unwrap_or(mid);
-    if mid.is_empty() || !mid.bytes().all(|b| b == b'-') {
-        return None;
-    }
-    Some(if value.ends_with(':') {
-        if value.starts_with(':') {
-            Align::Center
-        } else {
-            Align::Right
-        }
-    } else {
-        Align::Left
-    })
-}
-
 impl Tables {
     pub fn parse(source: &str) -> Self {
-        let mut blocks = Vec::new();
-        if !source.contains('|') {
-            return Self::default();
-        }
-        let mut lines = Vec::new();
-        let mut offset = 0;
-        let mut fence = None;
-        for line in source.split('\n') {
-            let raw = line.trim_start();
-            let bytes = raw.as_bytes();
-            let delim = matches!(bytes.first(), Some(b'`' | b'~')) && run(bytes, 0) >= 3;
-            let row = if let Some((marker, count)) = fence {
-                if delim
-                    && bytes[0] == marker
-                    && run(bytes, 0) >= count
-                    && raw[run(bytes, 0)..].trim().is_empty()
-                {
-                    fence = None
-                }
-                None
-            } else if delim {
-                fence = Some((bytes[0], run(bytes, 0)));
-                None
-            } else {
-                split(line, offset)
-            };
-            offset += line.encode_utf16().count() as i32 + 1;
-            lines.push(row);
-        }
-        let mut i = 0;
-        while i + 1 < lines.len() {
-            let (Some(header), Some(sep)) = (&lines[i], &lines[i + 1]) else {
-                i += 1;
-                continue;
-            };
-            let n = header.cells.len();
-            if n != sep.cells.len() {
-                i += 1;
-                continue;
-            }
-            let Some(columns) = sep.cells.iter().map(alignment).collect::<Option<Vec<_>>>() else {
-                i += 1;
-                continue;
-            };
-            let mut rows = vec![lines[i].take().unwrap(), lines[i + 1].take().unwrap()];
-            i += 2;
-            while i < lines.len() && lines[i].as_ref().is_some_and(|r| r.cells.len() <= n) {
-                rows.push(lines[i].take().unwrap());
-                i += 1;
-            }
-            blocks.push(Table {
-                columns,
-                lines: rows,
-            });
-        }
         Self {
-            blocks,
+            blocks: table::parse(source),
             ..Self::default()
         }
     }
@@ -756,7 +568,11 @@ fn word(unit: u16) -> bool {
     unit <= 127 && (unit as u8).is_ascii_alphanumeric()
 }
 
-impl Table {
+trait Measure {
+    unsafe fn measure(&self, fonts: &Fonts, key: Key) -> Option<Painted>;
+}
+
+impl Measure for Table {
     unsafe fn measure(&self, fonts: &Fonts, key: Key) -> Option<Painted> {
         let minimum = key.px(48);
         let limit = key.width - key.px(6);

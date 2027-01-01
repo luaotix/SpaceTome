@@ -125,7 +125,12 @@ impl State {
             c.rect(B(x + 14, y, w - 28, 1), RULE, 0);
             c.text(
                 B(x + 18, y + 4, w - 108, 34),
-                &format!("{}–{} / {}", m.top + 1, m.top + capacity, m.rows.len()),
+                &format!(
+                    "{}–{} / {}",
+                    grouped(m.top + 1),
+                    grouped(m.top + capacity),
+                    grouped(m.rows.len())
+                ),
                 12,
                 MUTED,
                 false,

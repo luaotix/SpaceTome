@@ -1,5 +1,6 @@
 //! Reconstruct only the requested shelf. Rebuilding the index avoids copying
 //! unrelated content in FTS shadow tables, free pages, journals or old rows.
+use super::ordering;
 use crate::{db, paths};
 use anyhow::{ensure, Result};
 use rusqlite::{params_from_iter, Connection};
@@ -9,6 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const LABEL_ORDER: &str = "SELECT label,position FROM favorite_label_order ORDER BY label";
+const ITEM_ORDER: &str = "SELECT shelf,item,position FROM favorite_order ORDER BY shelf,item";
 pub const NAME: &str = "SpaceData.Clipboard.db";
 pub fn source(profile: &Path) -> Result<PathBuf> {
     let dir = paths::at(profile, &["Data", "SpaceData"])?;
@@ -100,6 +103,12 @@ fn change_stamp(
             feed("SELECT id,position,name FROM favorite_labels ORDER BY id")?;
             feed("SELECT item,manual,important,position FROM favorite_meta ORDER BY item")?;
             feed("SELECT item,label FROM favorite_links ORDER BY item,label")?;
+            if ordering::present(input)? && input.prepare(
+                "SELECT 1 FROM favorite_order UNION ALL SELECT 1 FROM favorite_label_order LIMIT 1"
+            )?.exists([])? {
+                feed(LABEL_ORDER)?;
+                feed(ITEM_ORDER)?;
+            }
             feed("SELECT rowid,body FROM finder WHERE rowid IN (SELECT item FROM favorite_meta WHERE manual=1) ORDER BY rowid")?;
         }
         _ => unreachable!(),
@@ -141,6 +150,7 @@ pub fn project(
     output.execute_batch(include_str!("../clip.sql"))?;
     output.execute_batch(include_str!("collection.sql"))?;
     output.execute_batch(include_str!("slots.sql"))?;
+    output.execute_batch(include_str!("ordering.sql"))?;
     let ids = format!("SELECT id FROM items WHERE {filter}");
     let count = copy(
         &input,
@@ -195,6 +205,10 @@ pub fn project(
                 "SELECT item,label FROM favorite_links ORDER BY item,label",
                 "favorite_links",
             )?;
+            if ordering::present(&input)? {
+                copy(&input, &output, LABEL_ORDER, "favorite_label_order")?;
+                copy(&input, &output, ITEM_ORDER, "favorite_order")?;
+            }
         }
         Scope::History => {
             copy(
@@ -226,6 +240,13 @@ pub fn project(
     Ok(Some(stamp))
 }
 pub fn verify(db: &Connection, scope: Scope) -> Result<()> {
+    if ordering::present(db)? {
+        ensure!(!db.prepare("SELECT 1 FROM favorite_order o WHERE
+            (shelf>0 AND NOT EXISTS (SELECT 1 FROM favorite_links f WHERE f.item=o.item AND f.label=o.shelf))
+            OR (shelf=-1 AND NOT EXISTS (SELECT 1 FROM favorite_meta m WHERE m.item=o.item AND m.important=1))
+            OR (shelf=-2 AND EXISTS (SELECT 1 FROM favorite_links f WHERE f.item=o.item))")?.exists([])?,
+            "文匣顺序与分组不一致");
+    }
     let forbidden=match scope {
         Scope::Wenxia=>"SELECT 1 FROM items WHERE recent<>0 OR starred<>1
             UNION ALL SELECT 1 FROM slots UNION ALL SELECT 1 FROM tags",

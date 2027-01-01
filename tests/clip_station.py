@@ -94,7 +94,7 @@ def post_key(view, vk, *, ctrl=False, target=None, shift=False, repeat=False, al
                 _check(attach(tid, thread, False))
 
 
-def preview_wheel(view, step, *, switch=False):
+def preview_wheel(view, step, *, switch=False, alt_first=False):
     """Ctrl+wheel for the noninteractive host. Never inject system input."""
     attach = _api(u, "AttachThreadInput", w.BOOL, w.DWORD, w.DWORD, w.BOOL)
     tid = c.WinDLL("kernel32").GetCurrentThreadId()
@@ -102,11 +102,22 @@ def preview_wheel(view, step, *, switch=False):
     _check(attach(tid, thread, True))
     try:
         keys = (c.c_ubyte * 256)()
-        keys[17] = keys[162] = 128
         if switch:
             keys[18] = keys[164] = 128
+        if alt_first:
+            assert switch
+            _check(u.SetKeyboardState(keys))
+            _check(post(view, 0x104, 18, 0x20000001))
+            time.sleep(.1)
+        keys[17] = keys[162] = 128
         _check(u.SetKeyboardState(keys))
         send(view, 0x20a, ((round(120 * step) & 0xffff) << 16) | 8, 0)
+        if alt_first:
+            # Release Ctrl before Alt. A tap armed on Alt down must be
+            # cancelled by the wheel, even with no modifiers left on Alt up.
+            _check(u.SetKeyboardState((c.c_ubyte * 256)()))
+            _check(post(view, 0x105, 18, 0xe0000001))
+            time.sleep(.14)
     finally:
         _check(u.SetKeyboardState((c.c_ubyte * 256)()))
         _check(attach(tid, thread, False))
@@ -602,7 +613,89 @@ def exercise():
         hit(28)
         wait(lambda: selected()==rows[0]['text'].replace('\r\n','\n'),'starred phrase')
         no_source()
+        # A click still enters the group. Only a real drag moves it, including
+        # when it is a built-in label. Fixed navigation rows are never targets.
         hit(21,3)
+        wait(lambda:metric(view,99)==91 and metric(view,93,1),"two writing cards")
+        initial=[g["id"] for g in indexed()]
+        seed=board.seq()
+        def label_order(order):
+            return ([metric(view,98,i)&0xffffffff for i in range(len(order))]==order
+                    and [g["id"] for g in indexed()]==order)
+        def lift(start,end):
+            send(view,0x200,0,start)
+            send(view,0x201,1,start)
+            send(view,0x200,1,end)
+            assert metric(view,95)
+        def release(end):
+            send(view,0x202,0,end)
+            assert not any(metric(view,n) for n in (89,90,95,96))
+        def move_group(i,j,order,frame=None):
+            start=point_for(view,21,i)
+            end=point_for(view,21,j)
+            lift(start,end)
+            assert metric(view,96)==(1 if j<i else 2) and not metric(view,89)
+            if frame:
+                snap(frame)
+            release(end)
+            wait(lambda:label_order(order),("visible and indexed group order",order))
+        for fixed in (28,29):
+            end=point_for(view,fixed)
+            lift(point_for(view,21,3),end)
+            assert not metric(view,96)
+            release(end)
+        end=point_for(view,21,0)
+        lift(point_for(view,21,3),end)
+        assert metric(view,96)==1
+        send(view,0x1f,0,0)
+        release(end)
+        assert not query("SELECT * FROM favorite_label_order") and label_order(initial)
+        transposed=[91,*initial[:3]]
+        move_group(3,0,transposed,"clip-group-drag.png")
+        move_group(1,3,[91,27,63,initial[0]])
+        move_group(3,1,transposed)
+        move_group(0,3,initial)
+        assert metric(view,99)==91 and badge_file.read_bytes()==initial_badges
+        assert board.seq()==seed and metric(view,97)==0
+        # Fit two real labels and keep the pointer at the lower edge. The
+        # timer must stop at the last label even before the button is released.
+        fit(width,645)
+        assert metric(view,21,1) and not metric(view,21,2)
+        end=point_for(view,21,1)+(round(s*10)<<16)
+        lift(point_for(view,21,0),end)
+        assert metric(view,90)
+        wait(lambda:metric(view,97)==2 and not metric(view,90),"last label reached")
+        assert metric(view,96)==2
+        send(view,0x1f,0,0)
+        release(end)
+        fit(width,height)
+        assert not metric(view,97) and label_order(initial) and metric(view,99)==91
+        print("PASS fixed views, auto-scroll, cancel and move built-in/custom labels without navigation, clipboard or badge changes")
+
+        # Move the lower card above the starred one by its body, then drag
+        # its timestamp down. Neither move can change a star or membership.
+        pinned,plain_id=metric(view,93),metric(view,93,1)
+        assert pinned==before_fav[0][0] and pinned!=plain_id
+        def writing_order(first,second):
+            return metric(view,99)==91 and [metric(view,93,i) for i in range(2)]==[first,second]
+        end=point_for(view,91,0)
+        lift(point_for(view,20,1),end)
+        assert metric(view,89)==1 and not metric(view,96)
+        snap("clip-wenxia-drag.png")
+        release(end)
+        wait(lambda:writing_order(plain_id,pinned) and metric(view,0)==plain_id,"drop over starred card")
+        hit(27)
+        wait(lambda:not metric(view,99) and metric(view,93)==pinned,"independent Wenxia order")
+        hit(21,3)
+        wait(lambda:writing_order(plain_id,pinned),"manual order on group re-entry")
+        end=(point_for(view,91,1)&65535)|(((metric(view,92)>>16)-round(s*32))<<16)
+        lift(point_for(view,91,0),end)
+        assert metric(view,89)==2
+        release(end)
+        wait(lambda:writing_order(pinned,plain_id) and metric(view,0)==plain_id,"move by time without a grip")
+        assert favorite_state()==before_fav and query("SELECT * FROM favorite_links ORDER BY item,label")==links
+        assert board.seq()==seed and not count()
+        print("PASS body and timestamp reorder the shared writing cards across a star only inside their own group")
         search('小满 写作')
         wait(lambda:selected()==rows[1]['text'],'label and phrase selection')
         no_source()
@@ -819,6 +912,12 @@ def exercise():
         send(view,0x201,1,point_for(view,20))
         destination=point_for(view,21,4)
         send(view,0x200,1,destination)
+        snap('clip-drag-to-group.png')
+        key(27)
+        send(view,0x202,0,destination)
+        assert visible(view) and query("select count(*) from favorite_links f join favorite_labels l on l.id=f.label where l.name='写作素材'")==[(0,)]
+        send(view,0x201,1,point_for(view,20))
+        send(view,0x200,1,destination)
         send(view,0x202,0,destination)
         wait(lambda:query("select count(*) from favorite_links f join favorite_labels l on l.id=f.label where l.name='写作素材'")==[(1,)],'internal drop into collection')
         assert before==board.seq()
@@ -889,6 +988,23 @@ def exercise():
         time.sleep(.11)
         assert not visible(peek)
         wait(lambda:visible(peek),'delayed image preview')
+        # A source chip used to move out from under a stationary pointer,
+        # and alternating hits on it and the body restarted this preview.
+        image_id=metric(view,0)
+        preview_wheel(view,1)
+        wait(lambda:metric(view,5)==110 and not metric(view,59),'zoom hover preview')
+        chip=point_for(view,36)
+        body=point_for(view,20)
+        title_point=point_for(view,91)
+        action=point_for(view,38)
+        for p in [chip]*16+[title_point,action,body,chip]*8:
+            send(view,0x200,0,p)
+            assert metric(view,36)==chip and metric(view,38)==action and metric(view,91)==title_point
+            assert bool(metric(view,94))==(p==chip)
+            assert visible(peek) and metric(view,88)==image_id and metric(view,5)==110
+        send(view,0x200,0,title_point)
+        snap('clip-header-stable.png')
+        print('PASS 48 stationary and cross-control moves keep source, timestamp, toolbar and zoomed image stable')
         send(view,0x2a3,0,0)
         wait(lambda:not visible(peek),'leave cancels hover')
         print('PASS in-window group drop, delayed preview, no activation, Escape and mouse leave')
@@ -921,6 +1037,15 @@ def exercise():
         fit(470,600)
         assert metric(view,1)==52 and prefs()['sidebar']==148
         snap("clip-narrow.png")
+        narrow_chip=point_for(view,36)
+        send(view,0x200,0,narrow_chip)
+        more=point_for(view,42)
+        for _ in range(12):
+            send(view,0x200,0,narrow_chip)
+            assert metric(view,94) and metric(view,36)==narrow_chip and metric(view,42)==more
+        snap("clip-narrow-hover.png")
+        send(view,0x2a3,0,0)
+        print('PASS stationary source and toolbar on a compact image card before and during hover')
         def rail():
             # Compare screen pixels, not just logical width. The old picker
             # fitted the whole window to 760x560, moving both hit targets.
@@ -1029,6 +1154,13 @@ def exercise():
         time.sleep(.48)
         assert count()==10 and metric(view,68)==list_generation
         print('PASS one list request per multi-format file copy and none for reusing the image')
+        hit(23)
+        hit(70)
+        assert prefs()['history']==dict(deduplicate=True,promote_on_copy=True)
+        snap('clip-history-order.png')
+        hit(72)
+        assert prefs()['history']==dict(deduplicate=True,promote_on_copy=False)
+        key(27)
         # Native list stays searchable, even if one original has since gone.
         hit(32,3)
         path_text=str(path)+'\r\n'+str(work/'prepared')
@@ -1175,7 +1307,7 @@ def exercise():
         width,height=round(r.right/s),round(r.bottom/s)
         a=176 if width<1010 else 198
         hit(23)
-        click(76,327)
+        hit(73)
         line=min(max((height-304)//7,36),58)
         def bind(row):
             click(a+135,218+(row+.5)*line)
@@ -1238,7 +1370,7 @@ def exercise():
         wait(lambda:prefs()['keys'][1]=={'mods':5,'vk':49},'save number prefix',2)
         click(width-55,prefix+line/2)
         wait(lambda:prefs()==state,'reset number prefix',2)
-        click(76,371)
+        hit(57)
         snap('clip-slots.png')
         click(width-82,116)
         key(27)
@@ -1266,6 +1398,21 @@ def exercise():
         ready("kaomoji","category")
         assert count()==6
         print("PASS dedicated panel bindings switch inside clip after pause")
+        # A shortcut/search result identifies a group by its persistent ID,
+        # even after a move from the sidebar of a different tool.
+        baseline=[g["id"] for g in indexed()]
+        assert baseline[3]==91
+        moved=[91,*baseline[:3],*baseline[4:]]
+        move_group(3,0,moved)
+        ready("kaomoji","category")
+        _check(post(view,0x10,0,0))
+        wait(lambda:not visible(view),'hide before reorganized group search')
+        open_result("写作")
+        wait(lambda:visible(view) and not visible(panel) and metric(view,99)==91 and
+             metric(view,8)==2 and metric(view,93)==pinned,"open moved label from main panel")
+        move_group(0,3,baseline)
+        assert metric(view,99)==91 and metric(view,93)==pinned
+        print("PASS launcher search opens the same writing group by ID after a move from another tool")
         # The launcher can also jump directly to each tool while paused.
         for label,glyph,tab in [("表情","😀","emoji"),("颜文字",None,"kaomoji"),("符号","，","symbols")]:
             _check(post(view,0x10,0,0))
@@ -1508,6 +1655,13 @@ def exercise():
         assert query("pragma quick_check")==[("ok",)]
         print('PASS search, exact HTML/RTF replay, privacy exclusion, paused capture, reopen, quick_check')
 
+        # Leave a non-default order on disk for the next process. Moving the
+        # group while reading history must preserve that history selection.
+        previous=[g["id"] for g in indexed()]
+        changed=[previous[1],previous[0],*previous[2:]]
+        focused=metric(view,0)
+        move_group(0,1,changed)
+        assert metric(view,0)==focused and not metric(view,99)
         # Exercise both bounds and reload from disk in a fresh process. Do
         # not let the client's font cache masquerade as a saved preference.
         key(0xbc,ctrl=True)
@@ -1539,6 +1693,8 @@ def exercise():
         assert activity()==stats
         print('PASS matching footer and daily rollups, no content, no changes on preview, disabled interval or restart')
         assert indexed()[5]["id"]==saved_group and styles()["badges"][str(saved_group)]==dict(color=9,icon=0)
+        wait(lambda:label_order(changed),"manual label order survives host and service restart")
+        move_group(1,0,previous)
         assert [g["name"] for g in indexed()]==["提示词","通用","网址","写作","写作素材","例句"]
         print('PASS keyboard-selected group icon and stable labels survive restart')
         print('PASS size limits, independent font sizes and shortcuts persist across host restart')
@@ -1720,7 +1876,9 @@ def exercise():
         send(view,0x6,0,0)
         _check(post(host,0x8001,190,0))
         panel=wait(lambda:window('SpaceTome.Launcher'),'restarted launcher')
-        wait(lambda:visible(panel),'launcher shown')
+        # ShowWindow precedes publication of the actual layout after restart.
+        panel_width=wait(lambda:visible(panel) and launcher('Generation') and launcher('LogicalWidth'),
+                         'restarted launcher layout ready')
         def press(x,y,width=896):
             box=w.RECT()
             _check(get_rect(panel,c.byref(box)))
@@ -1728,7 +1886,6 @@ def exercise():
             _check(post(panel,0x201,1,pos))
             _check(post(panel,0x202,0,pos))
             time.sleep(.12)
-        panel_width=launcher('LogicalWidth')
         press(panel_width-46,44,panel_width)
         wait(lambda:launcher('Dashboard'),'settings from header')
         press(91,645)
@@ -1907,19 +2064,19 @@ def exercise():
         # make an otherwise pending aggregate visible.
         wait(lambda:recorded_copies(activity())==before+3,'pre-color baseline')
         def copies():
-            return sum(sum(d["apps"]["spacetome"]["copies"]) for d in activity().values() if "spacetome" in d["apps"])
+            return sum(sum(d["apps"]["调色"]["copies"]) for d in activity().values() if "调色" in d["apps"])
         source_before=copies()
         def observed_color():
             return query("SELECT source,copies FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 1")
         color=copy_color(258,85)
         assert re.fullmatch('#[0-9a-fA-F]{6}',color)
-        wait(lambda:count()==initial+1 and latest()[1]==color and observed_color()==[('SpaceTome',1)],
+        wait(lambda:count()==initial+1 and latest()[1]==color and observed_color()==[('调色',1)],
              'first native color registered with source')
         for _ in range(5):
             assert copy_color(258,85)==color
-        wait(lambda:observed_color()==[('SpaceTome',6)],'all repeated color clicks')
+        wait(lambda:observed_color()==[('调色',6)],'all repeated color clicks')
         time.sleep(.5)
-        assert count()==initial+1 and observed_color()==[('SpaceTome',6)]
+        assert count()==initial+1 and observed_color()==[('调色',6)]
         _check(post(studio,0x10,0,0))
         wait(lambda:not visible(studio),'studio closed')
         print('PASS SpaceColor copies enter history once per click')
@@ -2001,6 +2158,147 @@ def exercise():
         key(27)
         search('远山行记')
         wait(lambda:metric(view,8)==52 and selected()=='远山行记 51','filtered list')
+        def scroll_drag(hwnd, axis, active, fraction):
+            origin=wait(lambda:metric(view,axis),'scrollbar has a thumb')
+            rect=w.RECT()
+            _check(get_rect(hwnd,c.byref(rect)))
+            end=(origin&65535)|(round(rect.bottom*fraction)<<16)
+            send(hwnd,0x200,0,origin)
+            send(hwnd,0x201,1,origin)
+            assert metric(view,active), 'press captured the thumb'
+            send(hwnd,0x200,1,end)
+            send(hwnd,0x202,0,end)
+            assert not metric(view,active), 'release ends drag'
+            send(hwnd,0x2a3,0,0)
+        unchanged=board.seq()
+        wait(lambda:not metric(view,79),'idle history bar hidden')
+        origin=metric(view,77)
+        send(view,0x200,0,origin)
+        assert metric(view,79)
+        snap('clip-history-scrollbar.png')
+        scroll_drag(view,77,86,1)
+        wait(lambda:metric(view,18)==48 and selected().startswith('远山行记 0'),'thumb over last partial page')
+        scroll_drag(view,77,86,0)
+        wait(lambda:metric(view,18)==0 and metric(view,19)==0 and selected()=='远山行记 51','drag restores the first page')
+        # A track click also works when the bar has gone idle.
+        wait(lambda:not metric(view,79),'history bar hides after dragging')
+        bar=w.RECT()
+        _check(get_rect(view,c.byref(bar)))
+        point=(metric(view,77)&65535)|((bar.bottom//2)<<16)
+        send(view,0x201,1,point)
+        assert metric(view,86) and metric(view,19)>0
+        send(view,0x1f,0,0)
+        assert not metric(view,86)
+        scroll_drag(view,77,86,0)
+        wait(lambda:metric(view,19)==0 and selected()=='远山行记 51','back at top after interrupted drag')
+        assert board.seq()==unchanged and metric(view,3)==0
+        print('PASS list auto-hide, hover, thumb capture, last partial page, track seeking and capture cancellation')
+        # The drag uses the same press/capture/release path as a drop on
+        # the sidebar. Inspect only ids and metadata of the isolated fixture.
+        def history_ids():
+            return [r[0] for r in query("select id from items where recent>0 and title like '远山行记 %' order by recent desc")]
+        def invariants():
+            return (board.seq(), activity(),
+                    query("select id,stamp,copies,uses,last_use,starred from items order by id"),
+                    query("select id,recent from items where title not like '远山行记 %' order by id"))
+        saved_order=history_ids()
+        assert len(saved_order)==52 and metric(view,93)==saved_order[0]
+        stable=invariants()
+        def begin_card_drag(action,i):
+            origin=point_for(view,action,i)
+            send(view,0x200,0,origin)
+            send(view,0x201,1,origin)
+            send(view,0x200,1,origin+1)
+            assert not metric(view,95) and not metric(view,89)
+        def reorder_card(action,i,j,after,expected,focus,*,capture=False):
+            begin_card_drag(action,i)
+            target=point_for(view,20,j)
+            step=(point_for(view,20,1)>>16)-(point_for(view,20)>>16)
+            y=(target>>16)+round((.75 if after else .25)*step-44*metric(view,7)/10000)
+            end=(target&65535)|(y<<16)
+            send(view,0x200,1,end)
+            assert metric(view,95) and metric(view,89)==(2 if after else 1), (i,j,y,step,metric(view,92)>>16)
+            if capture:
+                snap('clip-drag-sort.png')
+            send(view,0x202,0,end)
+            assert not metric(view,95) and not metric(view,89) and not metric(view,90)
+            wait(lambda:history_ids()==expected and metric(view,93)==expected[0] and metric(view,0)==focus,
+                 ('ordered rows and focus',i,j))
+            assert not metric(view,12) and invariants()==stable
+        a,b,d=saved_order[:3]
+        reorder_card(91,0,1,True,[b,a]+saved_order[2:],a,capture=True)
+        reorder_card(36,1,0,False,saved_order,a)
+        hit(20,1,flags=8)
+        assert metric(view,3)==2
+        reorder_card(20,0,2,True,[d,a,b]+saved_order[3:],a)
+        assert metric(view,3)==2
+        reorder_card(20,1,0,False,saved_order,a)
+        hit(20)
+        wait(lambda:not metric(view,3),'collapse after a real click')
+        print('PASS title, source and multi-card reordering in both directions keeps clipboard, time, stats and hidden rows')
+        def hold_bottom():
+            begin_card_drag(20,0)
+            end=(point_for(view,20)&65535)|(((metric(view,92)>>16)-7)<<16)
+            send(view,0x200,1,end)
+            assert metric(view,95) and metric(view,90)
+            return end
+        end=hold_bottom()
+        wait(lambda:metric(view,19)>0,'drag at edge scrolls without mouse motion')
+        send(view,0x1f,0,0)
+        assert not metric(view,90) and not metric(view,95)
+        stopped=metric(view,19)
+        time.sleep(.4)
+        assert metric(view,19)==stopped and history_ids()==saved_order
+        scroll_drag(view,77,86,0)
+        wait(lambda:metric(view,19)==0 and metric(view,93)==a,'drag cancel then seek')
+        end=hold_bottom()
+        wait(lambda:metric(view,18)==48 and metric(view,93) and not metric(view,90),'edge follows next page and stops at end',18)
+        key(27)
+        send(view,0x202,0,end)
+        assert not metric(view,95) and not metric(view,90) and history_ids()==saved_order
+        scroll_drag(view,77,86,0)
+        wait(lambda:metric(view,18)==0 and metric(view,19)==0 and selected()=='远山行记 51','top after drag across pages')
+        assert invariants()==stable
+        print('PASS drag auto-scroll across pages, edge timer stops on cancellation, last row and Escape')
+        # Move the first record to just before the first item of page two.
+        # Removing it from page one makes the insertion land on page one.
+        # A new selection on page two must not replace the lifted identity.
+        begin_card_drag(20,0)
+        origin=point_for(view,20)
+        x=(origin&65535)+22
+        y=origin>>16
+        send(view,0x200,1,x|(y<<16))
+        assert metric(view,95) and not metric(view,89)
+        screen=w.POINT(x,y)
+        _check(_api(u,"ClientToScreen",w.BOOL,w.HWND,c.POINTER(w.POINT))(view,c.byref(screen)))
+        for _ in range(48):
+            if metric(view,18): break
+            send(view,0x20a,((-120&65535)<<16)|1,(screen.x&65535)|((screen.y&65535)<<16))
+        wait(lambda:metric(view,18)==48 and metric(view,93)==saved_order[48],'drag and wheel inside history')
+        assert metric(view,95)
+        top=metric(view,92)&65535
+        end=x|((top+round(28*metric(view,7)/10000))<<16)
+        send(view,0x200,1,end)
+        assert metric(view,89)==1 and not metric(view,90)
+        snap('clip-drag-page.png')
+        send(view,0x202,0,end)
+        boundary_order=saved_order[1:48]+[a]+saved_order[48:]
+        wait(lambda:history_ids()==boundary_order and metric(view,18)==0 and metric(view,0)==a,
+             'follow insertion to previous page')
+        def visible_origin():
+            return next((i+1 for i in range(48) if metric(view,93,i)==a),0)
+        i=wait(visible_origin,'moved identity is visible')-1
+        begin_card_drag(20,i)
+        end=x|((top+6)<<16)
+        send(view,0x200,1,end)
+        assert metric(view,95) and metric(view,90)
+        wait(lambda:not metric(view,19) and not metric(view,90) and metric(view,89)==1,
+             'auto-scroll back to first row',18)
+        send(view,0x202,0,end)
+        wait(lambda:metric(view,0)==a and metric(view,93)==a and history_ids()==saved_order,
+             'reordered rows restored by dragging up')
+        assert not metric(view,95) and not metric(view,90) and invariants()==stable
+        print('PASS drag and wheel to page two, drop across page boundary, follow focus and drag back to first')
         for _ in range(8):
             key(40)
         anchor=selected(),metric(view,19)
@@ -2013,6 +2311,18 @@ def exercise():
         key(0x23)
         key(0x28)
         wait(lambda:metric(view,18)==48 and selected()=='远山行记 03','last filtered page')
+        unchanged=board.seq()
+        travel_id=metric(view,0)
+        def travel_meta():
+            return query(f'SELECT copies,uses,stamp FROM items WHERE id={travel_id}')
+        original=travel_meta()
+        key(0x24,ctrl=True)
+        wait(lambda:metric(view,18)==0 and metric(view,0)==travel_id and latest()[1]=='远山行记 03','Ctrl+Home from page two')
+        assert travel_meta()==original and board.seq()==unchanged and metric(view,8)==52
+        key(0x23)
+        key(0x28)
+        wait(lambda:metric(view,18)==48 and selected()=='远山行记 04','next page after manual promotion')
+        print('PASS manual promotion from page two preserves clipboard, identity, filter, timestamps and counts')
         key(65,ctrl=True)
         wait(lambda:metric(view,3)==52,'select all from last page')
         key(0x2e)
@@ -2050,6 +2360,112 @@ def exercise():
         wait(lambda:board.seq()!=old,'copy original rich content')
         assert board.read('HTML Format').startswith(tint)
         assert board.read(13).startswith(utf16(label))
+        # Both application and listener copies honor the same persistent
+        # policy. Turning merging back on never removes older duplicates.
+        assert prefs()['history']==dict(deduplicate=True,promote_on_copy=False)
+        baseline=count()
+        alpha='AAA'
+        beta='BBB'
+        def copies_of_alpha():
+            return query("select copies from items where title='AAA' and recent>0 order by recent desc")
+        board.publish({13:utf16(alpha)})
+        wait(lambda:selected()==alpha and count()==baseline+1, 'first plain copy')
+        board.publish({13:utf16(beta)})
+        wait(lambda:selected()==beta, 'second plain copy')
+        board.publish({13:utf16(alpha)})
+        wait(lambda:copies_of_alpha()==[(2,)],'merge repeated copy in place')
+        assert latest()[1]==beta and count()==baseline+2
+        hit(23)
+        hit(70)
+        hit(72)
+        key(27)
+        hit(20,1)
+        old=board.seq()
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old and latest()[1]==alpha and selected()==alpha and copies_of_alpha()==[(3,)],'re-copy from the list promotes the same record')
+        hit(20,1,right=True)
+        snap('clip-move-top.png')
+        old=board.seq()
+        hit(22,3)
+        wait(lambda:latest()[1]==beta and selected()==beta,'manual promotion via context menu')
+        assert old==board.seq()
+        board.publish({13:utf16(alpha)})
+        wait(lambda:latest()[1]==alpha and copies_of_alpha()==[(4,)] and selected()==alpha,'listener promotes the same record')
+        hit(23)
+        hit(70)
+        hit(71)
+        assert prefs()['history']==dict(deduplicate=False,promote_on_copy=True) and not metric(view,72)
+        key(27)
+        board.publish({13:utf16(alpha)})
+        wait(lambda:copies_of_alpha()==[(1,),(4,)] and metric(view,8)==baseline+3,'keep another occurrence')
+        hit(20)
+        key(67,ctrl=True)
+        wait(lambda:copies_of_alpha()==[(1,),(1,),(4,)] and metric(view,8)==baseline+4,'separate occurrence on list copy')
+        hit(23)
+        hit(70)
+        hit(71)
+        key(27)
+        board.publish({13:utf16(alpha)})
+        wait(lambda:copies_of_alpha()==[(2,),(1,),(4,)],'merge only the latest occurrence')
+        for tag in ('b','i','b'):
+            html=f'<html><{tag}>AAA</{tag}></html>\0'.encode()
+            board.publish({13:utf16(alpha),'HTML Format':html})
+            if tag=='i':
+                wait(lambda:count()==baseline+6,'matching plain text with italic style')
+            else:
+                wait(lambda:count()>=baseline+5,'matching plain text with bold style')
+        wait(lambda:copies_of_alpha()==[(2,),(1,),(2,),(1,),(4,)],'same HTML merges and different formatting stays separate')
+        assert count()==baseline+6
+        print('PASS exact content and format identity, copy promotion, stable mode, opt out and re-enable')
+        markdown=('# 旅行清单\r\n- 阅读 [海边手册](https://example.org/guide(a))\r\n---\r\n'
+                  '- [x] 整理 **相片**\r\n- 打开 `readme.md`\r\n'
+                  '> 周末去海边。\r\n\r\n地点 | 时间\r\n--- | ---\r\n海滨 | 周六\r\n'
+                  '```text\r\n**照原样保留**\r\n---\r\n[代码](保留)\r\n```\r\n\r\n'
+                  +''.join(f'第{i}段 · '+('路过老船厂，记下当天的潮汐。'*3)+'\r\n' for i in range(80)))
+        raw=utf16(markdown)
+        old=board.publish({13:raw})
+        wait(lambda:selected()==markdown.replace('\r\n','\n'),'long Markdown source')
+        assert metric(view,84)
+        snap('clip-markdown-card.png')
+        key(0x72)
+        peek=wait(lambda:window('SpaceTome.Clip.Preview'),'Markdown preview')
+        wait(lambda:visible(peek) and metric(view,74) and metric(view,75) and metric(view,76),'rendered Markdown headings and code')
+        assert metric(view,81)==1 and metric(view,82)==1, 'no rule or link parsing inside code'
+        snapshot(peek,work,2,'clip-markdown-preview.png')
+        preview_wheel(view,1,switch=True)
+        wait(lambda:metric(view,9) and not metric(view,75) and not metric(view,76),'raw Markdown')
+        snapshot(peek,work,2,'clip-markdown-source.png')
+        preview_wheel(view,-1,switch=True)
+        assert metric(view,75) and not metric(view,9)
+        send(view,0x2a3,0,0)
+        assert visible(peek), 'manual preview can be reached with the mouse'
+        scroll_drag(peek,78,87,.48)
+        anchor=metric(view,4),metric(view,83)
+        assert 12<anchor[0]<metric(view,85) and anchor[1]>15 and metric(view,80)
+        snapshot(peek,work,2,'clip-markdown-reading.png')
+        key(18,alt=True,repeat=True)
+        wait(lambda:metric(view,9) and metric(view,83)==anchor[1],'single Alt keeps reading paragraph')
+        key(18,alt=True)
+        assert not metric(view,9) and metric(view,4)==anchor[0], 'exact round trip'
+        key(18,alt=True,ctrl=True)
+        assert not metric(view,9) and metric(view,4)==anchor[0], 'Ctrl+Alt is not a tap'
+        preview_wheel(view,1,switch=True,alt_first=True)
+        assert metric(view,9) and metric(view,83)==anchor[1]
+        preview_wheel(view,-1,switch=True)
+        assert not metric(view,9) and metric(view,4)==anchor[0]
+        preview_wheel(view,-1)
+        assert metric(view,4)==anchor[0]+3
+        scroll_drag(peek,78,87,1)
+        assert metric(view,4)==metric(view,85)>0
+        key(18,alt=True)
+        assert metric(view,4)==metric(view,85)>0
+        wait(lambda:not metric(view,80),'preview bar auto-hides')
+        key(27)
+        assert board.seq()==old and board.read(13).startswith(raw)
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=old,'copy Markdown source')
+        assert board.read(13).startswith(raw)
+        print('PASS Markdown styles, raw text switch, long character count and exact source copy')
         palette='#178C79  #ABC  #C6503944  #0000  #FFF'
         board.publish({13:utf16(palette)})
         wait(lambda:selected()==palette,'multiple colors')
@@ -2066,17 +2482,101 @@ def exercise():
         _check(post(host,0x8001,108,0))
         assert main.wait(10)==0
         host=None
+        # Only change synthetic timestamps, between the shutdown and restart.
+        # Keep ordering, formats and statistics unchanged.
+        from datetime import datetime, timedelta
+        assert db.resolve().is_relative_to(work.resolve()) and db.is_file()
+        with closing(sqlite3.connect(db.as_uri()+"?mode=rw",uri=True)) as seed_times:
+            sample=datetime.now().replace(hour=22,minute=5,second=55,microsecond=0)
+            for row in (1,2):
+                stamp=int((sample-timedelta(days=row)).timestamp()*1000)
+                changed=seed_times.execute("UPDATE items SET stamp=? WHERE id=(SELECT id FROM items WHERE recent>0 ORDER BY recent DESC LIMIT 1 OFFSET ?)",(stamp,row)).rowcount
+                assert changed==1
+            seed_times.commit()
         main=Child(work/'SpaceTome.exe')
         host=wait(lambda:window('SpaceTome.Host'),'restart with expanded positions')
         wait(lambda:(profile/'Runtime/activity.json').exists(),'storage service up')
         _check(post(host,0x8001,423,0))
         view=wait(lambda:window('SpaceTome.Clip'),'restart view')
         wait(lambda:selected()==palette,'restart opens latest history')
+        snap('clip-times.png')
         hit(51)
         wait(lambda:selected()==color and metric(view,8)==1,'stored value survives restart')
         assert prefs()['slot_count']==4 and prefs()['extra_keys']['4'][1]['vk']==87
         assert query("pragma user_version")==[(3,)] and query('pragma quick_check')==[('ok',)]
         print('PASS fourth slot and its independent key pair survive a restart')
+        # Use both the native context operation and the editor's Ctrl+C path.
+        # Only inspect process roles and known synthetic text in this private station.
+        _check(post(view,0x10,0,0))
+        wait(lambda:not visible(view),'hide before notes copy')
+        _check(post(host,0x8001,55,0))
+        quick=wait(lambda:window('SpaceTome.Picker'),'quick picker')
+        wait(lambda:visible(quick),'quick picker opens')
+        _check(post(quick,0x100,9,0))
+        _check(post(quick,0x201,1,0))
+        wait(lambda:latest()[1]=='236A8E' and observed_color()==[('取色',1)],'independent quick picker origin')
+        child=_api(u,'FindWindowExW',w.HWND,w.HWND,w.HWND,w.LPCWSTR,w.LPCWSTR)
+        def open_note():
+            _check(post(host,0x8001,40,0))
+            paper=wait(lambda:find('SpaceNotes.Window',None),'synthetic notes editor')
+            editor=wait(lambda:child(paper,0,'RICHEDIT50W',None),'notes RichEdit')
+            wait(lambda:visible(editor) and send(editor,14,0,0)>=6,'synthetic note body')
+            pid=w.DWORD()
+            get_pid(paper,c.byref(pid))
+            assert pid.value and pid.value!=main.pid
+            return paper,editor,pid.value
+        def close_note(paper):
+            _check(post(paper,0x10,0,0))
+            wait(lambda:not find('SpaceNotes.Window',None),'exit synthetic notes')
+            time.sleep(.85)
+        def note_sources():
+            return query("SELECT source,copies FROM items WHERE recent>0 AND title IN ('隔离','合成','正文') ORDER BY recent DESC")
+        paper,editor,paper_pid=open_note()
+        time.sleep(.25)
+        for i,word in enumerate(['隔离','合成']):
+            send(editor,0xb1,i*2,i*2+2)
+            old=board.seq()
+            if i:post_key(editor,67,ctrl=True)
+            else:send(editor,0x301,0,0)
+            wait(lambda:board.seq()!=old,'native notes copy published')
+            publisher=w.DWORD()
+            get_pid(board.owner(),c.byref(publisher))
+            assert publisher.value==paper_pid
+            assert board.read(13).startswith(utf16(word))
+            wait(lambda:latest()[1]==word,'notes copy visible while editor is open')
+            assert note_sources()==[('SpaceNotes',1)]*(i+1)
+        close_note(paper)
+        assert note_sources()==[('SpaceNotes',1)]*2
+        assert board.read(13).startswith(utf16('合成'))
+        for i,delay in enumerate([0,.025,.4,0],1):
+            paper,editor,_=open_note()
+            send(editor,0xb1,4,6)
+            send(editor,0x301,0,0)
+            if delay:time.sleep(delay)
+            close_note(paper)
+            assert latest()[1]=='正文' and note_sources()==[('SpaceNotes',i),('SpaceNotes',1),('SpaceNotes',1)], (i,note_sources())
+        assert board.read(13).startswith(utf16('正文'))
+        assert query("SELECT COUNT(*) FROM formats f JOIN items i ON f.item=i.id WHERE i.title='正文' AND f.name='Rich Text Format'")==[(1,)]
+        print('PASS quick picker origin and real RichEdit menu, Ctrl+C, repeated copies, normal and immediate shutdown')
+        _check(post(host,0x8001,423,0))
+        wait(lambda:visible(view),'clip after notes')
+        hit(30)
+        most_recent=latest()[1]
+        wait(lambda:selected()==most_recent,'latest synthetic note after close')
+        snap('clip-notes.png')
+        hit(36)
+        wait(lambda:metric(view,12) and metric(view,8)==3 and selected()=='正文','notes filter uses the publisher key')
+        snap('clip-notes-filter.png')
+        hit(39)
+        wait(lambda:not metric(view,12) and selected()=='正文','clear notes source')
+        for alias in ('便笺','SpaceNotes'):
+            search(alias)
+            wait(lambda:metric(view,8)==3 and selected()=='正文','search for '+alias)
+        search('')
+        wait(lambda:metric(view,8)>3 and selected()=='正文','return from notes search')
+        board.publish({13:utf16('后续外部复制')})
+        wait(lambda:latest()[1]=='后续外部复制' and observed_color()==[('python',1)],'subsequent unrelated owner')
+        most_recent=latest()[1]
         hit(23)
         click(368,126)
         wait(lambda:not prefs()['recording'],'pause before direct color copy')
@@ -2086,9 +2586,10 @@ def exercise():
         studio=wait(lambda:window('SpaceTome.ColorStudio'),'second color studio')
         wait(lambda:visible(studio),'second color studio visible')
         _check(get_rect(studio,c.byref(box)))
-        assert copy_color(258,85)==color
+        paused_color=copy_color(258,85)
+        assert paused_color.upper()=='#236A8E'
         time.sleep(.6)
-        assert latest()[1]==palette and query("SELECT copies FROM items WHERE source='SpaceTome' AND title='"+color+"'")==[(6,)]
+        assert latest()[1]==most_recent and query("SELECT copies FROM items WHERE source='调色' AND title='"+color+"'")==[(6,)]
         _check(post(studio,0x10,0,0))
         print('PASS direct color copy still writes clipboard but is not recorded when paused')
     finally:
@@ -2116,7 +2617,7 @@ if __name__ == '__main__':
         from devices import op
         op(work/'Profile','init-host')
         try:
-            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=230)
+            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=300)
         finally:
             log=work/'result.log'
             if log.is_file():

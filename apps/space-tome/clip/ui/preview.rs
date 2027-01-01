@@ -3,6 +3,7 @@
 mod surface;
 mod zoom;
 use super::*;
+use crate::clip::rich::Format;
 use space_platform::{
     gdi::Paint,
     window::{Window, WindowClass},
@@ -13,12 +14,81 @@ use surface::Surface;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use zoom::Zoom;
 
+/// Keep an anchor until the reader actually scrolls. A round trip therefore
+/// restores the exact wrap even if another view has no matching paragraph.
+#[derive(Clone, Copy)]
+struct Reading {
+    format: Format,
+    scroll: usize,
+    max: usize,
+    paragraphs: usize,
+    row: usize,
+    wrap: usize,
+    wraps: usize,
+    markdown: bool,
+}
+impl Reading {
+    fn at(lens: &Lens) -> Option<Self> {
+        let lines = &lens.flow;
+        let rows = &lines.paragraphs;
+        let i = rows
+            .partition_point(|&(_, y)| y <= lens.scroll)
+            .checked_sub(1)?;
+        let (row, start) = rows[i];
+        let end = rows.get(i + 1).map_or(lines.lines.len(), |r| r.1);
+        Some(Self {
+            format: lens.format,
+            scroll: lens.scroll,
+            max: lens.max_scroll(),
+            paragraphs: rows.len(),
+            row,
+            wrap: lens.scroll - start,
+            wraps: (end - start).max(1),
+            markdown: lines.markdown,
+        })
+    }
+    fn restore(&self, lens: &Lens) -> usize {
+        let max = lens.max_scroll();
+        if self.format == lens.format || self.scroll == 0 || max == 0 {
+            return self.scroll.min(max);
+        }
+        if self.scroll == self.max {
+            return max;
+        }
+        let lines = &lens.flow;
+        let rows = &lines.paragraphs;
+        let mapped =
+            (self.markdown && lens.plain()) || (self.format == Format::Source && lines.markdown);
+        if !mapped && self.paragraphs != rows.len() {
+            // HTML / RTF can describe a completely different set of blocks.
+            return (self.scroll * max + self.max / 2) / self.max.max(1);
+        }
+        let i = rows.partition_point(|&(line, _)| line < self.row);
+        let Some(&(line, start)) = rows.get(i) else {
+            return max;
+        };
+        if line != self.row {
+            // A hidden fence or separator maps to the following paragraph.
+            return start.min(max);
+        }
+        let end = rows.get(i + 1).map_or(lines.lines.len(), |r| r.1);
+        let wraps = (end - start).max(1);
+        let offset = (self.wrap * wraps + self.wraps / 2) / self.wraps;
+        (start + offset.min(wraps - 1)).min(max)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Lens {
     window: Option<Window>,
     class: Option<WindowClass>,
     pub id: i64,
-    pub plain: bool,
+    pub format: Format,
+    previous: Format,
+    reading: Option<Reading>,
+    pub alt_armed: bool,
+    pub manual: bool,
+    pub bar: scroll::Bar,
     pub scroll: usize,
     pub zoom: i32,
     plan: Option<Zoom>,
@@ -32,6 +102,15 @@ pub(super) struct Lens {
     pub h: i32,
 }
 impl Lens {
+    pub fn plain(&self) -> bool {
+        self.format == Format::Source
+    }
+    pub fn visible_lines(&self) -> usize {
+        ((self.h - 140) / self.flow.height.max(1)).max(1) as usize
+    }
+    pub fn max_scroll(&self) -> usize {
+        self.flow.lines.len().saturating_sub(self.visible_lines())
+    }
     pub(super) fn zooming(&self) -> bool {
         self.plan.as_ref().is_some_and(Zoom::moving)
     }
@@ -98,7 +177,66 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
         space_storage::fixture::FRAME if space_storage::isolated_station() => {
             space_storage::fixture::paint(hwnd, space_theme::Module::Clip, w)
         }
-        WM_NCHITTEST => HTTRANSPARENT as isize,
+        WM_NCHITTEST => {
+            if GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT == 0 {
+                HTCLIENT as isize
+            } else {
+                HTTRANSPARENT as isize
+            }
+        }
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_LBUTTONUP | WM_MOUSEMOVE => {
+            with(|s| {
+                if s.lens.manual {
+                    let x = (l as i16 as f64 / s.s) as i32;
+                    let y = ((l >> 16) as i16 as f64 / s.s) as i32;
+                    if msg != WM_MOUSEMOVE {
+                        s.lens.alt_armed = false;
+                    }
+                    match s.lens.bar.input(hwnd, s.lens.rail(), msg, w, x, y) {
+                        scroll::Input::Pass => {}
+                        scroll::Input::Seek(pos, _) if pos != s.lens.scroll => {
+                            s.scroll_preview(pos)
+                        }
+                        _ => s.present_preview(),
+                    }
+                }
+            });
+            0
+        }
+        WM_MOUSELEAVE => {
+            with(|s| s.lens.bar.leave(hwnd));
+            0
+        }
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
+            with(|s| {
+                if s.lens.bar.dragging() {
+                    s.lens.bar.reset(hwnd);
+                    s.present_preview();
+                }
+            });
+            0
+        }
+        WM_TIMER if w == scroll::HIDE_SCROLL => {
+            with(|s| {
+                if s.lens.bar.expire(hwnd) && s.lens.id != 0 {
+                    s.present_preview();
+                }
+            });
+            0
+        }
+        WM_MOUSEWHEEL => {
+            with(|s| {
+                let delta = (w >> 16) as i16;
+                if s.lens.manual && !s.lens.bar.dragging() && !s.preview_wheel(delta) {
+                    s.scroll_preview(s.lens.scroll.saturating_add_signed(if delta > 0 {
+                        -3
+                    } else {
+                        3
+                    }));
+                }
+            });
+            0
+        }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as isize,
         WM_ERASEBKGND => 1,
         WM_PAINT | WM_PRINTCLIENT => {
@@ -172,6 +310,7 @@ impl State {
                 return;
             }
             if let Some(w) = &self.lens.window {
+                self.lens.bar.reset(w.raw());
                 ShowWindow(w.raw(), SW_HIDE);
             }
         }
@@ -182,8 +321,11 @@ impl State {
         self.lens.composite = None;
         self.lens.image_box = None;
         self.lens.id = 0;
+        self.lens.manual = false;
+        self.lens.alt_armed = false;
+        self.lens.reading = None;
         self.lens.flow = Default::default();
-        self.history.rich = None;
+        self.history.formats = Default::default();
         self.history.detail = None;
         if self.history.pending_edit == 0 {
             super::super::preview(0);
@@ -226,9 +368,11 @@ impl State {
         }
         self.close_preview();
         self.lens.id = id;
+        self.lens.manual = manual;
+        self.lens.previous = Format::Rendered;
         self.lens.zoom = 100;
         self.lens.scroll = 0;
-        self.lens.plain = false;
+        self.lens.format = Format::Rendered;
         if !super::super::preview(id) {
             self.lens.id = 0;
             if manual {
@@ -275,7 +419,7 @@ impl State {
             )
         };
         let at = B(frame.0 + row.0, frame.1 + row.1, row.2, row.3);
-        let photo = image.as_ref().filter(|_| !self.lens.plain);
+        let photo = image.as_ref().filter(|_| !self.lens.plain());
         let width = photo.map_or(580, |p| (p.width + 36).clamp(380, 900));
         let height = photo.map_or(650, |p| (p.height + 144).clamp(260, 880));
         let mut outer = place(work, frame, at, width, height);
@@ -286,11 +430,7 @@ impl State {
                 .plan
                 .get_or_insert_with(|| Zoom::new(work, outer, p.width, p.height));
         } else {
-            let rich = if self.lens.plain {
-                None
-            } else {
-                self.history.rich.as_ref()
-            };
+            let rich = self.history.formats.show(self.lens.format);
             let src = if !entry.body.is_empty() {
                 entry.body.as_str()
             } else if !entry.link.is_empty() {
@@ -298,7 +438,7 @@ impl State {
             } else {
                 &entry.title
             };
-            let limit = src.floor_char_boundary(450000.min(src.len()));
+            let limit = src.floor_char_boundary(crate::clip::rich::PREVIEW_LIMIT.min(src.len()));
             let mut lines = flow::Typesetter::new(self, outer.2 - 48, 8500).layout(
                 &src[..limit],
                 rich,
@@ -314,13 +454,34 @@ impl State {
             self.lens.flow = lines;
             self.lens.w = outer.2;
             self.lens.h = outer.3;
+            self.lens.scroll = self.lens.reading.map_or_else(
+                || self.lens.scroll.min(self.lens.max_scroll()),
+                |r| r.restore(&self.lens),
+            );
             let r = outer.rect(s);
             self.lens.origin = (r.left, r.top);
         }
-        if self.lens.ensure(owner).is_none() {
+        let Some(hwnd) = self.lens.ensure(owner) else {
             self.note("预览暂时不可用");
             self.close_preview();
             return;
+        };
+        // Hover previews must not intercept clicks in the app beneath them.
+        // An explicit, scrollable preview can accept the mouse without focus.
+        let interactive = self.lens.manual && photo.is_none() && self.lens.rail().is_some();
+        if !interactive {
+            self.lens.bar.reset(hwnd);
+        }
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            let next = if interactive {
+                ex & !WS_EX_TRANSPARENT
+            } else {
+                ex | WS_EX_TRANSPARENT
+            };
+            if ex != next {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
+            }
         }
         self.present_preview();
     }
@@ -331,7 +492,7 @@ impl State {
         };
         let paper = paint::theme();
         let lens = &self.lens;
-        if !lens.plain {
+        if !lens.plain() {
             if let Some(plan) = &lens.plan {
                 let f = plan.frame(self.s);
                 // Keep fractional wheel movement, but don't repaint the same
@@ -412,36 +573,96 @@ impl State {
         self.present_preview();
     }
 
+    pub(super) fn switchable(&self) -> bool {
+        self.lens.id != 0
+            && self.history.detail.as_ref().is_some_and(|(e, image)| {
+                self.lens.id == e.id
+                    && (self.history.formats.has_formats()
+                        || image.is_some() && (!e.body.is_empty() || !e.link.is_empty()))
+            })
+    }
+
+    fn switch_format(&mut self, cycle: Option<bool>) {
+        if !self.switchable() || self.lens.bar.dragging() {
+            return;
+        }
+        let lens = &mut self.lens;
+        if !lens.plain() {
+            lens.previous = lens.format;
+        }
+        if lens.reading.is_none() && (lens.plain() || lens.plan.is_none()) {
+            lens.reading = Reading::at(lens);
+        }
+        lens.format = match cycle {
+            Some(forward) => self.history.formats.cycle(lens.format, forward),
+            None if lens.plain() => lens.previous,
+            None => Format::Source,
+        };
+        self.show_preview();
+    }
+
+    /// A tap is only known on release. Cancel on any other key, wheel,
+    /// pointer press, loss of activation or replacement of the preview.
+    pub(super) fn preview_alt(&mut self, msg: &MSG) -> bool {
+        let alt = matches!(msg.wParam as u16, VK_MENU | VK_LMENU | VK_RMENU);
+        let up = matches!(msg.message, WM_SYSKEYUP | WM_KEYUP);
+        if !alt {
+            self.lens.alt_armed = false;
+            return false;
+        }
+        let active = self.switchable()
+            && self.list_view()
+            && !self.gestures()
+            && self.menu.is_none()
+            && self.editor.prompt.is_none()
+            && !crate::native::is_composing(msg.hwnd);
+        let solo = active
+            && [VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN]
+                .iter()
+                .all(|&vk| unsafe { GetKeyState(vk as i32) } >= 0);
+        if up {
+            if std::mem::take(&mut self.lens.alt_armed) && solo {
+                self.switch_format(None);
+            }
+        } else if msg.lParam & (1 << 30) == 0 {
+            self.lens.alt_armed = solo;
+        }
+        // Even a cancelled tap (Ctrl+Alt+wheel, for example) must finish
+        // here. DefWindowProc can turn an unmatched Alt release into
+        // SC_KEYMENU and capture the next click in the system menu.
+        active
+    }
+
+    pub(super) fn scroll_preview(&mut self, line: usize) {
+        let scroll = line.min(self.lens.max_scroll());
+        if scroll != self.lens.scroll {
+            self.lens.scroll = scroll;
+            self.lens.reading = None;
+            if let Some(window) = &self.lens.window {
+                self.lens.bar.reveal(window.raw());
+            }
+            self.present_preview();
+        }
+    }
+
     pub(super) fn preview_wheel(&mut self, delta: i16) -> bool {
+        self.lens.alt_armed = false;
         if self.lens.id == 0
             || self.history.detail.is_none()
             || unsafe { GetKeyState(VK_CONTROL as i32) } >= 0
         {
             return false;
         }
-        let (e, img) = self.history.detail.as_ref().unwrap();
         if unsafe { GetKeyState(VK_MENU as i32) } < 0 {
-            if self.history.rich.is_some()
-                || img.is_some() && (!e.body.is_empty() || !e.link.is_empty())
-            {
-                self.lens.plain = !self.lens.plain;
-                self.lens.scroll = 0;
-                self.show_preview();
-            }
-        } else if img.is_some() && !self.lens.plain {
+            self.switch_format(Some(delta > 0));
+        } else if self.lens.plan.is_some() && !self.lens.plain() {
             self.zoom_image(delta);
-            return true;
         } else {
-            let n = ((self.lens.h - 140) / self.lens.flow.height.max(1)).max(1) as usize;
-            let old = self.lens.scroll;
-            self.lens.scroll = self
-                .lens
-                .scroll
-                .saturating_add_signed(if delta > 0 { -3 } else { 3 })
-                .min(self.lens.flow.lines.len().saturating_sub(n));
-            if self.lens.scroll != old {
-                self.present_preview();
-            }
+            self.scroll_preview(self.lens.scroll.saturating_add_signed(if delta > 0 {
+                -3
+            } else {
+                3
+            }));
         }
         true
     }
@@ -450,6 +671,41 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn reader(format: Format, rows: &[(usize, usize)], lines: usize, scroll: usize) -> Lens {
+        Lens {
+            format,
+            scroll,
+            h: 200,
+            flow: flow::Flow {
+                height: 20,
+                paragraphs: rows.to_vec(),
+                markdown: format == Format::Rendered,
+                lines: (0..lines).map(|_| vec![]).collect(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn switching_keeps_source_row_wrap_and_endpoints() {
+        let raw = reader(
+            Format::Source,
+            &[(0, 0), (1, 2), (2, 3), (3, 7), (4, 15)],
+            25,
+            5,
+        );
+        let md = reader(Format::Rendered, &[(0, 0), (2, 1), (4, 3)], 12, 0);
+        let reading = Reading::at(&raw).unwrap();
+        assert_eq!(reading.restore(&md), 2);
+        assert_eq!(reading.restore(&raw), 5);
+        let mut raw = raw;
+        for (from, to) in [(0, 0), (2, 1), (3, 1), (7, 3), (22, 9)] {
+            raw.scroll = from;
+            assert_eq!(Reading::at(&raw).unwrap().restore(&md), to);
+        }
+        let rich = reader(Format::Original, &[(0, 0), (1, 4)], 13, 5);
+        assert_eq!(Reading::at(&rich).unwrap().restore(&raw), 11);
+    }
     #[test]
     fn popup_prefers_more_space_and_respects_negative_monitor_coordinates() {
         let left = B(-1600, 0, 1600, 960);

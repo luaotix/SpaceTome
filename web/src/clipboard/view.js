@@ -1,3 +1,4 @@
+import { number } from '../shared/format.js';
 import { request } from '../core/api.ts';
 import { el } from '../shared/dom.js';
 import { createAppIcon } from '../shared/icons.js';
@@ -5,7 +6,7 @@ import { todayLocal, formatDate, setDateInput } from '../shared/dates.js';
 import { range, summarize, labels } from './model.js';
 
 const get = id => el('clp-'+id);
-const num = n => n.toLocaleString('zh-CN',{maximumFractionDigits:1});
+const num = n => number(n,1);
 const known = new Map(Object.entries({
   msedge:'Microsoft Edge', chrome:'Chrome', explorer:'文件资源管理器', wechat:'微信', weixin:'微信',
   code:'Visual Studio Code', spacetome:'SpaceTome', winword:'Word', excel:'Excel', notepad:'记事本',
@@ -133,7 +134,7 @@ export function createClipboard({online}) {
     ranks('targets',m.ranks[1],m.total[1]);
     methods(m);
     const n=m.days.length;
-    get('peak').textContent=n ? '共 '+n+' 个记录日，单日最高复制 '+num(m.peak[0])+' 次、粘贴 '+num(m.peak[1])+' 次。' : '';
+    get('peak').textContent=n ? '共 '+number(n)+' 个记录日，单日最高复制 '+num(m.peak[0])+' 次、粘贴 '+num(m.peak[1])+' 次。' : '';
     draw();
   }
   async function refresh() {

@@ -144,7 +144,7 @@ impl<S: Surface> PageLayout<'_, S> {
                         ),
                         _ => ("上", i64::from(b.y) - i64::from(work.y)),
                     };
-                    format!("距{t}边缘 {n} px")
+                    format!("距{t}边缘 {} px", grouped(n))
                 }
             } else if s.mixed() {
                 "部分自动归位".into()

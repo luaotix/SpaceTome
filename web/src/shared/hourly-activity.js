@@ -40,7 +40,7 @@ export function hourlyActivity(textDay, keyDay, today, textSource, keySource) {
     }
   }
   const hour = primary?.peaks[0];
-  const tie = primary?.peaks.length > 1 ? `，共 ${primary.peaks.length} 个时段并列` : '';
+  const tie = primary?.peaks.length > 1 ? `，共 ${number(primary.peaks.length)} 个时段并列` : '';
   let peakNote = '', gapNote = '';
   if (hour !== undefined && !limited && peers.length) {
     peakNote = `${hourLabel(hour)} 这一小时集中了当天${[primary, ...peers].map(s => s.label + '的 ' + shareFraction(s.shares[hour])).join('、')}。`;

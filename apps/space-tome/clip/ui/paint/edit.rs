@@ -62,7 +62,7 @@ impl State {
             Prompt::Delete => {
                 let (action, detail) = self.remove_text();
                 let count = self.batch.removal.as_ref().map_or(0, |(_, ids)| ids.len());
-                title = format!("{action}  ·  {count} 条");
+                title = format!("{action}  ·  {} 条", grouped(count));
                 let (button, warning) = match self.history.query.shelf {
                     Shelf::History => ("删除", "删除后无法撤销。"),
                     Shelf::Group(_) | Shelf::Label(_) => ("移出", ""),

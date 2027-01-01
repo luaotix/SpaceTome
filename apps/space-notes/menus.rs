@@ -270,7 +270,7 @@ impl App {
         for (name, &bounds) in &self.session.presets {
             items.push(
                 Entry::command(
-                    format!("{name}\t{}×{}", bounds[2], bounds[3]),
+                    format!("{name}\t{}×{}", grouped(bounds[2]), grouped(bounds[3])),
                     ApplyPreset(bounds),
                 )
                 .checked(bounds == self.session.bounds),
