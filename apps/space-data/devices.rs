@@ -30,6 +30,7 @@ use space_core::jilu::{
     SPACE, START, TOTAL, WEEK, WIND, WORDS, WRITING,
 };
 pub use window::open;
+pub(crate) mod recovery;
 type Key = (String, String);
 type Rows = BTreeMap<Key, Value>;
 fn offset() -> String {

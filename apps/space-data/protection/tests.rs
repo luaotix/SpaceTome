@@ -446,3 +446,382 @@ fn rotation_preserves_other_categories_and_only_deletes_unreferenced_blocks() ->
     assert!(extract(&p, "notes", "../1").is_err());
     Ok(())
 }
+
+fn browse(p: &Path, scope: Scope) -> Result<(restore::Version, restore::Preview)> {
+    let v = restore::versions_for(p, scope)?.remove(0);
+    let preview = v.preview(p)?;
+    Ok((v, preview))
+}
+
+#[test]
+fn recovery_respects_legacy_note_and_matching_desktop_layout_instances() -> Result<()> {
+    let p = test_output::root().join(random_id()?);
+    fs::create_dir_all(p.join("Config/SpaceNotes"))?;
+    let legacy = p.join("Config/SpaceNotes/SpaceNotes.lock");
+    let note = space_storage::notes_lock(&p)?;
+    assert!(legacy.is_file() && !p.join("Runtime/SpaceNotes.lock").exists());
+    assert!(restore::editor_locks(&p, Stats).is_err());
+    drop(note);
+    let (_layout, existing) = space_storage::layout_instance(&p, true)?;
+    assert!(!existing);
+    assert!(restore::editor_locks(&p, Settings)
+        .unwrap_err()
+        .to_string()
+        .contains("窗序"));
+    let _stats = restore::editor_locks(&p, Stats)?;
+    let other = profile()?;
+    let (_practice, existing) = space_storage::layout_instance(&other, false)?;
+    assert!(!existing);
+    let _settings = restore::editor_locks(&other, Settings)?;
+    assert!(space_storage::layout_instance(&other, true)?.1);
+    Ok(())
+}
+
+#[test]
+fn readonly_notes_keep_attributes_and_do_not_leave_rollbacks_in_profile() -> Result<()> {
+    let source = profile()?;
+    let root = db::Staging::near(&source)?;
+    let p = root.join("Profile");
+    db::install_new(&source, &p)?;
+    backup(&p, false)?;
+    let (version, mut preview) = browse(&p, Notes)?;
+    let file = p.join("Data/SpaceNotes/current.md");
+    fs::write(&file, "updated")?;
+    let mut permissions = fs::metadata(&file)?.permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&file, permissions.clone())?;
+    let unrelated = p.join("Data/SpaceNotes/Deleted/not-here.md");
+    fs::set_permissions(&unrelated, permissions)?;
+    let before = version.required_bytes(&p)?;
+    assert!(before > fs::metadata(clipboard::source(&p)?)?.len());
+    fs::write(p.join("Data/SpaceNotes/extra.md"), vec![1; 8192])?;
+    assert_eq!(version.required_bytes(&p)?, before + 2 * 8192);
+    version.preflight_space(&p)?;
+    assert!(paths::space_required(&p, u64::MAX)
+        .unwrap_err()
+        .to_string()
+        .contains("可用空间不足"));
+    preview.items[0].exists = false;
+    assert!(restore::apply(&p, &version, &preview, &[0]).is_err());
+    assert_eq!(fs::read(&file)?, b"updated");
+    assert!(fs::metadata(&file)?.permissions().readonly());
+    preview.items[0].exists = true;
+    let saved = restore::apply(&p, &version, &preview, &[0])?;
+    let original = saved.join("Data/SpaceNotes/current.md");
+    assert_eq!(fs::read(&original)?, b"updated");
+    assert_eq!(fs::read(&file)?, b"example");
+    for path in [file, original, unrelated] {
+        assert!(fs::metadata(path)?.permissions().readonly());
+    }
+    assert!(!saved.with_file_name("previous").try_exists()?);
+    for child in fs::read_dir(p.join("Data"))? {
+        let name = child?.file_name();
+        assert!(name == "SpaceNotes" || name == "SpaceData");
+    }
+    Ok(())
+}
+
+#[test]
+fn selected_notes_and_settings_exclude_runtime_state() -> Result<()> {
+    let p = profile()?;
+    fs::create_dir_all(p.join("Runtime"))?;
+    let lock = restore::editor_locks(&p, Notes)?;
+    assert!(space_storage::notes_lock(&p).is_err());
+    assert!(p.join("Runtime/SpaceNotes.lock").is_file());
+    let notes = p.join("Data/SpaceNotes");
+    fs::write(notes.join("another.md"), "before")?;
+    backup(&p, false)?;
+    let (v, preview) = browse(&p, Notes)?;
+    assert_eq!(preview.items.len(), 2);
+    assert_eq!(preview.items[1].detail, "example");
+    fs::write(notes.join("current.md"), "updated")?;
+    fs::write(notes.join("another.md"), "untouched")?;
+    assert!(restore::apply(&p, &v, &preview, &[]).is_err());
+    let saved = restore::apply(&p, &v, &preview, &[1])?;
+    assert_eq!(
+        fs::read(saved.join("Data/SpaceNotes/current.md"))?,
+        b"updated"
+    );
+    assert_eq!(fs::read(notes.join("current.md"))?, b"example");
+    assert_eq!(fs::read(notes.join("another.md"))?, b"untouched");
+    assert_eq!(
+        fs::read(notes.join("Deleted/not-here.md"))?,
+        b"deleted-only"
+    );
+    drop(lock);
+    let (v, preview) = browse(&p, Settings)?;
+    let current = bundle::load(&p)?;
+    let mut changed = current.clone();
+    let launcher = "SpaceKeys/launcher.json";
+    changed.insert(
+        launcher.into(),
+        br#"{"Pins":[],"History":["today"]}"#.to_vec(),
+    );
+    changed.insert("SpaceNotes/SnippetStyle.json".into(), b"{}".to_vec());
+    changed.insert(bundle::POLICY.into(), b"{}".to_vec());
+    bundle::restore(&p, &current, &changed)?;
+    restore::apply(&p, &v, &preview, &[])?;
+    let after = bundle::load(&p)?;
+    let panel: serde_json::Value = serde_json::from_slice(&after[launcher])?;
+    assert_eq!(panel["Pins"][0], "wenxia:5");
+    assert_eq!(panel["History"][0], "today");
+    assert_eq!(after["SpaceNotes/SnippetStyle.json"], b"{}");
+    assert!(!after.contains_key(bundle::POLICY));
+    assert!(bundle::restore(&p, &changed, &current).is_err());
+    Ok(())
+}
+
+#[test]
+fn damaged_live_launcher_does_not_block_restoring_verified_preferences() -> Result<()> {
+    let p = profile()?;
+    backup(&p, false)?;
+    let (version, preview) = browse(&p, Settings)?;
+    let key = "SpaceKeys/launcher.json";
+    for bad in ["{", "[]", r#"{"History":[],"History":["duplicate"]}"#] {
+        let before = bundle::load(&p)?;
+        let mut broken = before.clone();
+        broken.insert(key.into(), bad.as_bytes().to_vec());
+        bundle::restore(&p, &before, &broken)?;
+        let saved = restore::apply(&p, &version, &preview, &[])?;
+        assert_eq!(bundle::load(&saved)?[key], bad.as_bytes());
+        let panel: serde_json::Value = serde_json::from_slice(&bundle::load(&p)?[key])?;
+        assert_eq!(panel["Pins"][0], "wenxia:5");
+        assert!(TRANSIENT.iter().all(|field| panel.get(*field).is_none()));
+        assert!(preferences(&broken).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn wenxia_rebuilds_missing_archive_or_upgrades_v1_and_publishes_current_labels() -> Result<()> {
+    for legacy in [false, true] {
+        let p = profile()?;
+        backup(&p, false)?;
+        let (version, preview) = browse(&p, Wenxia)?;
+        let file = clipboard::source(&p)?;
+        // Model a cleanly detached database separately from an orphaned WAL.
+        db::open(&file, true, false)?.execute_batch("PRAGMA journal_mode=DELETE;")?;
+        fs::rename(&file, p.join("old-clip"))?;
+        config::write(&p.join(space_core::clip::LABEL_INDEX), b"[]")?;
+        if legacy {
+            // v1 predates the one-time import of the separate phrase library.
+            // Its pinned label already owns the ID used in the newer backup.
+            fs::write(
+                p.join("Data/SpaceNotes/Snippets.json"),
+                br#"{"tags":["earlier"],"tag_ids":[5],"rows":[{"text":"preserve","tags":["earlier"],"star":true}]}"#,
+            )?;
+            let db = db::open(&file, true, true)?;
+            db.execute_batch(include_str!("../clip.sql"))?;
+            db.execute_batch("INSERT INTO items(id,digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent)
+                VALUES(9,X'01',0,'test',0,'x','',0,0,2,X'',11);
+                INSERT INTO formats VALUES(9,0,'text',X'7800');
+                INSERT INTO finder(rowid,body) VALUES(9,'x');
+                INSERT INTO slots VALUES(3,9);")?;
+        } else {
+            let journal = file.with_file_name(format!("{}-wal", clipboard::NAME));
+            fs::write(&journal, b"pending")?;
+            assert!(restore::apply(&p, &version, &preview, &[0]).is_err());
+            assert!(!file.exists() && fs::read(&journal)? == b"pending");
+            fs::remove_file(&journal)?;
+        }
+        let mut invalid = version.preview(&p)?;
+        invalid.items[0].id = -1;
+        assert!(restore::apply(&p, &version, &invalid, &[0]).is_err());
+        assert_eq!(file.exists(), legacy);
+        if legacy {
+            let db = db::open(&file, false, false)?;
+            assert_eq!(
+                db.query_row("PRAGMA user_version", [], |r| r.get::<_, u8>(0))?,
+                1
+            );
+        }
+        assert_eq!(bundle::load(&p)?["SpaceClipTags.json"], b"[]");
+        restore::apply(&p, &version, &preview, &[0])?;
+        let db = db::open(&file, false, false)?;
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, u8>(0))?,
+            3
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM favorite_meta", [], |r| r
+                .get::<_, usize>(0))?,
+            1 + usize::from(legacy)
+        );
+        assert!(db
+            .prepare("SELECT 1 FROM collection_origin WHERE source='SpaceNotes'")?
+            .exists([])?);
+        assert_eq!(db.prepare("SELECT 1 FROM slots JOIN items ON items.id=slots.item WHERE position=3 AND items.id=9 AND recent=11")?.exists([])?, legacy);
+        let tags: Vec<space_core::snippets::Tag> =
+            serde_json::from_slice(&bundle::load(&p)?["SpaceClipTags.json"])?;
+        assert!(tags
+            .iter()
+            .any(|tag| (tag.id == 5) != legacy && tag.name == "favorite-label" && tag.count == 1));
+        if legacy {
+            assert!(tags
+                .iter()
+                .any(|tag| tag.id == 5 && tag.name == "earlier" && tag.count == 1));
+        }
+        assert_eq!(
+            tags.len(),
+            space_core::snippets::BUILTINS.len() + 1 + usize::from(legacy)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn merge_favorites_preserves_newer_phrase_history_slots_and_formats() -> Result<()> {
+    let p = profile()?;
+    backup(&p, false)?;
+    let (v, preview) = browse(&p, Wenxia)?;
+    assert_eq!(preview.items.len(), 2);
+    assert_eq!(preview.items[0].title, "favorite-only");
+    let file = clipboard::source(&p)?;
+    db::open(&file, true, false)?.execute_batch(
+        "UPDATE finder SET body='updated' WHERE rowid=3;
+        UPDATE formats SET bytes=x'75706461746564' WHERE item=3;
+        UPDATE items SET bytes=7,title='updated' WHERE id=3;
+        DELETE FROM favorite_labels;
+        DELETE FROM favorite_meta WHERE item=4; UPDATE items SET starred=0 WHERE id=4;",
+    )?;
+    restore::apply(&p, &v, &preview, &[0])?;
+    restore::apply(&p, &v, &preview, &[0, 1])?;
+    let db = db::open(&file, false, false)?;
+    for sql in [
+        "SELECT count(*)=5 FROM items",
+        "SELECT count(*)=1 FROM finder WHERE rowid=3 AND body='updated'",
+        "SELECT count(*)=1 FROM items WHERE id=4 AND starred=1 AND recent=2",
+        "SELECT count(*)=1 FROM formats WHERE item=4 AND length(bytes)=730000",
+        "SELECT count(*)=1 FROM favorite_links f JOIN favorite_labels l ON l.id=f.label WHERE f.item>4 AND l.id=5 AND l.name='favorite-label'",
+        "SELECT group_concat(item)='2,4,2' FROM (SELECT item FROM slots ORDER BY position)",
+        "SELECT count(*)=1 FROM members WHERE item=1 AND tag=55",
+    ] {assert!(db.query_row(sql,[],|r|r.get::<_,bool>(0))?,"{sql}")}
+    Ok(())
+}
+
+#[test]
+fn unreadable_manifest_does_not_hide_other_stats_versions() -> Result<()> {
+    let p = profile()?;
+    let data = p.join("Data/SpaceData");
+    crate::devices::init_host(&data)?;
+    let valid = crate::maintenance::backup(&p, &data)?;
+    let original = browse(&p, Stats)?.0.header.token;
+    let broken = |n| -> Result<PathBuf> {
+        let dir = p.join(format!("Backups/2030010{n}-125912-123456700"));
+        fs::create_dir_all(&dir)?;
+        Ok(dir.join("manifest.json"))
+    };
+    fs::write(broken(1)?, [b' '; 8193])?;
+    fs::write(broken(2)?, b"{")?;
+    fs::write(broken(3)?, b"{}")?;
+    let _missing = broken(4)?;
+    use std::os::windows::fs::OpenOptionsExt;
+    let _busy = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .share_mode(0)
+        .open(broken(5)?)?;
+    let mut malformed: serde_json::Value =
+        serde_json::from_slice(&fs::read(valid.join("manifest.json"))?)?;
+    malformed["words"] = serde_json::Value::String("x".repeat(64));
+    fs::write(broken(6)?, serde_json::to_vec(&malformed)?)?;
+    malformed["words"] = serde_json::Value::Null;
+    malformed["main"] = serde_json::Value::String("ABC".into());
+    fs::write(broken(7)?, serde_json::to_vec(&malformed)?)?;
+    let versions = restore::versions_for(&p, Stats)?;
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].header.token, original);
+    versions[0].preview(&p)?;
+    fs::rename(valid, p.join("retired"))?;
+    assert!(restore::versions_for(&p, Stats).is_err());
+    Ok(())
+}
+
+#[test]
+fn whole_statistics_validates_hash_and_identity_and_keeps_clipboard() -> Result<()> {
+    let p = profile()?;
+    let data = p.join("Data/SpaceData");
+    crate::devices::init_host(&data)?;
+    let main = data.join("SpaceData.db");
+    let snapshot = crate::maintenance::backup(&p, &data)?;
+    let (v, preview) = browse(&p, Stats)?;
+    assert!(preview.summary.contains("没有词频库"));
+    db::open(&main, true, false)?
+        .execute_batch("INSERT INTO app_state VALUES('after_backup','yes')")?;
+    let words = crate::words::file(&data)?;
+    fs::create_dir_all(words.parent().unwrap())?;
+    fs::write(&words, b"later")?;
+    let clip = clipboard::source(&p)?;
+    let hash = crate::maintenance::digest(&clip)?;
+    let saved = restore::apply(&p, &v, &preview, &[])?;
+    assert_eq!(
+        fs::read(crate::words::file(&saved.join("Data/SpaceData"))?)?,
+        b"later"
+    );
+    assert!(!words.exists());
+    assert!(!db::open(&main, false, false)?
+        .prepare("SELECT 1 FROM app_state WHERE key='after_backup'")?
+        .exists([])?);
+    assert_eq!(crate::maintenance::digest(&clip)?, hash);
+    let before = crate::maintenance::digest(&main)?;
+    fs::write(snapshot.join("SpaceData.db"), b"invalid")?;
+    assert!(restore::apply(&p, &v, &preview, &[]).is_err());
+    let other = profile()?;
+    let foreign = other.join("Data/SpaceData");
+    crate::devices::init_host(&foreign)?;
+    crate::maintenance::backup(&p, &foreign)?;
+    let (v, preview) = browse(&p, Stats)?;
+    assert!(restore::apply(&p, &v, &preview, &[])
+        .unwrap_err()
+        .to_string()
+        .contains("其他设备"));
+    assert_eq!(crate::maintenance::digest(&main)?, before);
+    Ok(())
+}
+
+#[test]
+fn a_rotated_version_cannot_restore_another_document() -> Result<()> {
+    let p = profile()?;
+    backup(&p, false)?;
+    let (v, preview) = browse(&p, Notes)?;
+    let path = p.join("Data/SpaceNotes/current.md");
+    for n in 1..=4 {
+        fs::write(&path, format!("new document {n}"))?;
+        backup(&p, false)?;
+    }
+    assert!(v.preview(&p).is_err());
+    assert!(restore::apply(&p, &v, &preview, &[0]).is_err());
+    assert_eq!(fs::read(&path)?, b"new document 4");
+    Ok(())
+}
+
+#[test]
+fn statistics_and_word_counts_return_together() -> Result<()> {
+    let p = profile()?;
+    let data = p.join("Data/SpaceData");
+    crate::devices::init_host(&data)?;
+    let words = crate::words::file(&data)?;
+    fs::create_dir_all(words.parent().unwrap())?;
+    db::open(&words, true, true)?.execute_batch(
+        "CREATE TABLE daily_words(day TEXT,word TEXT,hits INTEGER);
+        INSERT INTO daily_words VALUES('2026-12-22','example',7);
+        PRAGMA user_version=1; PRAGMA application_id=0x4a4c5743;",
+    )?;
+    crate::maintenance::backup(&p, &data)?;
+    db::open(&words, true, false)?.execute_batch("UPDATE daily_words SET hits=14")?;
+    let (v, preview) = browse(&p, Stats)?;
+    assert!(preview.summary.contains("包含词频库"));
+    let saved = restore::apply(&p, &v, &preview, &[])?;
+    for (folder, hits) in [(&p, 7), (&saved, 14)] {
+        let db = db::open(
+            &crate::words::file(&folder.join("Data/SpaceData"))?,
+            false,
+            false,
+        )?;
+        assert_eq!(
+            db.query_row("SELECT hits FROM daily_words", [], |r| r.get::<_, i32>(0))?,
+            hits
+        );
+    }
+    Ok(())
+}

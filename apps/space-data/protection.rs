@@ -14,6 +14,7 @@ use std::{
 };
 
 mod recovery;
+pub(crate) mod restore;
 pub(crate) mod versions;
 pub use recovery::{extract, list};
 #[cfg(test)]
@@ -26,19 +27,21 @@ const CATEGORIES: [(Scope, &str); 4] = [
     (Scope::History, "history"),
 ];
 
+fn included(name: &str) -> bool {
+    !matches!(name, "SpaceClipTags.json" | "SpaceClipRecent.json")
+        && !name.starts_with("SpaceNotes/")
+        && !name.starts_with("SpaceKeys/panel-invalid-")
+}
+const TRANSIENT: [&str; 4] = ["Recent", "History", "Uses", "Choices"];
 fn preferences(sections: &Sections) -> Result<Vec<u8>> {
     let mut filtered = sections.clone();
-    filtered.retain(|name, _| {
-        !matches!(name.as_str(), "SpaceClipTags.json" | "SpaceClipRecent.json")
-            && !name.starts_with("SpaceNotes/")
-            && !name.starts_with("SpaceKeys/panel-invalid-")
-    });
+    filtered.retain(|name, _| included(name));
     // Launcher history is transient. Pinned aliases, sites and key bindings
     // are user choices, independent of whether clipboard history is backed up.
     if let Some(bytes) = filtered.get_mut("SpaceKeys/launcher.json") {
         let mut doc = space_core::strict::parse(config::json_bytes(bytes), 24)?;
         let prefs = doc.as_object_mut().context("主面板偏好格式无效")?;
-        for name in ["Recent", "History", "Uses", "Choices"] {
+        for name in TRANSIENT {
             prefs.remove(name);
         }
         *bytes = serde_json::to_vec(&doc)?;

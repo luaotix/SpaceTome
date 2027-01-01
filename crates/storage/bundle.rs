@@ -229,17 +229,33 @@ pub(crate) fn set(
         }
     }
     entries.insert(key, data.to_owned());
-    let packed = encode(&entries)?;
+    replace(&dir, &original, &entries)
+}
+
+/// Replace all settings in one commit, checking the version used for the merge.
+pub fn restore(root: &Path, expected: &Sections, entries: &Sections) -> io::Result<()> {
+    let dir = root.join(DIR);
+    checked_dir(&dir)?;
+    let _writer = lock(&dir)?;
+    let original = read_file(&dir.join(FILE), LIMIT)?;
+    if &decode(&original)? != expected {
+        return Err(io::Error::other("设置已变化，请重试"));
+    }
+    replace(&dir, &original, entries)
+}
+fn replace(dir: &Path, original: &[u8], entries: &Sections) -> io::Result<()> {
+    let path = dir.join(FILE);
+    let packed = encode(entries)?;
     let tmp = dir.join(format!("{}.tmp", space_platform::random_id()?));
     let result = (|| {
         write_new(&tmp, &packed)?;
-        checked_dir(&dir)?;
+        checked_dir(dir)?;
         if read_file(&path, LIMIT)? != original {
             return Err(io::Error::other("设置已被外部修改"));
         }
         fs::rename(&tmp, &path)
     })();
-    if result.is_err() && checked_dir(&dir).is_ok() && check_file(&tmp).is_ok() {
+    if result.is_err() && checked_dir(dir).is_ok() && check_file(&tmp).is_ok() {
         let _ = fs::remove_file(tmp);
     }
     result

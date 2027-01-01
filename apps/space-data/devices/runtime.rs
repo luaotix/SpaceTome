@@ -104,8 +104,8 @@ impl Drop for Restart {
 }
 fn restore(profile: &Path, paused: Paused) -> Result<()> {
     launch(paused)?;
-    // Both offline entry points run on window::task's scoped device-transfer
-    // thread, outside the UI runtime. Drive this one probe loop on that thread.
+    // Both the migration task and the windowless recovery child run outside
+    // the service runtime. Drive this single restart probe on their thread.
     ensure!(
         tokio::runtime::Handle::try_current().is_err(),
         "请在迁移工作线程确认恢复状态"
@@ -150,9 +150,88 @@ pub fn offline<T>(
     progress: &dyn Fn(&'static str),
     task: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
+    offline_for(profile, None, progress, task, |_| {})
+}
+
+// The host bounds its own wait for SpaceData. Its successful exit need not
+// coincide with the final WAL checkpoint and the service releasing its lock.
+fn activity_lease(
+    profile: &Path,
+    timeout: Duration,
+    progress: &dyn Fn(&'static str),
+) -> Result<fs::File> {
+    let deadline = Instant::now() + timeout;
+    let mut notified = false;
+    loop {
+        let lock = paths::at(profile, &["Runtime", "activity.lock"])?;
+        match fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .share_mode(0)
+            .open(lock)
+        {
+            Ok(lease) => return Ok(lease),
+            Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(e).context("统计服务尚未退出，未修改资料");
+                }
+                if !notified {
+                    progress("正在等待统计服务完成写入…");
+                    notified = true;
+                }
+                std::thread::sleep(left.min(Duration::from_millis(80)));
+            }
+            Err(e) => return Err(e).context("无法取得统计服务锁，未修改资料"),
+        }
+    }
+}
+
+#[test]
+fn service_lease_waits_only_for_sharing_conflicts_and_stays_exclusive() -> Result<()> {
+    let profile = crate::test_output::root().join(random_id()?);
+    let acquire = |wait| activity_lease(&profile, wait, &|_| panic!("unexpected retry"));
+    let timeout = Duration::from_secs(1);
+    // A missing runtime directory is not a draining service.
+    assert!(acquire(timeout).is_err());
+    fs::create_dir_all(profile.join("Runtime"))?;
+    let writer = std::cell::Cell::new(Some(acquire(timeout)?));
+    let busy = acquire(Duration::ZERO).unwrap_err();
+    assert_eq!(
+        busy.downcast_ref::<std::io::Error>()
+            .unwrap()
+            .raw_os_error(),
+        Some(ERROR_SHARING_VIOLATION as i32)
+    );
+    let lease = activity_lease(&profile, timeout, &|_| {
+        drop(writer.take().expect("only one progress notification"));
+    })?;
+    assert!(acquire(Duration::ZERO).is_err());
+    drop(lease);
+    acquire(Duration::ZERO)?;
+    Ok(())
+}
+
+/// A recovery request may stop only the host which started it. Deliver its
+/// receipt after releasing the database lease and before launching the host.
+pub(super) fn offline_for<T>(
+    profile: &Path,
+    owner: Option<u32>,
+    progress: &dyn Fn(&'static str),
+    task: impl FnOnce() -> Result<T>,
+    before_restart: impl FnOnce(&Result<T>),
+) -> Result<T> {
     let mut restart = Restart(None);
     let result = (|| {
         if let Some((h, proc)) = find()? {
+            if let Some(pid) = owner {
+                ensure!(
+                    unsafe { windows_sys::Win32::System::Threading::GetProcessId(proc.raw()) }
+                        == pid,
+                    "发起恢复的主程序已切换"
+                );
+            }
             progress("正在保存最后一批统计，等待常驻程序退出…");
             let paused = Paused::read(h);
             let deadline = (unsafe { GetTickCount64() } + 8000) as usize;
@@ -167,15 +246,10 @@ pub fn offline<T>(
                 success,
                 "主程序退出异常，最后一批统计可能未保存。未执行迁移，请检查磁盘和目录权限"
             );
+        } else {
+            ensure!(owner.is_none(), "发起恢复的主程序已退出");
         }
-        let lock = paths::at(profile, &["Runtime", "activity.lock"])?;
-        let _lease = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .share_mode(0)
-            .open(lock)
-            .context("统计服务尚未退出，未修改资料")?;
+        let _lease = activity_lease(profile, Duration::from_secs(12), progress)?;
         ensure!(
             !operations::pending(profile)?,
             "{}",
@@ -186,6 +260,7 @@ pub fn offline<T>(
     })();
     // The exclusive lease and all task database handles have been released.
     if let Some(paused) = restart.0.take() {
+        before_restart(&result);
         progress("正在恢复常驻程序与统计写入…");
         if let Err(e) = restore(profile, paused) {
             return match result {

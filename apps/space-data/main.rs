@@ -261,8 +261,21 @@ async fn run() -> Result<()> {
     result
 }
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() {
-    if let Err(error) = run().await {
+async fn service_main() -> Result<()> {
+    run().await
+}
+fn main() {
+    // A one-shot child needs no async service, web listener or window. The
+    // offline restart probe owns a short-lived runtime on this thread.
+    let result = if std::env::args_os()
+        .skip(1)
+        .eq(["--daily", space_storage::protection::recovery::WORKER])
+    {
+        devices::recovery::serve()
+    } else {
+        service_main()
+    };
+    if let Err(error) = result {
         if !space_storage::daily_mode() {
             eprintln!("迹录操作未完成 {error:#}");
         }

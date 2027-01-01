@@ -61,6 +61,17 @@ impl Write for Synced {
     }
 }
 pub fn extract(profile: &Path, category: &str, version: &str) -> Result<PathBuf> {
+    let (stage, dest) = stage_version(profile, category, version, None)?;
+    stage.install(&dest)?;
+    Ok(dest)
+}
+
+pub(super) fn stage_version(
+    profile: &Path,
+    category: &str,
+    version: &str,
+    expected: Option<&[u8]>,
+) -> Result<(db::Staging, PathBuf)> {
     let (scope, name) = CATEGORIES
         .into_iter()
         .chain([(Scope::History, "slots")])
@@ -74,6 +85,13 @@ pub fn extract(profile: &Path, category: &str, version: &str) -> Result<PathBuf>
         version.parse::<i64>()?
     };
     ensure!(id > 0);
+    if let Some(hash) = expected {
+        ensure!(
+            db.prepare("SELECT 1 FROM versions WHERE id=? AND scope=? AND digest=?")?
+                .exists(rusqlite::params![id, name, hash])?,
+            "备份已轮换，请刷新列表"
+        );
+    }
     let dest = paths::at(
         profile,
         &[
@@ -119,6 +137,5 @@ pub fn extract(profile: &Path, category: &str, version: &str) -> Result<PathBuf>
             );
         }
     }
-    stage.install(&dest)?;
-    Ok(dest)
+    Ok((stage, dest))
 }

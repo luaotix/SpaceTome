@@ -103,10 +103,45 @@ impl std::ops::Deref for Staging {
 }
 impl Drop for Staging {
     fn drop(&mut self) {
-        if !self.installed && space_platform::checked_dir(&self.path).is_ok() {
-            let _ = fs::remove_dir_all(&self.path);
+        if !self.installed {
+            let _ = discard_tree(&self.path);
         }
     }
+}
+
+// Only for disposable staging files and superseded directories that already
+// have a verified recovery copy. Do not change attributes through a link.
+pub(crate) fn discard_file(path: &Path) -> std::io::Result<()> {
+    space_platform::check_file(path)?;
+    let original = fs::symlink_metadata(path)?.permissions();
+    if !original.readonly() {
+        return fs::remove_file(path);
+    }
+    let mut writable = original.clone();
+    writable.set_readonly(false);
+    fs::set_permissions(path, writable)?;
+    if let Err(e) = fs::remove_file(path) {
+        let _ = fs::set_permissions(path, original);
+        return Err(e);
+    }
+    Ok(())
+}
+pub(crate) fn discard_tree(path: &Path) -> std::io::Result<()> {
+    space_platform::checked_dir(path)?;
+    match fs::remove_dir_all(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
+        result => return result,
+    }
+    // Windows may leave read-only descendants after removing the other files.
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            discard_tree(&entry.path())?;
+        } else {
+            discard_file(&entry.path())?;
+        }
+    }
+    fs::remove_dir(path)
 }
 // Existing v4 databases may already have action totals but lack one or
 // both query indexes. Never replay the totals backfill just to add an index.

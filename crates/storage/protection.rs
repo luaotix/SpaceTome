@@ -3,6 +3,7 @@
 use crate::{bundle, config};
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path};
+pub mod recovery;
 
 pub const STATS_MINUTES: u64 = 30;
 pub const STATS_DAYS: i64 = 10;
@@ -10,7 +11,7 @@ pub const PERSONAL_MINUTES: u64 = 5;
 pub const CLEANUP_IDLE_SECONDS: u64 = 5;
 pub const CLEANUP_MAX_WAIT_SECONDS: u64 = 60;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Scope {
     Stats,
     Wenxia,

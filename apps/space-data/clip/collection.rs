@@ -189,6 +189,35 @@ pub(super) fn label(db: &Connection, id: u32, name: &str) -> Result<i64> {
     }
 }
 
+pub(super) fn legacy_library(root: &Path) -> Result<Option<Vec<u8>>> {
+    Ok(config::read(&root.join("Data/SpaceNotes/Snippets.json"))?)
+}
+
+pub(super) fn ensure_builtin_labels(t: &Connection) -> Result<()> {
+    for (name, _) in BUILTINS {
+        if !t
+            .prepare_cached("SELECT 1 FROM favorite_labels WHERE name=?")?
+            .exists([name])?
+        {
+            label(t, 0, name)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn publish_index(root: &Path, db: &Connection) -> Result<()> {
+    let path = root.join(LABEL_INDEX);
+    let data = labels(db)?
+        .into_iter()
+        .map(|(id, name, count)| Tag { id, name, count })
+        .collect::<Vec<_>>();
+    let bytes = serde_json::to_vec(&data)?;
+    if config::read(&path)?.as_deref() != Some(bytes.as_slice()) {
+        config::write(&path, &bytes)?;
+    }
+    Ok(())
+}
+
 impl Archive {
     pub(super) fn sync_collection(&mut self) {
         if let Some(root) = self.profile.clone() {
@@ -207,14 +236,7 @@ impl Archive {
         let t = self
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Deferred)?;
-        for (name, _) in BUILTINS {
-            if !t
-                .prepare_cached("SELECT 1 FROM favorite_labels WHERE name=?")?
-                .exists([name])?
-            {
-                label(&t, 0, name)?;
-            }
-        }
+        ensure_builtin_labels(&t)?;
         t.commit()?;
         Ok(())
     }
@@ -270,7 +292,7 @@ impl Archive {
         if self.imported()? {
             return Ok(());
         }
-        let raw = config::read(&root.join("Data/SpaceNotes/Snippets.json"))?;
+        let raw = legacy_library(root)?;
         self.import_once(raw.as_deref())
     }
     fn imported(&self) -> Result<bool> {
@@ -284,6 +306,14 @@ impl Archive {
         if self.imported()? {
             return Ok(());
         }
+        let t = self
+            .db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        Self::import_phrases(&t, raw)?;
+        t.commit()?;
+        Ok(())
+    }
+    pub(super) fn import_phrases(t: &Connection, raw: Option<&[u8]>) -> Result<()> {
         let mut lib: Library = match raw {
             Some(data) => serde_json::from_slice(config::json_bytes(data))?,
             None => Library::default(),
@@ -292,9 +322,6 @@ impl Archive {
             lib.tag_ids = (1..=u32::try_from(lib.tags.len())?).collect();
         }
         ensure!(lib.tags.len() == lib.tag_ids.len());
-        let t = self
-            .db
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut by_name = HashMap::new();
         for (pos, (name, &id)) in lib.tags.iter().zip(&lib.tag_ids).enumerate() {
             ensure!(id != 0 && !name.trim().is_empty() && !name.contains('\0'));
@@ -312,7 +339,7 @@ impl Archive {
                 .iter()
                 .map(|k| by_name.get(k).copied().context("标签编号缺失"))
                 .collect::<Result<Vec<_>>>()?;
-            let item = phrase(&t, 0, &row.text, &tags)?;
+            let item = phrase(t, 0, &row.text, &tags)?;
             if row.star {
                 t.execute("UPDATE favorite_meta SET important=1 WHERE item=?", [item])?;
             }
@@ -321,7 +348,6 @@ impl Archive {
             "INSERT INTO collection_origin VALUES('SpaceNotes',?1,?2)",
             params![lib.rows.len(), lib.tags.len()],
         )?;
-        t.commit()?;
         Ok(())
     }
     pub(super) fn refresh_index(&mut self) {
@@ -331,19 +357,7 @@ impl Archive {
         if self.import_failed {
             return;
         }
-        let publish = || -> Result<()> {
-            let path = root.join(LABEL_INDEX);
-            let data = labels(&self.db)?
-                .into_iter()
-                .map(|(id, name, count)| Tag { id, name, count })
-                .collect::<Vec<_>>();
-            let bytes = serde_json::to_vec(&data)?;
-            if config::read(&path)?.as_deref() != Some(bytes.as_slice()) {
-                config::write(&path, &bytes)?;
-            }
-            Ok(())
-        };
-        self.index_failed = publish().is_err();
+        self.index_failed = publish_index(root, &self.db).is_err();
     }
 }
 

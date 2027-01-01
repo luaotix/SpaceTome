@@ -72,6 +72,7 @@ pub async fn serve(
 pub(crate) mod backup;
 mod collection;
 mod packed;
+pub(crate) mod restore;
 pub(crate) mod retention;
 
 // The current page holds at most PAGE excerpts. History bodies are immutable
@@ -110,14 +111,7 @@ impl Archive {
         archive.sync_collection();
         Ok(archive)
     }
-    fn new(mut db: Connection) -> Result<Self> {
-        // Reserve the writer before any read in save/update. A deferred
-        // read cannot reliably upgrade while a cleanup batch commits in WAL.
-        // Allow one large item to finish, within the client's 12 s deadline.
-        db.busy_timeout(Duration::from_secs(8))?;
-        db.execute_batch(
-            "PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
-        )?;
+    fn schema_version(db: &Connection) -> Result<i64> {
         let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         ensure!(
             matches!(version, 1..=3)
@@ -127,15 +121,32 @@ impl Archive {
                         == 0),
             "剪藏数据库版本不匹配"
         );
+        Ok(version)
+    }
+    fn upgrade(t: &rusqlite::Transaction<'_>, version: i64) -> Result<()> {
+        if version == 0 {
+            t.execute_batch(include_str!("clip.sql"))?;
+        }
+        if version < 2 {
+            t.execute_batch(include_str!("clip/collection.sql"))?;
+        }
+        if version < 3 {
+            t.execute_batch(include_str!("clip/slots.sql"))?;
+        }
+        Ok(())
+    }
+    fn new(mut db: Connection) -> Result<Self> {
+        // Reserve the writer before any read in save/update. A deferred
+        // read cannot reliably upgrade while a cleanup batch commits in WAL.
+        // Allow one large item to finish, within the client's 12 s deadline.
+        db.busy_timeout(Duration::from_secs(8))?;
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
+        )?;
+        let version = Self::schema_version(&db)?;
         if version < 3 {
             let t = db.transaction()?;
-            if version == 0 {
-                t.execute_batch(include_str!("clip.sql"))?;
-            }
-            if version < 2 {
-                t.execute_batch(include_str!("clip/collection.sql"))?;
-            }
-            t.execute_batch(include_str!("clip/slots.sql"))?;
+            Self::upgrade(&t, version)?;
             t.commit()?;
         }
         let _: String = db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;

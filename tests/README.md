@@ -1,5 +1,9 @@
 # 测试指南
 
+备份恢复使用合成资料，实窗用例只在非交互窗口站运行。
+
+- `cargo test --offline --locked -p space-data --bin SpaceData -- protection:: maintenance:: devices::runtime::` 核对只读便笺覆盖与失败回收、短语冲突、缺库重建、旧库升级与分组索引、损坏设置恢复、迹录身份和清单异常、最后一份快照保护及服务锁重试。用 `cargo test --offline --locked -p space-storage -- protection::recovery::` 检查消息长度、截断及大批量中文预览的次序。
+
 构建迹录与主机统计服务后，`python -B tests/SpaceData/inventory.py` 使用合成截图验证目标集合不符时拒绝、清理后关联不变、备份恢复及错误摘要拦截。默认包含七类来源名称、按需加载、文件清单、窄屏、预览和导出的浏览器检查。回执用 `cargo test --offline --locked -p space-data --bin SpaceData receipts::`，配合 SpaceData/navigation.py 核对提交前后断线及离线重试。
 
 构建完成后运行 [名称与链接检查](identity.py)（`python -B tests/identity.py`），检查程序与目录名、源码、文档、内置资源、网页产物和程序映像。旧名称对照表只放在[变更记录](../CHANGELOG.md)。测试在独立检出时也可执行。
