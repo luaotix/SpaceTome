@@ -26,6 +26,7 @@ mod keys;
 mod navigation;
 pub(super) use navigation::{buttons, native_moved, NetworkTrail};
 mod prefs;
+mod recovery;
 mod resume;
 mod settings;
 mod shortcuts;
@@ -38,7 +39,7 @@ pub use window::external_settings;
 pub(super) use window::{create, Launcher};
 pub(crate) use window::{
     editor_done, filter, hwnd, invalidate, network_settings, open, open_module, preview,
-    preview_changed, shortcut_busy, shown, toggle_pin, tray,
+    preview_changed, recovery_result, shortcut_busy, shown, toggle_pin, tray,
 };
 
 use super::*;
@@ -207,6 +208,8 @@ enum Op {
     Readout,
     KeyScope(KeyGroup),
     OpenConfig,
+    Backups,
+    Recovery(recovery::Action),
     About(AboutPage),
     LicenseFolder,
     BudgetUnlimited(usize),
@@ -370,6 +373,7 @@ struct Options {
     about: AboutPage,
     requests: Vec<crate::activation::Entry>,
     backups: Option<Result<BackupPolicy, ()>>,
+    recovery: Option<BackupScope>,
     budget: Option<[Cleanup; 2]>,
     appearance: AppearancePage,
     #[cfg(test)]
@@ -410,6 +414,7 @@ impl Options {
             about: AboutPage::Overview,
             requests: Vec::new(),
             backups: None,
+            recovery: None,
             budget: None,
             appearance: AppearancePage::Overview,
             #[cfg(test)]
@@ -485,6 +490,7 @@ struct State {
     expanded: Option<Tab>,
     history_from: Page,
     options: Options,
+    recovery: recovery::Browser,
     scope: Scope,
     query: String,
     pending_query: bool,
@@ -584,6 +590,7 @@ impl State {
             expanded: None,
             history_from: Page::Main,
             options: Options::new(),
+            recovery: recovery::Browser::default(),
             scope: Scope::Auto,
             query: String::new(),
             pending_query: false,

@@ -12,12 +12,32 @@ fn amount(mib: u32) -> String {
 
 impl Painter<'_> {
     pub(super) fn data_options(&mut self) {
+        if let Some(scope) = self
+            .state
+            .options
+            .recovery
+            .filter(|_| self.state.recovery.applying())
+        {
+            return self.backup_options(scope);
+        }
+        if self.state.options.recovery.is_some() {
+            self.button(
+                Box2(432, 91, 162, 33),
+                "返回备份设置",
+                Op::Recovery(recovery::Action::Leave),
+            );
+        } else {
+            self.button(Box2(432, 91, 162, 33), "查看备份与恢复  ›", Op::Backups);
+        }
         self.button(
             Box2(604, 91, 116, 33),
             "查看容量  ›",
             Op::Command(catalog::STORAGE),
         );
         self.button(Box2(730, 91, 136, 33), "打开资料目录  ›", Op::OpenConfig);
+        if let Some(scope) = self.state.options.recovery {
+            return self.backup_options(scope);
+        }
         self.caption(132, "自动备份");
         let policy = match self.state.options.backups {
             Some(Ok(policy)) => policy,

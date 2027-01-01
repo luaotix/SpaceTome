@@ -413,6 +413,7 @@ pub const RULES: &[Rule] = &[
     ("apps/space-tome/view/panel/launcher/desk/art.rs", "background", Short, &[
         "std::thread::scope(", "spawn_scoped(scope,", "Self::sheet(", "tile::prepare(", "worker.join()"]),
     ("apps/space-tome/view/panel/launcher/interaction.rs", "dispatch", Short, &["shell("]),
+    ("apps/space-tome/view/panel/launcher/recovery.rs", "request", Short, &["exchange(", "PostMessageW("]),
     ("apps/space-monitor/layout/space.rs", "observe", Short, &["Connection::open(", ".hwnd)"]),
     ("apps/space-data/devices/window/task.rs", "run", Short, &["spawn_scoped(", "Update::Done("]),
     ("apps/space-tome/service/tabs.rs", "locate", Worker, &["whileInstant::now()<", "&&!*", ".borrow()"]),

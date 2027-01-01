@@ -306,7 +306,69 @@ impl State {
             return;
         }
         let today = TOTALS.with(|t| t.borrow().as_ref().and_then(|d| d.today_keys));
+        let browser = &self.recovery;
+        let selection = if let recovery::View::Ready(s) = &browser.view {
+            Some(s)
+        } else {
+            None
+        };
         for (key, value) in [
+            ("BudgetDraft", u64::from(self.options.budget.is_some())),
+            (
+                "RecoveryScope",
+                recovery::SCOPES
+                    .iter()
+                    .position(|x| Some(x.0) == self.options.recovery)
+                    .map_or(0, |i| i as u64 + 1),
+            ),
+            (
+                "RecoveryPhase",
+                match &browser.view {
+                    recovery::View::Closed => 0,
+                    recovery::View::Loading => 1,
+                    recovery::View::Ready(_) if browser.review.is_some() => 3,
+                    recovery::View::Ready(_) => 2,
+                    recovery::View::Applying(_) => 4,
+                    recovery::View::Finished(r) if r.result.is_ok() => 5,
+                    recovery::View::Failed { .. } | recovery::View::Finished(_) => 6,
+                },
+            ),
+            (
+                "RecoveryCursor",
+                selection.map_or(0, |s| {
+                    if s.matches.is_empty() {
+                        0
+                    } else {
+                        s.cursor as u64 + 1
+                    }
+                }),
+            ),
+            (
+                "RecoveryItems",
+                selection.map_or(0, |s| s.matches.len() as u64),
+            ),
+            (
+                "RecoverySelected",
+                selection.map_or(0, |s| s.checked.len() as u64),
+            ),
+            (
+                "RecoveryVersion",
+                selection.map_or(0, |s| {
+                    if s.page.versions.is_empty() {
+                        0
+                    } else {
+                        s.page.active as u64 + 1
+                    }
+                }),
+            ),
+            (
+                "RecoveryVersions",
+                selection.map_or(0, |s| s.page.versions.len() as u64),
+            ),
+            (
+                "RecoveryValid",
+                u64::from(selection.is_some_and(|s| s.page.preview.is_ok())),
+            ),
             ("Theme", space_theme::index(&self.theme) as u64 + 1),
             (
                 "Appearance",

@@ -16,7 +16,7 @@ pub(super) const SECTIONS:[(Section,&str,&str,&str);13]=[
     (Section::Notes,"便笺","便签 笔记 纸张 分栏","note"),
     (Section::Snippets,"剪藏","剪藏设置 文匣设置 短语 标签 收藏 新建短语 剪藏字号 剪贴板 记录 表情 符号 颜文字 快捷键","drawer"),
     (Section::Layout,"窗序","窗口布局 布局 SpaceLayout 自动归位 窗口恢复 方案","layout"),
-    (Section::Data,"数据与备份","资料 历史 配置 存储 目录 备份 文匣 剪藏 便笺 自动清理 自动删除 容量 上限 清理量 不限 版本 保留","database"),
+    (Section::Data,"数据与备份","资料 历史 配置 存储 目录 备份 恢复 还原 文匣 剪藏 便笺 自动清理 自动删除 容量 上限 清理量 不限 版本 保留","database"),
     (Section::About,"关于","SpaceTome 版本 产品介绍 软件说明 本地数据 隐私 唤出诊断 快捷键诊断","info"),
 ];
 pub(super) const FILTER_TABS: [(Editor, &str); 3] = [
@@ -169,13 +169,14 @@ impl State {
         self.arrange(false);
     }
     pub(super) fn finding(&self) -> bool {
-        self.gallery().is_none() && !self.options.find.trim().is_empty()
+        self.gallery().is_none() && !self.filters_backups() && !self.options.find.trim().is_empty()
     }
     pub(super) fn setting_matches(&self) -> Vec<(&'static str, Op)> {
         let q = self.options.find.trim().to_lowercase();
         let has = |s: &str| s.to_lowercase().contains(&q);
         let mut hits = vec![];
         for (label, terms, op) in [
+            ("查看备份与恢复", "恢复 还原 备份版本", Op::Backups),
             (
                 "开源许可与致谢",
                 "GPL GPLv3 GPL-3.0-only 开源协议 许可证 第三方 QcClip 品牌使用 对应源码",
@@ -344,7 +345,7 @@ impl State {
         fields[2] = Some((Box2(262, y, 138, 24), "名称"));
         fields[3] = Some((Box2(438, y, width, 24), hint));
     }
-    fn leave_find(&mut self) {
+    pub(super) fn leave_find(&mut self) {
         self.options.find.clear();
         self.options.find_selected = 0;
         self.options.offset = 0;
@@ -367,7 +368,7 @@ impl State {
             return;
         };
         let mut draft = self.options.budget.unwrap_or(policy.limits());
-        // No backup actions. Only the two cleanup budgets are editable.
+        // Backup rules are read-only. Browsing never changes these drafts.
         // Applying the pair together avoids a sweep during intermediate steps.
         let result = match op {
             Op::BudgetUnlimited(i) => {
@@ -417,6 +418,7 @@ impl State {
         }
     }
     pub(super) fn enter_settings(&mut self, section: Section, tab: usize) {
+        self.recovery.close();
         if self.page != Page::Settings {
             self.origin = Origin::Panel {
                 page: self.page,
@@ -443,12 +445,15 @@ impl State {
             self.leave_find();
             self.arrange(false);
             self.focus();
+        } else if self.options.recovery.is_some() {
+            self.back_from_recovery();
         } else if self.options.section == Section::About
             && self.options.about != AboutPage::Overview
         {
             self.setting(Op::About(AboutPage::Overview));
         } else if let Some((options, tab, fields)) = self.find_return.take() {
             self.options = options;
+            self.resume_recovery();
             self.monitor_tab = tab;
             window::set(self.edits[1], &self.options.find);
             for (h, data) in self.edits[2..].iter().zip(fields) {
@@ -488,6 +493,10 @@ impl State {
         }
     }
     pub(super) fn settings_key(&mut self, vk: u16, mods: u32, repeat: bool) -> bool {
+        if self.options.recovery.is_some() && !self.finding() && self.recovery_key(vk, mods, repeat)
+        {
+            return true;
+        }
         if let Some(id) = self.options.recording {
             if unsafe { GetFocus() } == self.h && !self.finding() {
                 if repeat {
@@ -678,6 +687,10 @@ impl State {
         }
     }
     pub(super) fn settings_scroll(&mut self, next: bool) {
+        if self.options.recovery.is_some() && !self.finding() {
+            self.recovery_scroll(next);
+            return;
+        }
         if self.gallery().is_some() {
             let step = THEMES_PER_PAGE as isize;
             self.gallery_step(if next { step } else { -step });
@@ -1210,6 +1223,8 @@ impl State {
             Op::Section(section) => return self.enter_settings(section, 0),
             Op::MonitorSettings(tab) => return self.enter_settings(Section::Monitor, tab),
             Op::Edit(editor) => {
+                self.options.recovery = None;
+                self.recovery.close();
                 if self.page != Page::Settings {
                     self.enter_settings(Section::Search, 0);
                     self.options.direct = true;

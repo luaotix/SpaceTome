@@ -489,6 +489,8 @@ impl Host {
         }
         if first_run && _panel.is_some() {
             view::panel::launcher::open();
+        } else if _panel.is_some() && space_storage::daily_mode() {
+            view::panel::launcher::recovery_result();
         }
         let mut launcher = launch::Launcher::default();
         let mut placement = placement::Watch::default();

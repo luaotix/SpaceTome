@@ -95,19 +95,7 @@ impl Painter<'_> {
                 } else {
                     self.c.plate(r, bg, if hot { p.accent } else { p.line }, 9);
                 }
-                let check = Box2(r.0 + 13, r.1 + 10, 16, 16);
-                if active {
-                    if p.tactile() {
-                        self.c.finish(check, Finish::Teal, 4);
-                    } else {
-                        self.c.surface(check, p.strong, 4);
-                    }
-                    self.text(check, "✓", 12, p.on_accent(), true, true);
-                } else if p.tactile() {
-                    self.c.finish(check, Finish::Inset, 4);
-                } else {
-                    self.c.plate(check, p.field, p.rim, 4);
-                }
+                self.checkbox(Box2(r.0 + 13, r.1 + 10, 16, 16), active);
                 self.label(
                     Box2(r.0 + 39, r.1, 57, 36),
                     m.label().0,

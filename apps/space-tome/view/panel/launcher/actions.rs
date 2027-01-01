@@ -556,9 +556,15 @@ impl State {
         }
     }
     pub(super) fn perform(&mut self, op: Op) {
+        if self.recovery.applying() {
+            return;
+        }
         let returning = matches!(
             op,
-            Op::Back | Op::Appearance(AppearancePage::Overview) | Op::About(AboutPage::Overview)
+            Op::Back
+                | Op::Recovery(recovery::Action::Leave)
+                | Op::Appearance(AppearancePage::Overview)
+                | Op::About(AboutPage::Overview)
         ) || op == Op::ToggleHistory && self.page == Page::History
             || op == Op::ToggleExpand && self.expanded.is_some();
         self.track(returning, |s| s.apply(op));
@@ -691,6 +697,8 @@ impl State {
                     self.pin(&row);
                 }
             }
+            Op::Backups => self.open_backups(),
+            Op::Recovery(action) => self.recovery_action(action),
             Op::OpenConfig => {
                 self.dispatch(
                     editor::root().to_string_lossy().into_owned(),

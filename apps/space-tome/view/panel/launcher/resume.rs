@@ -95,7 +95,7 @@ impl State {
     }
 
     pub(super) fn dismiss(&mut self, return_focus: bool) {
-        if !self.visible {
+        if !self.visible || self.recovery.applying() {
             return;
         }
         // Launching can take foreground before ShellExecute returns.

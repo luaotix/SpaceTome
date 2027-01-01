@@ -275,6 +275,10 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         if space_theme::find(theme).unwrap().available {
             use_state(|s| s.perform(Op::Section(Section::Keys)));
             capture(h, &format!("{name}-keys"));
+            if matches!(theme, "NordLight" | "Senyu" | "Nord") {
+                recovery_options(h, other, name, &capture);
+                use_state(|s| s.perform(Op::Section(Section::Keys)));
+            }
             use_state(|s| s.perform(Op::Edit(Editor::Site)));
             capture(h, &format!("{name}-sites"));
             use_state(|s| {
@@ -561,6 +565,155 @@ pub(crate) fn exercise(capture: impl Fn(HWND, &str)) {
         s.arrange(false);
         s.hide(false);
     });
+}
+
+// Stress the same renderer and hit map with three versions and a second
+// page. Only the station integration tests actually start a data child.
+fn recovery_options(h: HWND, other: HWND, name: &str, capture: &impl Fn(HWND, &str)) {
+    use recovery::{Action, Selection, View};
+    use space_storage::protection::recovery as wire;
+    let versions = (1..=3)
+        .rev()
+        .map(|day| wire::Version {
+            token: day.to_string(),
+            day: format!("2026年12月{day}日"),
+            time: "12:30:00".into(),
+            info: "42 KiB".into(),
+        })
+        .collect();
+    let items = [
+        "旅行清单",
+        "山间游记",
+        "小城散步路线",
+        "渡口和日落",
+        "岛上生活",
+        "备忘",
+        "车次",
+        "返程安排",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, title)| wire::Item {
+        info: String::new(),
+        title: format!("{title}.md"),
+        detail:
+            "周五下午沿着小路走到码头。\r\n\r\n带上地图、笔记本和相机，回程前记得核对末班船的时间。"
+                .into(),
+        exists: i == 1,
+        id: 0,
+    })
+    .collect();
+    use_state(|s| {
+        s.perform(Op::Section(Section::Data));
+        s.options.recovery = Some(BackupScope::Notes);
+        s.recovery.view = View::Ready(Selection::new(
+            wire::Page {
+                active: 0,
+                versions,
+                preview: Ok(wire::Preview {
+                    items,
+                    summary: String::new(),
+                }),
+            },
+            "",
+        ));
+        s.arrange(false);
+        assert!(!s
+            .hits
+            .iter()
+            .any(|hit| hit.op == Op::Recovery(Action::Review)));
+        s.perform(Op::Recovery(Action::Check(0)));
+        assert!(s.settings_key(VK_DOWN, 0, false));
+        assert!(s.settings_key(VK_RETURN, 0, false));
+        assert!(s
+            .hits
+            .iter()
+            .any(|hit| hit.op == Op::Recovery(Action::Review)));
+        assert!(s.native_page.is_none() && s.filters_backups());
+    })
+    .unwrap();
+    capture(h, &format!("{name}-recovery"));
+    use_state(|s| {
+        assert!(s.settings_key(VK_RETURN, 2, false));
+        assert_eq!(s.recovery.review, Some(false));
+        assert!(s.settings_key(VK_TAB, 0, false));
+        assert_eq!(s.recovery.review, Some(true));
+        assert!(s.settings_key(VK_ESCAPE, 0, false));
+        assert_eq!(s.recovery.review, None);
+        assert!(s.settings_key(VK_RETURN, 2, false));
+        assert!(s.settings_key(VK_F, 2, false));
+        assert_eq!(s.recovery.review, None);
+        s.settings_scroll(true);
+        let View::Ready(choice) = &s.recovery.view else {
+            panic!("lost backup")
+        };
+        assert!(choice.cursor >= recovery::ROWS);
+        assert_eq!(choice.checked.len(), 2);
+        assert_eq!(choice.overwrites().collect::<Vec<_>>(), vec![1]);
+        s.perform(Op::Recovery(Action::Review));
+        assert_eq!(s.recovery.review, Some(false));
+    });
+    let outside = || unsafe {
+        // The motion fixture toggles HWND visibility directly. Recall through
+        // the real tray before simulating an outside click on this visit.
+        window::tray();
+        DispatchMessageW(&crate::popup::fixture_down(h, true).unwrap());
+        assert_ne!(IsWindowVisible(h), 0);
+        window::tray();
+    };
+    outside();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let edit = use_state(|s| {
+        assert_eq!(s.recovery.review, Some(false));
+        s.recovery.review = None;
+        s.options.recovery = Some(BackupScope::Settings);
+        s.recovery.view = View::Applying(rx);
+        s.arrange(false);
+        s.focus();
+        assert!(!shown(s.edits[1]));
+        s.edits[1]
+    })
+    .unwrap();
+    outside();
+    unsafe {
+        SendMessageW(h, WM_CLOSE, 0, 0);
+    }
+    window::external_settings(true, false);
+    window::set(edit, "不应切换到搜索");
+    use_state(|s| {
+        s.perform(Op::Section(Section::Dashboard));
+        s.resume_recovery();
+        assert!(s.visible && s.page == Page::Settings && s.recovery.applying());
+        assert!(s.options.find.is_empty() && !s.finding() && !shown(edit));
+        assert!(s.hits.is_empty(), "no commands are active during a restore");
+        assert!(
+            s.options.section == Section::Data && s.options.recovery == Some(BackupScope::Settings)
+        );
+    });
+    capture(h, &format!("{name}-recovery-applying"));
+    unsafe {
+        ShowWindow(other, SW_SHOW);
+        SetForegroundWindow(other);
+        SetActiveWindow(other);
+        assert_eq!(GetActiveWindow(), other);
+    }
+    tx.send(Err("测试预检失败".into())).unwrap();
+    use_state(|s| {
+        s.poll_recovery();
+        assert!(s.recovery.keep_open() && !s.recovery.applying());
+        assert_eq!(unsafe { GetActiveWindow() }, other);
+    });
+    window::tray();
+    unsafe {
+        ShowWindow(other, SW_HIDE);
+    }
+    use_state(|s| {
+        assert!(matches!(&s.recovery.view, View::Failed { message, unseen: false } if message == "测试预检失败"));
+        assert!(shown(edit) && window::text(edit).is_empty());
+        s.perform(Op::Back);
+        assert!(s.options.recovery.is_none() && s.options.section == Section::Data);
+    })
+    .unwrap();
 }
 
 fn shortcut_pages(h: HWND) {

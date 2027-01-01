@@ -61,6 +61,7 @@ impl Visit {
                 a.finding == b.finding
                     && a.native == b.native
                     && left.section == right.section
+                    && left.recovery.is_some() == right.recovery.is_some()
                     && left.about == right.about
                     && left.editor == right.editor
                     && left.appearance == right.appearance
@@ -163,6 +164,7 @@ impl State {
     pub(super) fn interaction_busy(&self) -> bool {
         self.decorating()
             || self.modal
+            || self.recovery.busy()
             || self.composing
             || self.drag
             || self.down.is_some()
@@ -198,6 +200,7 @@ impl State {
     }
 
     fn restore_panel(&mut self, p: Panel) {
+        self.recovery.close();
         let Panel {
             page,
             expanded,
@@ -261,6 +264,7 @@ impl State {
             self.page = Page::Settings;
         }
         self.options = s.options;
+        self.resume_recovery();
         // A saved or reordered form must never reopen an old row index.
         if self.form_revision == s.revision {
             self.find_return = s.find_return;

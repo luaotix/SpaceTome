@@ -605,6 +605,7 @@ impl State {
         }
     }
     pub(super) fn events(&mut self) {
+        self.poll_recovery();
         self.poll_launches();
         self.sync_readout();
         if let Some(ready) = self.index.pending.as_ref().map(Receiver::try_recv) {

@@ -276,6 +276,35 @@ pub(super) unsafe fn single(dc: HDC, text: &str, mut r: RECT, flags: u32) {
         flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX,
     );
 }
+/// Wrapped excerpts in settings share the active typeface and system DPI.
+pub(super) fn paragraph(
+    c: &Canvas,
+    a: Box2,
+    s: &str,
+    size: i32,
+    color: u32,
+    bold: bool,
+    face: &str,
+) {
+    if c.dc == 0 || s.is_empty() || !c.visible(a) {
+        return;
+    }
+    unsafe {
+        let mut r = a.rect(c.s);
+        let pixels = (size as f64 * c.s).round() as i32;
+        let font = typeface::for_label(face, pixels, if bold { 600 } else { 400 });
+        let _sel = Selection::select(c.dc, font.raw());
+        SetTextColor(c.dc, rgb(color));
+        SetBkMode(c.dc, TRANSPARENT as i32);
+        DrawTextW(
+            c.dc,
+            wide(s).as_ptr(),
+            -1,
+            &mut r,
+            DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS | DT_EDITCONTROL,
+        );
+    }
+}
 pub(super) fn ink(
     c: &Canvas,
     a: Box2,

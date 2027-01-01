@@ -1,6 +1,7 @@
 use super::*;
 use settings::{FILTER_TABS, SECTIONS};
 mod appearance;
+mod backups;
 mod data;
 mod forms;
 mod home;
@@ -11,6 +12,7 @@ impl Painter<'_> {
         let s = self.state;
         let p = self.p;
         let muted = p.soft;
+        let applying = s.recovery.applying();
         if p.tactile() {
             self.c.surface(Box2(235, 73, 630, 1), p.line, 0);
             self.c.overlay(Box2(201, 12, 14, 696), 0x834916, 6, 0.09);
@@ -26,7 +28,9 @@ impl Painter<'_> {
             self.c.surface(Box2(212, 73, 685, 1), p.line, 0);
             self.c.surface(Box2(211, 0, 1, 725), p.line, 0);
         }
-        self.icon_button(Box2(12, 17, 43, 40), Op::Back, "back", 22);
+        if !applying {
+            self.icon_button(Box2(12, 17, 43, 40), Op::Back, "back", 22);
+        }
         if p.tactile() {
             self.c.keycap(Box2(56, 22, 30, 30), Finish::Teal, 8);
         } else {
@@ -38,13 +42,15 @@ impl Painter<'_> {
         if self.p.art == space_theme::Art::Hills {
             mountains(&self.c, Box2(320, 7, 252, 60));
         }
-        self.field(Box2(597, 19, 227, 37));
-        if s.pinned {
-            pin(&self.c, self.p, 618, 37, 0.9, true, false);
-        } else {
-            glyph(&self.c, Box2(609, 28, 18, 18), "search", p.soft);
+        if !applying {
+            self.field(Box2(597, 19, 227, 37));
+            if s.pinned {
+                pin(&self.c, self.p, 618, 37, 0.9, true, false);
+            } else {
+                glyph(&self.c, Box2(609, 28, 18, 18), "search", p.soft);
+            }
+            self.icon_button(Box2(839, 19, 40, 37), Op::Close, "close", 18);
         }
-        self.icon_button(Box2(839, 19, 40, 37), Op::Close, "close", 18);
         let mut y = 83;
         for (i, (section, name, _, icon)) in SECTIONS.into_iter().enumerate() {
             let group = match section {
@@ -61,7 +67,7 @@ impl Painter<'_> {
             }
             let active = !s.finding() && section == s.options.section;
             let r = Box2(14, y, 184, 40);
-            let hot = self.area(r, Op::Section(section));
+            let hot = !applying && self.area(r, Op::Section(section));
             let item = Box2(14, y + 1, 184, 37);
             if p.tactile() {
                 let paper = Finish::index(i);
@@ -83,7 +89,13 @@ impl Painter<'_> {
             } else if hot {
                 self.c.surface(item, p.hover, 9);
             }
-            let color = if active { p.strong } else { p.ink };
+            let color = if active {
+                p.strong
+            } else if applying {
+                muted
+            } else {
+                p.ink
+            };
             glyph(
                 &self.c,
                 Box2(31, y + 10, 20, 20),
@@ -142,6 +154,21 @@ impl Painter<'_> {
             }
         }
     }
+    fn checkbox(&mut self, check: Box2, checked: bool) {
+        let p = self.p;
+        if checked {
+            if p.tactile() {
+                self.c.finish(check, Finish::Teal, 4);
+            } else {
+                self.c.surface(check, p.strong, 4);
+            }
+            self.text(check, "✓", 12, p.on_accent(), true, true);
+        } else if p.tactile() {
+            self.c.finish(check, Finish::Inset, 4);
+        } else {
+            self.c.plate(check, p.field, p.rim, 4);
+        }
+    }
     fn segment(&self, r: Box2, selected: bool, hot: bool, radius: i32) {
         if self.p.tactile() {
             self.c.press_key(r, selected, hot, radius);
@@ -158,6 +185,11 @@ impl Painter<'_> {
         }
     }
     fn choice(&mut self, r: Box2, label: &str, on: bool, op: Op) {
+        self.choice_plate(r, on, op);
+        let p = self.p;
+        self.text(r, label, 15, if on { p.strong } else { p.ink }, on, true);
+    }
+    fn choice_plate(&mut self, r: Box2, on: bool, op: Op) {
         let hot = self.area(r, op);
         let p = self.p;
         if p.tactile() {
@@ -176,7 +208,6 @@ impl Painter<'_> {
                 9,
             );
         }
-        self.text(r, label, 15, if on { p.strong } else { p.ink }, on, true);
     }
     fn field(&self, r: Box2) {
         if self.p.tactile() {

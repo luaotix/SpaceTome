@@ -266,6 +266,9 @@ def exercise():
         "SpaceClip": dict(Mode="Fixed", Theme=clip_theme)
     })), encoding='utf8')
     migrate(profile,[work/'Modules/SpaceData/SpaceData.exe','--daily'])
+    subprocess.run([work/'Modules/SpaceData/SpaceData.exe','--daily','--backup-personal'],check=True,timeout=15)
+    (library.parent/'旅行计划.md').write_text('# 旅行计划\n\n第一段预览文字。',encoding='utf8')
+    subprocess.run([work/'Modules/SpaceData/SpaceData.exe','--daily','--backup-personal'],check=True,timeout=15)
     print('PASS offline profile conversion, value-by-value check and repeat refusal')
     board = Source()
     utf16 = lambda s: (s+'\0').encode('utf-16-le')
@@ -1784,6 +1787,97 @@ def exercise():
         wait(lambda:policy_value()=={},'restore default without rewriting backup choices')
         print('PASS independent minimum image 256/128 and text 2/1 MiB, cancel and restore')
         assert prefs()==persisted
+        def recovery_ready(scope,version=None):
+            def ready():
+                assert visible(panel) and window('SpaceTome.Launcher')==panel
+                assert not find('SpaceTome.Recovery',None)
+                phase=launcher('RecoveryPhase')
+                assert phase!=6,('backup read failed',scope,version)
+                return (launcher('RecoveryScope')==scope and phase==2 and
+                        (version is None or launcher('RecoveryVersion')==version))
+            wait(ready,'embedded backup selection')
+        press(488,532)
+        assert launcher("BudgetDraft")
+        press(508,108)
+        recovery_ready(1)
+        snapshot(panel,work,1,'recovery-wenxia.png','Host')
+        backup_search=get_child(panel,701)
+        def filter_backup(value):
+            buf=c.create_unicode_buffer(value)
+            assert send(backup_search,12,0,c.addressof(buf))
+        # The shared search edit filters the backup, including its tags.
+        # A key routed to that edit must disarm confirmation immediately,
+        # even before the queued focus notification has been processed.
+        favorites=launcher('RecoveryItems')
+        filter_backup('写作')
+        wait(lambda:0<launcher('RecoveryItems')<favorites,'filter favorites by tag')
+        press(358,343)
+        assert launcher('RecoverySelected')==1
+        press(801,626)
+        wait(lambda:launcher('RecoveryPhase')==3,'review one favorite')
+        _check(post(panel,0x100,9,0))
+        _check(post(backup_search,0x100,13,0))
+        recovery_ready(1)
+        assert launcher('RecoverySelected')==1 and text(backup_search)=='写作'
+        assert not (work/'Recovery').exists() and window('SpaceTome.Host')==host
+        press(467,157)
+        recovery_ready(2,1)
+        assert not text(backup_search)
+        assert launcher('RecoveryVersions')==2 and launcher('RecoveryItems')==2
+        assert not launcher('RecoverySelected')
+        press(802,626)
+        assert launcher('RecoveryPhase')==2
+        press(358,343)
+        assert launcher('RecoverySelected')==1
+        for version_index,note_count in [(1,1),(0,2)]:
+            press(342+version_index*212,247)
+            recovery_ready(2,version_index+1)
+            assert launcher('RecoveryItems')==note_count and not launcher('RecoverySelected')
+            press(462,300)
+            assert launcher('RecoverySelected')==note_count
+        filter_backup('第一段预览')
+        wait(lambda:launcher('RecoveryItems')==1,'search within backup body')
+        assert launcher('RecoverySelected')==2
+        press(460,299)
+        assert launcher('RecoverySelected')==1
+        _check(post(backup_search,0x100,27,0))
+        wait(lambda:launcher('RecoveryItems')==2 and not text(backup_search),'esc clears filter')
+        assert launcher('RecoverySelected')==1
+        press(460,299)
+        assert launcher('RecoverySelected')==2
+        _check(post(backup_search,0x100,40,0))
+        wait(lambda:launcher('RecoveryCursor')==2,'preview next note without deselecting')
+        assert launcher('RecoverySelected')==2
+        snapshot(panel,work,2,'recovery-notes.png','Host')
+        press(801,626)
+        wait(lambda:launcher('RecoveryPhase')==3,'inline review')
+        snapshot(panel,work,3,'recovery-confirm.png','Host')
+        assert not find('#32770','备份与恢复 · SpaceTome')
+        press(801,626)
+        assert launcher('RecoveryPhase')==3
+        _check(post(panel,0x100,13,0))
+        recovery_ready(2,1)
+        assert launcher('RecoverySelected')==2
+        press(801,626)
+        press(625,531)
+        recovery_ready(2,1)
+        press(628,157)
+        recovery_ready(3,1)
+        assert launcher('RecoveryValid') and not launcher('RecoverySelected')
+        snapshot(panel,work,4,'recovery-settings.png','Host')
+        press(800,563)
+        assert launcher('RecoveryPhase')==3
+        _check(post(panel,0x100,27,0))
+        recovery_ready(3,1)
+        press(795,157)
+        recovery_ready(4)
+        press(509,108)
+        wait(lambda:not launcher('RecoveryScope'),'back to backup rules')
+        assert launcher("BudgetDraft") and policy_value()=={}
+        press(693,628)
+        assert not launcher('BudgetDraft') and policy_value()=={}
+        assert not (work/'Recovery').exists() and window('SpaceTome.Host')==host
+        print('PASS same settings panel, version, preview, search, review, cancel and original draft without restart')
         # A reveal aimed at a stale foreground must not focus the clipboard.
         _check(post(host,0x8000+322,423,0))
         press(91,685)
@@ -2019,6 +2113,8 @@ if __name__ == '__main__':
         work.mkdir()
         runner=worker(clip=True)
         prepare(work)
+        from devices import op
+        op(work/'Profile','init-host')
         try:
             _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=230)
         finally:

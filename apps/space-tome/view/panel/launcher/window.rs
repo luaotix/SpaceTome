@@ -180,6 +180,36 @@ fn queue_query(edit: HWND) -> bool {
     })
 }
 
+// After an offline restore the newly started host owns the result. Consume
+// it once, in the usual Data section. The report is never a write request.
+pub(crate) fn recovery_result() {
+    use space_storage::protection::recovery::{Report, RESULT};
+    let path = space_storage::profile().join("Runtime").join(RESULT);
+    let Ok(Some(bytes)) = space_storage::config::read(&path) else {
+        return;
+    };
+    let Ok(report) = serde_json::from_slice::<Report>(&bytes) else {
+        return;
+    };
+    if !recovery::SCOPES.iter().any(|x| x.0 == report.scope) {
+        return;
+    }
+    if use_state(|s| {
+        if !s.reset_view(true) {
+            return false;
+        }
+        s.options.section = Section::Data;
+        s.load_backups();
+        s.options.recovery = Some(report.scope);
+        s.recovery.view = recovery::View::Finished(report);
+        s.resume(None);
+        true
+    }) == Some(true)
+    {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 pub(super) fn use_state<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
     let (result, mut prompt, h) = STATE.with(|cell| {
         let mut guard = cell.try_borrow_mut().ok()?;
@@ -412,15 +442,14 @@ pub(crate) fn editor_done() {
 pub(crate) fn network_settings(source: Box<network::ReturnView>) {
     let mut source = Some(source);
     use_state(|s| {
-        if !s.modal {
+        if s.reset_view(true) {
             let mut view = source.take().unwrap();
             if let Some(trail) = view.take_settings() {
-                s.reset_view(true);
                 s.origin = Origin::Network(view);
                 s.resume_network_settings(trail);
                 s.resume(None);
             } else {
-                s.external(Section::Monitor, 4, Origin::Network(view));
+                s.show_external(Section::Monitor, 4, Origin::Network(view));
             }
         }
     });
@@ -457,6 +486,12 @@ pub(crate) fn filter(msg: &MSG) -> bool {
             return false;
         }
         let vk = msg.wParam as u16;
+        // Never treat cursor movement or Enter in the search edit as
+        // consent, even if the posted focus notification is still queued.
+        if msg.hwnd == s.edits[1] && s.recovery.review.is_some() && msg.message == WM_KEYDOWN {
+            s.perform(Op::Back);
+            return matches!(vk, VK_RETURN | VK_ESCAPE);
+        }
         (msg.hwnd == s.h
             || s.edits.contains(&msg.hwnd)
             || (msg.hwnd == settings_hwnd() && vk == VK_F && modifiers() == 2))
@@ -573,7 +608,10 @@ impl State {
         if self.page == Page::Settings {
             if self.native_page.is_some() {
                 editor::edit_target().unwrap_or_else(settings_hwnd)
-            } else if self.options.recording.is_some() || self.options.prefix.is_some() {
+            } else if self.options.recording.is_some()
+                || self.options.prefix.is_some()
+                || self.recovery.busy()
+            {
                 self.h
             } else if shown(self.edits[2]) {
                 self.edits[2]
@@ -605,6 +643,9 @@ impl State {
         ) {
             unsafe {
                 self.glass.follow(self.h);
+                if GetActiveWindow() == self.h {
+                    self.recovery.activated();
+                }
             }
         } else {
             self.visible = space_platform::activation::visible(self.h);
@@ -659,10 +700,11 @@ impl State {
         }
     }
     fn external(&mut self, section: Section, tab: usize, origin: Origin) {
-        if self.modal {
-            return;
+        if self.reset_view(true) {
+            self.show_external(section, tab, origin);
         }
-        self.reset_view(true);
+    }
+    fn show_external(&mut self, section: Section, tab: usize, origin: Origin) {
         self.options.section = section;
         self.load_backups();
         self.monitor_tab = tab;
@@ -670,8 +712,7 @@ impl State {
         self.resume(None);
     }
     pub(super) fn reveal(&mut self, tab: Option<Tab>, options: bool) {
-        if !self.modal {
-            self.reset_view(options);
+        if self.reset_view(options) {
             if let Some(tab) = tab {
                 // A direct tray or monitor shortcut expands the launcher.
                 // Its Back button leads to a fresh home, never the last query.
@@ -681,9 +722,13 @@ impl State {
             self.resume(None);
         }
     }
-    fn reset_view(&mut self, options: bool) {
+    fn reset_view(&mut self, options: bool) -> bool {
         if self.modal {
-            return;
+            return false;
+        }
+        if self.recovery.keep_open() {
+            self.present(None);
+            return false;
         }
         let last = unsafe { GetForegroundWindow() };
         if last != 0 && last != self.h {
@@ -711,8 +756,10 @@ impl State {
         self.query.clear();
         self.pending_query = false;
         self.options = Options::new();
+        self.recovery.close();
         set(self.edits[0], "");
         set(self.edits[1], "");
+        true
     }
     // Read-only health probes, valid even when the launcher is hidden. No
     // pointers or account data. Zero means absent (RGB + 1, solid 1, frosted 2).
@@ -772,6 +819,9 @@ impl State {
         }
     }
     pub(super) fn hide(&mut self, restore: bool) {
+        if self.recovery.applying() {
+            return;
+        }
         crate::activation::cancel(self.h);
         if !self.visible {
             return;
@@ -787,8 +837,10 @@ impl State {
         self.options.held_space = None;
         self.options.exchange = None;
         self.options.confirm = None;
+        self.recovery.review = None;
         self.pinned = false;
         if self.closed.is_none() {
+            self.recovery.close();
             self.visits.clear();
             self.release_native();
             self.find_return = None;
@@ -844,7 +896,7 @@ impl State {
         }
     }
     fn update_input(&mut self, edit: HWND) {
-        if !self.visible || self.modal {
+        if !self.visible || self.modal || self.recovery.applying() {
             return;
         }
         self.notice.clear();
@@ -867,6 +919,7 @@ impl State {
             self.options.prefix = None;
             self.options.exchange = None;
             self.options.find = text(edit);
+            self.filter_recovery();
             self.options.find_selected = 0;
             if self.options.find.is_empty() {
                 self.highlight_current_theme();
@@ -1055,7 +1108,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_KILLFOCUS => keys::prefix_editor(0),
         INPUT_FOCUS => {
             use_state(|s| {
-                if s.options.prefix.is_some() && GetFocus() == s.edits[1] {
+                if s.recovery.review.is_some() && GetFocus() == s.edits[1] {
+                    s.perform(Op::Back);
+                } else if s.options.prefix.is_some() && GetFocus() == s.edits[1] {
                     s.perform(Op::CancelFunction);
                 } else {
                     s.publish_focus();
@@ -1097,10 +1152,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             });
             dismissal::defer_blur(h, BLURRED);
         }
+        WM_ACTIVATE => {
+            use_state(|s| s.recovery.activated());
+        }
         BLURRED | dismissal::DOWN | dismissal::SWITCH => {
             if let Some(cause) = dismissal::event(h, msg, wp, lp) {
                 use_state(|s| {
                     let busy = s.modal
+                        || s.recovery.keep_open()
                         || s.drag
                         || s.composing
                         || (cause == dismissal::Cause::Blur && GetActiveWindow() == h);
@@ -1126,7 +1185,11 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_CLOSE => {
             use_state(|s| {
-                if s.modal {
+                if s.recovery.applying() {
+                    return;
+                } else if s.recovery.review.is_some() {
+                    s.perform(Op::Back);
+                } else if s.modal {
                     s.close_after_modal = true;
                 } else {
                     s.dismiss(false)

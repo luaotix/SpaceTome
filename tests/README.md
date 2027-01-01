@@ -3,6 +3,9 @@
 备份恢复使用合成资料，实窗用例只在非交互窗口站运行。
 
 - `cargo test --offline --locked -p space-data --bin SpaceData -- protection:: maintenance:: devices::runtime::` 核对只读便笺覆盖与失败回收、短语冲突、缺库重建、旧库升级与分组索引、损坏设置恢复、迹录身份和清单异常、最后一份快照保护及服务锁重试。用 `cargo test --offline --locked -p space-storage -- protection::recovery::` 检查消息长度、截断及大批量中文预览的次序。
+- `./build.ps1 -TestClip` 通过同一个设置窗口切换版本、筛选、多选、预览和取消，再返回核对剪藏容量草稿。运行时可在本轮 `screens` 对照 `profile-backups.png`、`recovery-wenxia.png`、`recovery-notes.png`、`recovery-confirm.png` 和 `recovery-settings.png`。测试结束后按容量保留代表画面。
+- `./build.ps1 -TestPanel` 检查键盘选择、翻页、撤销确认和返回，模拟执行时失焦、托盘唤回、关闭和搜索，确认预检错误仍可见。书桌检查覆盖按住摆件时按 Delete、Enter、Esc 和系统取消捕获，以及出现底部提示时点按外侧收起。
+- 使用同一次构建运行 `./build.ps1 -TestTransfer`，检查外部发起的请求、同名状态已变化的选择和窗序占用时的设置恢复均被拒绝。确认恢复一篇便笺或整体恢复迹录后，核对停写、完整副本、未选内容、重启入账和原设置页的一次性结果。可用验收记录中的程序校验值核对构建。
 
 构建迹录与主机统计服务后，`python -B tests/SpaceData/inventory.py` 使用合成截图验证目标集合不符时拒绝、清理后关联不变、备份恢复及错误摘要拦截。默认包含七类来源名称、按需加载、文件清单、窄屏、预览和导出的浏览器检查。回执用 `cargo test --offline --locked -p space-data --bin SpaceData receipts::`，配合 SpaceData/navigation.py 核对提交前后断线及离线重试。
 
@@ -183,7 +186,7 @@ Nord 浅色用 `screens/launch-nordlight*.bmp` 与 `screens/suite-NordLight-*.bm
 
 [跨设备长历史对照](SpaceData/device_history.py) 在 `-Performance` 中沿用 1096 天、31416 条应用日记录的 v3 样本。核对主机、首次携带、合并后、筛选既有历史这四种查询，区分无字段、空值、空映射和实测为零。HTTP 使用本机长连接预热一次再取三次中位数，与评分耗时分开报告。
 
-[迁移回归](SpaceData/devices.py)使用合成资料，分别核对本机、既有历史和新电脑。覆盖首次启用的独立编号、同日合并、清风共享与冲突、写作修订、重复和乱序传入、恢复分叉、撤销后重传、文件校验、未来日期、WAL 一致性副本和未提交事务中断。[实窗回归](transfer_station.py)检查主机生成资料、预览、合并、撤销与恢复。测试域仅限检出目录内的临时资料。
+[迁移回归](SpaceData/devices.py)使用合成资料，分别核对本机、既有历史和新电脑。覆盖首次启用的独立编号、同日合并、清风共享与冲突、写作修订、重复和乱序传入、恢复分叉、撤销后重传、文件校验、未来日期、WAL 一致性副本和未提交事务中断。[实窗回归](transfer_station.py)检查主机生成资料、预览、合并、撤销与恢复。还会在主面板验证已改变的同名便笺需重新确认、按篇恢复与原始副本、未选便笺保留和迹录整体回退。测试域仅限检出目录内的临时资料。
 
 ## 失败时先看哪里
 

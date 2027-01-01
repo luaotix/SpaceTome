@@ -166,6 +166,23 @@ fn disallow_new_registrations_but_skip_comments_test_code_processes_and_tasks() 
 }
 
 #[test]
+fn backup_preview_is_a_single_exchange_with_a_completion_message() {
+    let path = "apps/space-tome/view/panel/launcher/recovery.rs";
+    let once="fn request() { thread::Builder::new().spawn(move || { exchange(profile, request); PostMessageW(h,READY,0,0); }); }";
+    assert!(check(path, once).is_empty());
+    for forbidden in [
+        once.replace(
+            "exchange(profile, request);",
+            "loop { exchange(profile, request); }",
+        ),
+        once.replace("PostMessageW(h,READY,0,0);", ""),
+        once.replace("exchange(profile, request);", ""),
+    ] {
+        assert!(!check(path, &forbidden).is_empty());
+    }
+}
+
+#[test]
 fn reject_an_idle_daemon_or_missing_teardown() {
     let path = "apps/space-monitor/layout/space.rs";
     let once = "fn observe() { thread::Builder::new().spawn(move || Connection::open(bar.hwnd)); }";

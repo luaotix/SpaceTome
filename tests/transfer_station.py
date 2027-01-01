@@ -6,7 +6,7 @@ import sqlite3
 import struct
 import json, os, shutil, subprocess, sys, time, uuid
 from ctypes import wintypes as w
-from desktop import u, find, get_pid, get_child, post, text, send, visible
+from desktop import u, find, get_pid, get_child, get_rect, post, text, send, visible
 from pairs_station import editions, ROOT, ARTIFACTS, _api, _check, _launch, begin
 sys.path.insert(0, str(ROOT/'tests/SpaceData'))
 from server import Client, server
@@ -506,10 +506,91 @@ def exercise():
             post(window,0x10,0,0)
             assert proc.wait(8)==0
 
-        # Recreate a copied installation only in the closed synthetic profile.
+        # Add an identifiable write after a known snapshot of the closed synthetic profile.
         _check(post(host,0x8001,108,0))
         wait(lambda:not last.exists() and not find("SpaceTome.Host",None),"stop before changing test identity")
         assert (daily/MAIN).resolve().is_relative_to(work)
+        # Restore through the real window while the synthetic recorder is active.
+        service=host_dir/'SpaceData/SpaceData.exe'
+        def snapshots():
+            return {p.parent.name for p in (daily/'Backups').glob('????????-??????-?????????/manifest.json')}
+        earlier=snapshots()
+        subprocess.run([service,'--daily','--backup'],cwd=service.parent,check=True,timeout=15)
+        selected,=snapshots()-earlier
+        with sqlite3.connect(daily/MAIN) as db:
+            db.execute("INSERT INTO app_state VALUES('recovery_probe','after')")
+        db.close()
+        subprocess.Popen([program,'--daily'],cwd=program.parent,creationflags=subprocess.CREATE_NO_WINDOW)
+        host,client=restarted(0)
+        previous=pid(host)
+        # A foreign process cannot use the headless worker, even if it can
+        # name the executable and supply a correctly framed read request.
+        req=json.dumps(dict(scope="Stats",action=dict(Browse=None))).encode()
+        rejected=subprocess.run([service,'--daily','--recovery-worker'],cwd=service.parent,
+            input=len(req).to_bytes(4,'little')+req,capture_output=True,timeout=8)
+        assert rejected.returncode==2 and not rejected.stdout
+        def panel_value(name):
+            return prop(panel,"SpaceTome.Fixture."+name) or 0
+        def press(x,y,width=896):
+            box=w.RECT()
+            _check(get_rect(panel,c.byref(box)))
+            pos=round(x*box.right/width)+(round(y*box.right/width)<<16)
+            _check(post(panel,0x201,1,pos))
+            _check(post(panel,0x202,0,pos))
+            time.sleep(.12)
+        def open_launcher():
+            _check(post(host,0x8001,190,0))
+            launcher=wait(lambda:find("SpaceTome.Launcher",None),"launcher created")
+            wait(lambda:visible(launcher) and prop(launcher,"SpaceTome.Fixture.Generation"),"launcher visible")
+            assert pid(launcher)==pid(host)
+            return launcher
+        def open_backups():
+            width=wait(lambda:panel_value('LogicalWidth'),'launcher layout ready')
+            press(width-46,44,width)
+            wait(lambda:panel_value('Dashboard'),'settings from header')
+            press(91,645)
+            press(508,108)
+            wait(lambda:panel_value('RecoveryScope')==1,'embedded backup options')
+        def backup_ready(scope,index):
+            def ready():
+                phase=panel_value("RecoveryPhase")
+                assert phase!=6,("backup request failed",scope,index)
+                return (phase==2 and panel_value("RecoveryScope")==scope and
+                        panel_value("RecoveryVersion")==index and panel_value("RecoveryValid"))
+            wait(ready,"selected backup in settings")
+        # Read actual pixels, including at 125%, 150% or 200% display scale.
+        _api(u, "SetThreadDpiAwarenessContext", w.HANDLE, w.HANDLE)(-4)
+        panel=open_launcher()
+        open_backups()
+        press(795,156)
+        backup_ready(4,1)
+        index=sorted(snapshots(),reverse=True).index(selected)
+        for group in range(index//3):
+            press(463,204)
+            backup_ready(4,(group+1)*3+1)
+        if index%3:
+            press(340+212*(index%3),245)
+            backup_ready(4,index+1)
+        press(801,562)
+        wait(lambda:panel_value('RecoveryPhase')==3,'review in same settings panel')
+        assert pid(panel)==previous and not find('SpaceTome.Recovery',None)
+        assert not find('#32770','备份与恢复 · SpaceTome')
+        press(781,481)
+        host,client=restarted(previous)
+        panel=wait(lambda:find("SpaceTome.Launcher",None),"reopened settings")
+        wait(lambda:visible(panel) and panel_value('RecoveryPhase')==5,'receipt in settings')
+        assert panel_value('RecoveryScope')==4 and pid(panel)==pid(host)
+        assert writing(client)['words']==117
+        saved,=(folder/'Recovery').glob('BeforeRestore-*/Profile')
+        assert (saved/'.space-rust-daily-v1').read_bytes()==marker
+        for root,count in [(daily,0),(saved,1)]:
+            assert not (root/'Runtime/RecoveryResult.json').exists()
+            with sqlite3.connect((root/MAIN).as_uri()+'?mode=ro',uri=True) as db:
+                assert db.execute("SELECT count(*) FROM app_state WHERE key='recovery_probe'").fetchone()==(count,)
+            db.close()
+        print("PASS isolated worker, in-panel statistics recovery, pre-restore copy, writer restart and receipt")
+        _check(post(host,0x8001,108,0))
+        wait(lambda:not last.exists() and not find("SpaceTome.Host",None),"stop after recovery")
         fixture="other-installation-fixture"
         db=sqlite3.connect(daily/MAIN)
         try:
@@ -576,6 +657,78 @@ def exercise():
         finally:
             db.close()
         print('PASS moved installation committed, failed restart reported without startup error or stale window')
+
+        # Exercise a genuinely selective write in the synthetic installation.
+        # No automated input is sent to any interactive station.
+        from SpaceData.packed import migrate
+        if not (daily/'Settings/SpaceTome.settings').exists():
+            migrate(daily,[service,'--daily'])
+        documents=daily/'Data/SpaceNotes'
+        documents.mkdir(parents=True,exist_ok=True)
+        chosen=documents/'摘录甲.md'
+        other=documents/'摘录乙.md'
+        chosen.write_text('春季草稿',encoding='utf8')
+        other.write_text('旧版本',encoding='utf8')
+        subprocess.run([service,'--daily','--backup-personal'],cwd=service.parent,check=True,timeout=15)
+        subprocess.Popen([program,'--daily'],cwd=program.parent,creationflags=subprocess.CREATE_NO_WINDOW)
+        host,client=restarted(0)
+        previous=pid(host)
+        layout=host_dir/'SpaceLayout/SpaceLayout.exe'
+        editor=subprocess.Popen([layout,'--daily'],cwd=layout.parent,creationflags=subprocess.CREATE_NO_WINDOW)
+        window=wait(lambda:find("SpaceLayout.Window",None),"layout before preferences restore")
+        assert pid(window)==editor.pid
+        panel=open_launcher()
+        open_backups()
+        press(630,156)
+        backup_ready(3,1)
+        press(801,562)
+        wait(lambda:panel_value('RecoveryPhase')==3,'review preferences with layout open')
+        press(781,481)
+        wait(lambda:panel_value('RecoveryPhase')==6,'running layout refused before shutdown')
+        assert pid(active_host())==previous and editor.poll() is None
+        _check(post(window,0x10,0,0))
+        assert editor.wait(8)==0
+        print("PASS settings recovery refuses an open layout before host shutdown")
+        press(465,156)
+        backup_ready(2,1)
+        def review_one():
+            buf=c.create_unicode_buffer('摘录甲')
+            assert send(get_child(panel,701),12,0,c.addressof(buf))
+            wait(lambda:panel_value('RecoveryItems')==1,'filtered note')
+            press(332,343)
+            assert panel_value('RecoverySelected')==1
+            press(803,625)
+            wait(lambda:panel_value('RecoveryPhase')==3,'review a single note')
+        review_one()
+        prior=set((folder/'Recovery').glob('BeforeRestore-*/Profile'))
+        # A changed conflict must require confirmation again.
+        hidden=chosen.with_suffix('.held')
+        chosen.rename(hidden)
+        try:
+            press(782,531)
+            wait(lambda:panel_value('RecoveryPhase')==6,'stale overwrite refused')
+            assert pid(active_host())==previous and not chosen.exists()
+            assert set((folder/'Recovery').glob('BeforeRestore-*/Profile'))==prior
+        finally:
+            hidden.rename(chosen)
+        chosen.write_text('夏季修订',encoding='utf8')
+        other.write_text('保留此版本',encoding='utf8')
+        press(795,157)
+        backup_ready(4,1)
+        press(465,156)
+        backup_ready(2,1)
+        review_one()
+        press(782,531)
+        host,client=restarted(previous)
+        panel=wait(lambda:find("SpaceTome.Launcher",None),"reopened note settings")
+        wait(lambda:visible(panel) and panel_value('RecoveryPhase')==5,'note receipt')
+        assert panel_value('RecoveryScope')==2 and pid(panel)==pid(host)
+        assert chosen.read_text(encoding='utf8')=='春季草稿'
+        assert other.read_text(encoding='utf8')=='保留此版本'
+        saved,=set((folder/'Recovery').glob('BeforeRestore-*/Profile'))-prior
+        assert (saved/chosen.relative_to(daily)).read_text(encoding='utf8')=='夏季修订'
+        assert not (daily/'Runtime/RecoveryResult.json').exists()
+        print("PASS selective note recovery, stale overwrite refused, current copy and unselected note preserved")
     finally:
         host=find('SpaceTome.Host',None)
         if host:
@@ -616,7 +769,7 @@ if __name__=="__main__":
         work=ARTIFACTS/('pairs-transfer-'+uuid.uuid4().hex)
         work.mkdir(parents=True)
         log=work/"result.log"
-        try:_launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work)])
+        try:_launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work)],timeout=130)
         finally:
             if log.is_file():print(log.read_text(encoding='utf8'))
         assert 'PASS running Jilu' in log.read_text(encoding='utf8')

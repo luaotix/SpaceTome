@@ -364,7 +364,7 @@ impl Painter<'_> {
     pub(super) fn right(&mut self, r: Box2, text: &str, size: i32, color: u32) {
         self.aligned(r, text, size, color, DT_RIGHT | DT_END_ELLIPSIS);
     }
-    fn aligned(&mut self, r: Box2, text: &str, size: i32, color: u32, flags: u32) {
+    pub(super) fn aligned(&mut self, r: Box2, text: &str, size: i32, color: u32, flags: u32) {
         let size = self.style.text_size(size);
         super::super::super::preferences::fit(
             &self.c,

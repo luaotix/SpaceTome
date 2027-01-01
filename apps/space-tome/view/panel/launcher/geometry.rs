@@ -289,11 +289,15 @@ impl State {
             "搜索应用、文件或网页"
         };
         let mut fields = [None; 5];
-        if self.page == Page::Settings {
+        if self.recovery.applying() {
+            // The pending restore owns the panel, including the native edits.
+        } else if self.page == Page::Settings {
             fields[1] = Some((
                 Box2(632, 26, 175, 24),
                 if self.gallery().is_some() {
                     "搜索主题或明暗"
+                } else if self.filters_backups() {
+                    "搜索备份内容"
                 } else {
                     "搜索全部设置"
                 },
