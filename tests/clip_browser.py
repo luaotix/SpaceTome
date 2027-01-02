@@ -2,6 +2,7 @@
 Automation Invoke pattern on menu items owned by a fresh browser process.
 No SendInput, system profile, external page, old prototype or extension.
 """
+import base64
 import hashlib
 import json
 import os
@@ -63,42 +64,82 @@ def browser_copy(exe, url, root, source, after):
     args = [str(exe), f'--user-data-dir={path}', '--no-first-run', '--no-default-browser-check',
             '--disable-background-networking', '--disable-sync', '--disable-component-update',
             '--disable-default-apps', '--disable-extensions', '--disable-gpu',
+            '--disable-background-mode', '--new-window',
             '--force-renderer-accessibility=complete', '--window-position=4,4', '--window-size=900,630',
             '--disable-features=Translate,MediaRouter', '--proxy-server=http://127.0.0.1:9',
             '--proxy-bypass-list=127.0.0.1', '--lang=en-US',url]
     assert root.parent == ARTIFACTS and root.name.startswith('pairs-clip-browser-')
     browser = subprocess.Popen(args, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pid = browser.pid
+    fixture = 'ClipFixture-' + root.name[-12:]
     callback=c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
     enum=_api(u,"EnumWindows",w.BOOL,callback,w.LPARAM)
     cls=_api(u,"GetClassNameW",c.c_int,w.HWND,w.LPWSTR,c.c_int)
 
-    def windows():
+    def windows(own=True):
         out=[]
         @callback
         def visit(h,_):
             owner=w.DWORD()
             get_pid(h,c.byref(owner))
             buf=c.create_unicode_buffer(256)
-            if (owner.value==browser.pid and visible(h) and cls(h,buf,len(buf))
+            if ((not own or owner.value==pid) and visible(h) and cls(h,buf,len(buf))
                     and buf.value.startswith('Chrome_WidgetWin_')):
                 out.append(h)
             return True
         enum(visit,0)
         return out
 
+    def in_fixture_job(owner):
+        # Some browser versions relaunch with a new PID. Accept only a
+        # process in the same private test job and at the exact executable.
+        k = c.WinDLL("kernel32", use_last_error=True)
+        query = _api(k, "QueryInformationJobObject", w.BOOL, w.HANDLE, c.c_int,
+                     w.LPVOID, w.DWORD, c.POINTER(w.DWORD))
+        processes = (c.c_size_t * 256)()
+        _check(query(None, 3, processes, c.sizeof(processes), None))
+        total = c.cast(processes, c.POINTER(w.DWORD))[1]
+        assert c.sizeof(c.c_size_t) == 8 and total <= 255
+        if owner not in processes[1:1+total]:
+            return False
+        handle = _check(_api(k, "OpenProcess", w.HANDLE, w.DWORD, w.BOOL, w.DWORD)(0x1000, False, owner))
+        try:
+            buf = c.create_unicode_buffer(32768)
+            n = w.DWORD(len(buf))
+            _check(_api(k, "QueryFullProcessImageNameW", w.BOOL, w.HANDLE, w.DWORD,
+                        w.LPWSTR, c.POINTER(w.DWORD))(handle, 0, buf, c.byref(n)))
+            return Path(buf.value) == exe
+        finally:
+            _api(k, "CloseHandle", w.BOOL, w.HANDLE)(handle)
+
     def frame():
-        assert browser.poll() is None
-        return next((h for h in windows() if "ClipFixture" in text(h)),None)
+        nonlocal pid
+        status = browser.poll()
+        assert status in (None, 0), (exe.name, 'browser startup', status)
+        for hwnd in windows(own=status is None):
+            if fixture not in text(hwnd):
+                continue
+            owner = w.DWORD()
+            get_pid(hwnd, c.byref(owner))
+            if owner.value != pid:
+                assert status == 0 and (path/'Default').is_dir() and in_fixture_job(owner.value)
+                pid = owner.value
+                print('Verified private browser relaunch', exe.name)
+            return hwnd
+        return None
+
+    def live():
+        return hwnd in windows() and (browser.poll() is None if pid == browser.pid else in_fixture_job(pid))
 
     def event(msg,key=0,point=0):
-        assert browser.poll() is None and hwnd in windows()
+        assert live()
         _check(post(hwnd,msg,key,point))
 
     def invoke(action):
         ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
         handles = [hwnd] if action=='position' else [h for h in windows() if h!=hwnd]+[hwnd]
-        assert browser.poll() is None and hwnd in windows()
-        code = f"$action='{action}';$expected={browser.pid};$handles=@({','.join(map(str,handles))});"+AUTOMATION
+        assert live()
+        code = f"$action='{action}';$expected={pid};$handles=@({','.join(map(str,handles))});"+AUTOMATION
         r = subprocess.run([ps,'-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',code],
                            cwd=root,timeout=10,capture_output=True,encoding='utf8',errors='replace',
                            creationflags=subprocess.CREATE_NO_WINDOW)
@@ -114,7 +155,7 @@ def browser_copy(exe, url, root, source, after):
         # Invoke can return before the browser publishes the data. Start the
         # storage deadline only after the private clipboard actually changes.
         previous=source.seq()
-        print(exe.name,invoke(action))
+        print(exe.name,action,invoke('image' if action=='webp' else action))
         wait(lambda:source.seq()!=previous,exe.stem+" "+action+" clipboard publication",10)
         after(exe.stem,action)
 
@@ -124,7 +165,8 @@ def browser_copy(exe, url, root, source, after):
         time.sleep(1.15)
         rect=w.RECT()
         _check(get_rect(hwnd,c.byref(rect)))
-        menu(rect.right//2,round(rect.bottom*.55),'image')
+        menu(rect.right//4,round(rect.bottom*.55),'webp')
+        menu(rect.right*3//4,round(rect.bottom*.55),'image')
         event(0x100,0x75,1)
         event(0x101,0x75,0)
         time.sleep(.35)
@@ -133,7 +175,7 @@ def browser_copy(exe, url, root, source, after):
         _check(_api(u,'ScreenToClient',w.BOOL,w.HWND,c.POINTER(w.POINT))(hwnd,c.byref(p)))
         menu(p.x,p.y,'link')
     finally:
-        if hwnd and hwnd in windows() and browser.poll() is None:
+        if hwnd and live():
             event(0x10)
         try:
             browser.wait(timeout=5)
@@ -214,11 +256,15 @@ def exercise():
     os.environ['SPACE_TEST_THEME_FRAMES']='1'
     (root/'frames').mkdir()
     image=png(671,390,b''.join(b'\0'+bytes([40+y//3,127+y//4,127+y//4])*671 for y in range(390)))
+    samples = Path(__file__).with_name('clip_images.txt').read_text('utf8').splitlines()
+    webp = base64.b64decode(next(line.split()[1] for line in samples
+                                 if line.startswith('animated.webp ')), validate=True)
     class Page(BaseHTTPRequestHandler):
         def do_GET(self):
-            page=(b'<title>ClipFixture</title><style>body{margin:0}img{height:100vh;width:100vw}</style>'
-                  b'<img src="/picture.png">')
-            kind,body=('image/png',image) if self.path=='/picture.png' else ('text/html',page)
+            page=(b'<title>ClipFixture-'+root.name[-12:].encode('ascii')+b'</title><style>body{margin:0;display:flex}img{height:100vh;width:50vw}</style>'
+                  b'<img src="/motion.webp"><img src="/picture.png">')
+            kind,body={'/motion.webp': ('image/webp', webp),
+                       '/picture.png': ('image/png', image)}.get(self.path, ('text/html', page))
             self.send_response(200)
             self.send_header('Content-Type',kind)
             self.send_header('Content-Length',str(len(body)))
@@ -294,6 +340,15 @@ def exercise():
         time.sleep(.55)
         assert db.read_bytes()==broken
         print('PASS local emoji and symbols with unavailable history and light theme')
+        card_click(view,23)
+        card_click(view,106)
+        wait(lambda:metric(view,109), 'storage request completed with unavailable database')
+        assert not metric(view,103)
+        snapshot(view,root,2,'clip-storage-fault.png')
+        click(72,36)
+        time.sleep(.25)
+        assert db.read_bytes()==broken
+        print("PASS unavailable storage overview reports no invented quotas or usage")
         db.rename(root/'corrupt.fixture')
         click((sidebar+width)/2,height/2+60)
         wait(lambda:visible(view) and db.exists() and db.stat().st_size>0,'retry after database fault')
@@ -306,11 +361,35 @@ def exercise():
             def match():
                 row=actual()
                 if not row or row[1].lower()!=app.lower():return False
-                return row[0]==3 and row[2:4]==(671,390) if action=='image' else row[0]==2 and row[4]==url
+                if action == 'link':
+                    return row[0] == 2 and row[4] == url
+                return row[0] == 3 and row[2:4] == ((32, 24) if action == 'webp' else (671, 390))
             try:
                 wait(match,app+" "+action,5)
             finally:
                 print('Rust clipboard entry',actual())
+            if action == 'webp':
+                # Check only the browser's actual formats in this station.
+                # Some versions expose PNG pixels for an animated web image.
+                available = _api(u, 'IsClipboardFormatAvailable', w.BOOL, w.UINT)
+                keys = ['WEBP', 'image/webp', 'PNG', 'image/png', 'GIF', 'image/gif']
+                offered = {k: source.read(k) for k in keys if available(source.fmt(k))}
+                with closing(sqlite3.connect(db.as_uri()+'?mode=ro', uri=True)) as con:
+                    row = con.execute("""SELECT i.id, a.details FROM items i JOIN attachments a ON i.id=a.item
+                                         ORDER BY i.recent DESC LIMIT 1""").fetchone()
+                    info = json.loads(row[1])['Image']
+                    parts = con.execute('SELECT name,bytes FROM formats WHERE item=? ORDER BY position',
+                                        (row[0],)).fetchall()
+                primary = parts[info['position']][1]
+                assert hashlib.sha256(primary).digest() == bytes(info['checksum'])
+                for key, data in offered.items():
+                    assert (key.lower(), data) in [(k.lower(), b) for k, b in parts], key
+                if any(data.startswith(webp) for data in offered.values()):
+                    assert info['animated'] and primary.startswith(webp)
+                if not info['animated'] and info['format'] == 'PNG':
+                    assert primary in offered.values()
+                print('PASS', app, 'animated WebP page, offered', list(offered),
+                      'archived', info['format'], 'animated', info['animated'])
         for exe in [Path(os.environ['ProgramFiles'])/'Google/Chrome/Application/chrome.exe',
                     Path(os.environ['ProgramFiles(x86)'])/'Microsoft/Edge/Application/msedge.exe']:
             assert exe.is_file()
@@ -333,6 +412,11 @@ def exercise():
         wait(lambda:card_text(view,profile)==url,'close actions without losing selected link')
         card_click(view,23)
         snapshot(view,root,6,'clip-apps.png')
+        card_click(view,105)
+        snapshot(view,root,6,'clip-light-images.png')
+        card_click(view,106)
+        wait(lambda:metric(view,103),'storage summary after database recovery')
+        snapshot(view,root,6,'clip-light-storage.png')
         click(72,36)
         wait(lambda:card_text(view,profile)==url,'back to link after light settings')
         print("PASS light settings, in-window link actions and preserved preview")

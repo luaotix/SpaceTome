@@ -81,6 +81,7 @@ function Invoke-SpaceTomeBuild {
         Invoke-SpaceTomeStep cargo (@('build','--release','--workspace','--bins') + $lock)
         Invoke-SpaceTomeStep python @('-B','scripts/editions.py','--stage-layout')
         if ($TestClip) {
+            Invoke-SpaceTomeStep python @('-B','tests/clip_images_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/clip_station.py')
             Invoke-SpaceTomeStep cargo (@('test','--release','-p','space-tome','--bin','SpaceTome') + $lock + @('--','clip::','hooks::clipboard_shortcuts','--nocapture'))
             Invoke-SpaceTomeStep cargo (@('test','-p','space-data','-p','space-core') + $lock + @('--','clip::','clipboard_stats::'))
@@ -226,6 +227,7 @@ function Invoke-SpaceTomeBuild {
             Invoke-SpaceTomeStep python @('-B','tests/daily_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/first_run_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/shortcut_station.py')
+            Invoke-SpaceTomeStep python @('-B','tests/clip_images_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/clip_station.py')
             Invoke-SpaceTomeStep python @('-B','tests/launcher_station.py')
         }

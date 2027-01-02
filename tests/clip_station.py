@@ -4,6 +4,7 @@ No system input, copied user settings, network access or ordinary desktop handle
 The two deployed-mode binaries communicate over the authenticated local pipe.
 """
 from contextlib import closing
+import base64
 import os
 import json
 from pathlib import Path
@@ -807,6 +808,30 @@ def exercise():
         assert prefs()['ui_size']==20 and prefs()['reading_size']==22
         size(get_child(view,501),20)
         reading(22)
+        settings_before=prefs()
+        hit(105)
+        snap("clip-images.png")
+        fit(680,574)
+        snap("clip-images-narrow.png")
+        key(0x23)
+        wait(lambda:metric(view,102)>0,"scroll image information to the end")
+        snap("clip-images-export.png")
+        hit(106)
+        wait(lambda:metric(view,103),"read live SpaceData capacity summary")
+        assert metric(view,102)==0
+        snap("clip-storage-narrow.png")
+        fit(width,height)
+        snap("clip-storage.png")
+        assert metric(view,107)
+        key(0x22)
+        wait(lambda:metric(view,102)>0,"page down in storage details")
+        snap("clip-storage-rules.png")
+        key(0x23)
+        snap("clip-storage-privacy.png")
+        key(0x24)
+        wait(lambda:metric(view,102)==0,"return to storage capacity")
+        assert prefs()==settings_before
+        print("PASS image limits and storage summary at maximum text size without editing preferences")
         click(74,190)
         card=min(257,(height-172)//2)
         click(width-117,106+card-30)
@@ -1149,7 +1174,7 @@ def exercise():
         old = board.seq()
         key(67,ctrl=True)
         wait(lambda:board.seq()!=old,'copy archived image')
-        assert board.read('PNG').startswith(b'\x89PNG') and board.read(8)[:4]==struct.pack('<I',40)
+        assert board.read('PNG').startswith(b'\x89PNG') and not _api(u,'IsClipboardFormatAvailable',w.BOOL,w.UINT)(8)
         wait(lambda:uses()==used_before+1,'increment use count without a new listing')
         time.sleep(.48)
         assert count()==10 and metric(view,68)==list_generation
@@ -1281,6 +1306,20 @@ def exercise():
         assert all(icons) and class_icon(host,-14) not in icons, icons
         snap("clip-pinned.png")
         assert not style(view,-20)&8
+        # A lock we control is an observable failure, unlike a recipient
+        # silently ignoring a successful Ctrl+V. Check the suite notice.
+        held=board.seq()
+        wait(lambda:board.open(board.h),"reserve private clipboard for busy failure")
+        try:
+            key(67,ctrl=True)
+            warning="剪贴板正被其他程序占用"
+            notice=wait(lambda:window("SpaceTome.Notice"),"common delivery notice")
+            wait(lambda:visible(notice) and warning in text(notice),"specific clipboard busy message")
+            assert visible(view) and style(notice,-20)&0x20
+        finally:
+            _check(board.close())
+        assert board.seq()==held
+        print("PASS pinned clip uses the shared non-interactive notice on busy clipboard")
         # Move focus only to another program in this noninteractive station.
         show=_api(u,'ShowWindow',w.BOOL,w.HWND,c.c_int)
         activate=_api(u,'SetForegroundWindow',w.BOOL,w.HWND)
@@ -1848,6 +1887,46 @@ def exercise():
         time.sleep(.45)
         assert count()==61 and run_copies()==before+3
         print('PASS transparent edges and partial alpha, one card per screenshot, raw PNG replay, cut ignored')
+        # Offer the actual animation *and* a flattened browser fallback.
+        # The suggested name is carried by FILEDESCRIPTORW, never page text.
+        images={name:base64.b64decode(b) for name,b in
+                (row.split(" ",1) for row in Path(__file__).with_name("clip_images.txt").read_text("ascii").splitlines()
+                 if not row.startswith("#"))}
+        original=images["animated.webp"]
+        descriptor=struct.pack("<I",1)+bytes(72)+utf16("猫猫摇头.webp").ljust(520,b"\0")
+        owner_seq=board.publish({"PNG":images["png"],"image/webp":original,
+                                 "FileGroupDescriptorW":descriptor})
+        wait(lambda:count()==62 and latest()[1]=="猫猫摇头.webp" and
+             metric(view,0)==query("select id from items order by recent desc limit 1")[0][0],"native animated WebP chosen over PNG")
+        info=json.loads(query("select details from attachments where item="+str(metric(view,0)))[0][0])["Image"]
+        assert info["animated"] and info["format"]=="WebP" and info["name"]=="猫猫摇头.webp",info
+        assert query("select count(*) from formats where item="+str(metric(view,0)))==[(2,)]
+        assert not metric(view,101)
+        snap("clip-animated-card.png")
+        key(0x72)
+        wait(lambda:visible(peek) and metric(view,101),"F3 starts animated WebP")
+        colors=set()
+        def sample_center(width,lines):
+            x=1+3*(width//2)
+            r,g,b=lines[len(lines)//2][x:x+3]
+            if abs(r-b)>125: colors.add(r>b)
+        for i in range(9):
+            snapshot(peek,work,2,'clip-animated-preview.png',inspect=sample_center)
+            if len(colors)==2: break
+        assert len(colors)==2,("two decoded frames",colors,metric(view,104))
+        scroll_and_settle([2])
+        assert metric(view,101) and not metric(view,104)
+        key(27)
+        wait(lambda:not visible(peek) and not metric(view,101),"close cancels preview")
+        assert board.seq()==owner_seq
+        key(67,ctrl=True)
+        wait(lambda:board.seq()!=owner_seq,"copy animation back")
+        assert board.read("image/webp").startswith(original)
+        available=_api(u,'IsClipboardFormatAvailable',w.BOOL,w.UINT)
+        assert not any(available(board.fmt(f)) for f in ("PNG","image/png",8,17,15))
+        before+=2
+        wait(lambda:run_copies()==before+3,"one observed and one explicit copy")
+        print("PASS animated preview pixels, zoom, cancel, original replay without static alternatives")
         # Create a destination and collect BOTH marked cards in one action.
         search('远山行记')
         wait(lambda:metric(view,8)==52 and metric(view,18)==0,'batch group source')
@@ -2592,6 +2671,15 @@ def exercise():
         assert latest()[1]==most_recent and query("SELECT copies FROM items WHERE source='调色' AND title='"+color+"'")==[(6,)]
         _check(post(studio,0x10,0,0))
         print('PASS direct color copy still writes clipboard but is not recorded when paused')
+        _check(post(host,0x8001,423,0))
+        wait(lambda:visible(view) and metric(view,106),"resume preferences after paused copy")
+        hit(106)
+        wait(lambda:metric(view,103) and metric(view,107),"storage overview after restart")
+        hit(107)
+        panel=wait(lambda:window('SpaceTome.Launcher'),'launcher after storage shortcut')
+        wait(lambda:visible(panel) and launcher('DataSettings'),'open data and backup from clipboard')
+        snapshot(panel,work,1,'clip-manage-storage.png','Host')
+        print('PASS direct clipboard link to the shared backup and quota settings')
     finally:
         if host and main.poll() is None:
             post(host,0x8001,108,0)
@@ -2617,7 +2705,7 @@ if __name__ == '__main__':
         from devices import op
         op(work/'Profile','init-host')
         try:
-            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=300)
+            _launch(sys.executable,['-B',str(Path(__file__).resolve()),str(work), runner],timeout=420)
         finally:
             log=work/'result.log'
             if log.is_file():

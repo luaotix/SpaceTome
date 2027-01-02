@@ -10,7 +10,7 @@ import time
 import uuid
 
 from clip_station import (ARTIFACTS, Child, Source, _launch, begin, c, editions, find,
-                          card_click, card_text, get_pid, metric, migrate, post, prepare, snapshot, w, wait)
+                          card_click, card_text, get_pid, metric, migrate, post, post_key, prepare, snapshot, visible, w, wait)
 from SpaceData.clip_retention import MIB, seed
 
 
@@ -93,7 +93,27 @@ def exercise():
         assert board.seq() == seq and board.read('HTML Format').startswith(html)
         capture('newest-copy')
         seq = board.seq()
+        assert post(host, 0x8001, 423, 0)
+        view = wait(lambda: find('SpaceTome.Clip', None), 'clip before cleanup')
+        wait(lambda: visible(view) and metric(view, 23), 'open clipboard preferences')
+        card_click(view, 23)
+        card_click(view, 106)
+        wait(lambda: metric(view, 108) > 2 * MIB, 'live overview of large text')
+        assert snapshot(view, work, 1, 'clip-dark-storage-before.png') == 0x182f45
         wait(lambda: not scalar('SELECT count(*) FROM items WHERE id=?', row), 'standalone large text', 25)
+        used = scalar('SELECT sum(bytes+length(thumb)) FROM items WHERE kind<>3')
+        assert 0 < used < MIB
+        wait(lambda: metric(view, 108) == used, 'storage view notified after cleanup', 15)
+        assert snapshot(view, work, 1, 'clip-dark-storage-after.png') == 0x182f45
+        card_click(view, 105)
+        assert snapshot(view, work, 1, 'clip-dark-images.png') == 0x182f45
+        # The window can resume the last settings page. Close it before
+        # exercising the original hide and reopen of the history list.
+        post_key(view, 27)
+        wait(lambda: metric(view, 32, 0), 'restore history after information pages')
+        assert post(view, 0x10, 0, 0)
+        wait(lambda: not visible(view), 'close the history view')
+        print('PASS shared live summary matches actual usage after background cleanup', flush=True)
         assert scalar('SELECT count(*) FROM formats WHERE item=?', row) == 0
         assert scalar('SELECT count(*) FROM finder WHERE rowid=?', row) == 0
         assert scalar("SELECT count(*) FROM items WHERE title='newest-copy'") == 1
