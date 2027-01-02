@@ -16,6 +16,9 @@ const SEARCH: usize = 501;
 pub(super) const PREVIEW: usize = 569;
 pub(super) const MULTI: usize = 570;
 pub(super) const ZOOM: usize = 571;
+pub(super) const ANIMATION: usize = 579;
+pub(super) const MANAGE_STORAGE: u32 = WM_APP + 65;
+pub(super) const FRAME_READY: u32 = WM_APP + 64;
 const FIELD: usize = 503;
 pub(super) const REDRAW: u32 = WM_APP + 61;
 const BLUR: u32 = WM_APP + 62;
@@ -301,7 +304,11 @@ impl State {
                 );
             if self.settings || fixed_form {
                 let (w, h) = if self.settings {
-                    (858., 574.)
+                    if self.information() {
+                        (680., 574.)
+                    } else {
+                        (858., 574.)
+                    }
                 } else {
                     (600., 482.)
                 };
@@ -311,6 +318,9 @@ impl State {
             self.hits.clear();
             self.w = (r.right as f64 / s).round() as i32;
             self.h = (r.bottom as f64 / s).round() as i32;
+            if self.information() {
+                self.prefs.offset = self.prefs.offset.clamp(0, self.info_limit());
+            }
             if let Some(m) = self.menu.as_ref() {
                 let top = m.top.min(m.rows.len().saturating_sub(m.capacity(self)));
                 self.menu.as_mut().unwrap().top = top;
@@ -609,7 +619,20 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                         .iter()
                         .any(|r| matches!(r.command, menu::Command::Run(Op::FilterSource)))
                 }) as isize,
-                20..=58 | 61..=66 | 69..=73 => {
+                101 => s.lens.playback.running() as isize,
+                102 => s.prefs.offset as isize,
+                103 => s.prefs.storage.is_some() as isize,
+                109 => {
+                    (s.information() && s.prefs.section == Section::Storage && !s.prefs.loading)
+                        as isize
+                }
+                104 => s.lens.playback.limited as isize,
+                108 => s
+                    .prefs
+                    .storage
+                    .as_ref()
+                    .map_or(-1, |v| v.text.used as isize),
+                20..=58 | 61..=66 | 69..=73 | 105..=107 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -667,6 +690,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (71, Op::Deduplicate)
                                     | (72, Op::PromoteOnCopy)
                                     | (73, Op::Section(Section::Keys))
+                                    | (105, Op::Section(Section::Images))
+                                    | (106, Op::Section(Section::Storage))
+                                    | (107, Op::ManageStorage)
                             )
                         })
                         .nth(l as usize);
@@ -769,6 +795,20 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             }
             return 0;
         }
+        MANAGE_STORAGE => {
+            if with(|s| s.information() && s.prefs.section == Section::Storage) == Some(true) {
+                if view::panel::launcher::data_settings() {
+                    with(|s| {
+                        if !s.pinned && visible() {
+                            s.hide(false)
+                        }
+                    });
+                } else {
+                    with(|s| s.note("请先完成主面板中正在进行的操作"));
+                }
+            }
+            return 0;
+        }
         CHOOSE_DIR => {
             batch::choose_dir(h);
             return 0;
@@ -792,6 +832,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         }
         WM_SIZE | REDRAW => {
             with(|s| {
+                if msg == WM_SIZE && w == SIZE_MINIMIZED as usize {
+                    s.close_preview();
+                    return;
+                }
                 s.layout();
                 if s.lens.id != 0 && s.history.detail.is_some() {
                     s.show_preview();
@@ -852,6 +896,14 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
         }
         WM_TIMER if w == MULTI => {
             with(State::collapse_selection);
+            return 0;
+        }
+        FRAME_READY => {
+            with(|s| s.frame_ready(false));
+            return 0;
+        }
+        WM_TIMER if w == ANIMATION => {
+            with(|s| s.frame_ready(true));
             return 0;
         }
         WM_TIMER if w == ZOOM => {

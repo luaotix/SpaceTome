@@ -431,6 +431,10 @@ impl State {
     }
     pub(super) fn wheel(&mut self, x: i32, y: i32, delta: i16) {
         self.hint.cancel(self.hwnd(), HINT);
+        if self.information() && !self.bar.dragging() {
+            self.scroll_info(-i32::from(delta) * 88 / 120);
+            return;
+        }
         if self.editor.prompt.is_some() || self.settings {
             return;
         }

@@ -167,6 +167,17 @@ impl State {
         right -= 30;
         let md = self.cards.flows.get(&id).is_some_and(|flow| flow.markdown);
         c.kind(B(right + 3, y + 5, 23, 23), e.kind, md);
+        if e.kind == Kind::Image
+            && e.image().map_or_else(
+                || self.cards.picture(id).is_some_and(|p| p.animated),
+                |i| i.animated,
+            )
+        {
+            right -= 50;
+            let badge = B(right + 2, y + 5, 46, 23);
+            c.rect(badge, SELECT, 6);
+            c.fit(badge, "动图", 12, TEAL, true, DT_CENTER);
+        }
         let mut left = x + 14;
         if self.multiple() {
             let box_ = B(left, y + 8, 17, 17);
@@ -185,9 +196,13 @@ impl State {
         let measure = match e.kind {
             Kind::Image => {
                 let dims = format!("{} × {}", grouped(e.width), grouped(e.height));
-                match self.cards.picture(id) {
-                    Some(p) => format!("{dims}  ·  {}", bytes(p.original_bytes)),
-                    None => dims,
+                if let Some(info) = e.image() {
+                    format!("{dims}  ·  {}", bytes(info.size as i64))
+                } else {
+                    match self.cards.picture(id) {
+                        Some(p) => format!("{dims}  ·  {}", bytes(p.original_bytes)),
+                        None => dims,
+                    }
                 }
             }
             Kind::Files => format!("{} 个文件", grouped(e.paths)),

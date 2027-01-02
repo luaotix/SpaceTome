@@ -414,6 +414,23 @@ pub(crate) fn tray() {
         s.blurred = None;
     });
 }
+pub(crate) fn data_settings() -> bool {
+    use_state(|s| {
+        if s.interaction_busy()
+            || s.visible
+                && s.page == Page::Settings
+                && (s.pending_form() || s.native_page.is_some_and(|(page, _)| editor::draft(page)))
+        {
+            return false;
+        }
+        if !s.reset_view(true) {
+            return false;
+        }
+        s.show_external(Section::Data, 0, Origin::External);
+        true
+    })
+    .unwrap_or(false)
+}
 pub fn external_settings(appearance: bool, alarms: bool) {
     use_state(|s| {
         s.external(

@@ -52,7 +52,7 @@ fn format(id: u16) -> FORMATETC {
 // indexed streams, file move flags or arbitrary registered objects.
 fn supported(id: u16) -> bool {
     match id {
-        8 | 13 | 15 | 17 => true, // DIB, Unicode text, file list, DIBV5
+        6 | 8 | 13 | 15 | 17 => true, // TIFF, DIB, Unicode text, file list, DIBV5
         0xc000.. => {
             let mut buf = [0u16; 64];
             let n =
@@ -65,6 +65,27 @@ fn supported(id: u16) -> bool {
                 "HTML Format",
                 "Rich Text Format",
                 "PNG",
+                "APNG",
+                "JPEG",
+                "JPG",
+                "JFIF",
+                "BMP",
+                "TIFF",
+                "TIF",
+                "GIF",
+                "WEBP",
+                "ICO",
+                "AVIF",
+                "image/png",
+                "image/apng",
+                "image/jpeg",
+                "image/bmp",
+                "image/tiff",
+                "image/gif",
+                "image/webp",
+                "image/x-icon",
+                "image/vnd.microsoft.icon",
+                "image/avif",
                 "UniformResourceLocatorW",
             ]
             .iter()
@@ -151,6 +172,8 @@ mod tests {
             14,
             register("Preferred DropEffect"),
             register("FileContents"),
+            register("image/unknown"),
+            register("image/svg+xml"),
         ] {
             assert!(!supported(id));
         }
@@ -175,6 +198,13 @@ mod tests {
             ),
             (8, vec![0; 44]),
             (17, vec![0; 128]),
+            (6, vec![0; 32]),
+            (register("image/webp"), b"RIFF\\0WEBP".to_vec()),
+            (register("GIF"), b"GIF89a".to_vec()),
+            (register("image/apng"), vec![18; 16]),
+            (register("image/avif"), vec![19; 16]),
+            (register("ICO"), vec![20; 16]),
+            (register("image/jpeg"), vec![21; 16]),
         ];
         let obj = build(&apt, &data).unwrap();
         for (id, bytes) in data {

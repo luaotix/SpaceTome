@@ -4,6 +4,7 @@ mod collection;
 mod content;
 mod edit;
 mod history;
+mod information;
 mod menu;
 mod picker;
 mod preferences;
@@ -116,6 +117,12 @@ impl State {
                 "Enter  确认更改     Esc  取消"
             } else {
                 "Delete  清空键位     Esc  取消"
+            }
+        } else if self.information() {
+            if self.prefs.section == Section::Storage {
+                "滚轮翻阅    Enter  管理容量与备份    Esc  返回剪藏"
+            } else {
+                "滚轮或翻页键翻阅    Esc  返回剪藏"
             }
         } else if self.settings {
             "Esc  返回剪藏"

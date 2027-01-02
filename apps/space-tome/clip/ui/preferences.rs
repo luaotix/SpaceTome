@@ -8,6 +8,8 @@ pub(super) enum Section {
     General,
     Display,
     History,
+    Images,
+    Storage,
     Scope,
     Keys,
     Slots,
@@ -18,6 +20,8 @@ impl Section {
             Self::General => "常规",
             Self::Display => "列表与预览",
             Self::History => "历史与排序",
+            Self::Images => "图片与导出",
+            Self::Storage => "记录与存储",
             Self::Scope => "应用范围",
             Self::Keys => "窗口与粘贴",
             Self::Slots => "独立存储",
@@ -108,6 +112,11 @@ enum Recording {
 #[derive(Default)]
 pub(super) struct Page {
     pub section: Section,
+    pub storage: Option<Storage>,
+    pub loading: bool,
+    pub dirty: bool,
+    pub offset: i32,
+    pub sample_stamp: i64,
     pub slot_page: usize,
     recording: Recording,
     pub confirm: Option<Confirm>,
@@ -249,11 +258,44 @@ impl State {
         self.settings = true;
         self.prefs.cancel();
         self.prefs.section = section;
+        self.prefs.sample_stamp = chrono::Utc::now().timestamp_millis();
+        self.bar.reset(self.hwnd());
+        self.refresh_storage();
         self.hot = None;
         self.status.clear();
         self.layout();
     }
+    pub(super) fn refresh_storage(&mut self) {
+        if !self.settings || self.prefs.section != Section::Storage {
+            return;
+        }
+        if self.prefs.loading {
+            self.prefs.dirty = true;
+            return;
+        }
+        self.prefs.loading = super::super::send(Job::Storage);
+        if !self.prefs.loading {
+            self.prefs.storage = None;
+        }
+    }
+    pub(super) fn information(&self) -> bool {
+        self.settings && matches!(self.prefs.section, Section::Images | Section::Storage)
+    }
+    pub(super) fn scroll_info(&mut self, delta: i32) {
+        let limit = self.info_limit();
+        self.prefs.offset = self
+            .prefs
+            .offset
+            .clamp(0, limit)
+            .saturating_add(delta)
+            .clamp(0, limit);
+        self.hot = None;
+        self.hits.clear();
+        self.bar.reveal(self.hwnd());
+        self.invalidate();
+    }
     pub(super) fn close_settings(&mut self) {
+        self.bar.reset(self.hwnd());
         self.prefs.cancel();
         self.settings = false;
         self.hot = None;
@@ -460,6 +502,20 @@ impl State {
                 }
             }
             self.invalidate();
+            return true;
+        }
+        if self.information() {
+            let page = (self.h - 144).max(80);
+            match vk {
+                VK_UP => self.scroll_info(-44),
+                VK_DOWN => self.scroll_info(44),
+                VK_PRIOR => self.scroll_info(-page),
+                VK_NEXT => self.scroll_info(page),
+                VK_HOME => self.scroll_info(i32::MIN),
+                VK_END => self.scroll_info(i32::MAX),
+                VK_RETURN if self.prefs.section == Section::Storage => self.run(Op::ManageStorage),
+                _ => return false,
+            }
             return true;
         }
         if self.prefs.section == Section::Slots && matches!(vk, VK_PRIOR | VK_NEXT) {

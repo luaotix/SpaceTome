@@ -315,7 +315,7 @@ impl State {
                 self.finish_write();
                 self.note(e);
             }
-            Notice::Exported(n) => self.note(&format!("已导出 {} 张图片", space_core::grouped(n))),
+            Notice::Exported(result) => self.note(&result.summary()),
             Notice::Tools(tab, data) => {
                 if let Some(p) = self.picker.as_mut().filter(|p| p.tab == tab) {
                     p.accept(data);
@@ -446,10 +446,11 @@ impl State {
                     self.arm_edge_scroll(true);
                 }
             }
-            Notice::Detail(e, p, doc)
+            Notice::Detail(e, p, doc, animation)
                 if self.lens.id == e.id || self.history.pending_edit == e.id =>
             {
                 let id = e.id;
+                self.lens.playback.source = animation;
                 self.history.detail = Some((e, p));
                 self.history.formats = doc;
                 if self.history.pending_edit == id {
@@ -493,7 +494,22 @@ impl State {
                 }
                 self.refresh();
             }
-            Notice::Changed => self.refresh(),
+            Notice::Storage(data)
+                if self.information() && self.prefs.section == Section::Storage =>
+            {
+                self.prefs.loading = false;
+                self.prefs.storage = data;
+                if std::mem::take(&mut self.prefs.dirty) {
+                    self.refresh_storage();
+                }
+                self.prefs.offset = self.prefs.offset.min(self.info_limit());
+                self.hits.clear();
+            }
+            Notice::StorageChanged => self.refresh_storage(),
+            Notice::Changed => {
+                self.refresh_storage();
+                self.refresh()
+            }
             Notice::Error(msg) => {
                 self.cards.waiting = None;
                 self.history.pending_edit = 0;

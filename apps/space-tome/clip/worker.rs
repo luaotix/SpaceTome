@@ -19,7 +19,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
-        Arc,
+        Arc, Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -46,6 +46,7 @@ pub(super) enum Job {
         stamp: i64,
     },
     Report,
+    Storage,
     StatsReady,
     ResetSource,
     List(Query, u64),
@@ -89,10 +90,13 @@ pub(super) enum Action {
 }
 pub(super) enum Notice {
     Today([i64; 2]),
+    Storage(Option<Storage>),
+    StorageChanged,
     Insert(usize, Inserted, String),
     Selected(Query, u64, Vec<i64>),
     Drag(u64, Output<(Vec<i64>, Payload)>),
-    Exported(usize),
+    Exported(transfer::Exported),
+    DeliveryFailed(String),
     Saved(i64),
     SaveFailed(&'static str),
     Listed(
@@ -102,7 +106,12 @@ pub(super) enum Notice {
         Arc<crate::view::wenxia::Badges>,
     ),
     ListFailed(Query),
-    Detail(Entry, Option<Pixels>, super::rich::Preview),
+    Detail(
+        Entry,
+        Option<Pixels>,
+        super::rich::Preview,
+        Option<Arc<Vec<u8>>>,
+    ),
     Card(i64, u64, Option<Pixels>, Option<super::rich::Document>),
     Tools(Tab, Output<Loaded>),
     Returned(Target),
@@ -115,14 +124,61 @@ pub(super) enum Notice {
     Status(&'static str),
     Error(&'static str),
 }
+// A full thumbnail/list channel must not strand the settings page in
+// "loading". Keep only the latest reply and coalesce invalidations. A
+// failure reply (Some(None)) is also a completion. No waiting or polling.
+#[derive(Default)]
+struct Pending {
+    storage: Option<Option<Storage>>,
+    storage_changed: bool,
+    changed: bool,
+    failure: Option<String>,
+}
+
 #[derive(Clone)]
 pub(super) struct Post {
     pub main: HWND,
     tx: SyncSender<Notice>,
+    pending: Arc<Mutex<Pending>>,
 }
 impl Post {
+    fn enqueue(&self, event: Notice) -> bool {
+        let event = match event {
+            Notice::Storage(_) | Notice::Changed | Notice::StorageChanged => event,
+            other => match self.tx.try_send(other) {
+                Ok(()) => return true,
+                Err(mpsc::TrySendError::Full(error @ Notice::DeliveryFailed(_))) => error,
+                Err(_) => return false,
+            },
+        };
+        let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
+        match event {
+            Notice::Storage(data) => pending.storage = Some(data),
+            Notice::StorageChanged => pending.storage_changed = true,
+            Notice::Changed => pending.changed = true,
+            Notice::DeliveryFailed(msg) => pending.failure = Some(msg),
+            _ => unreachable!(),
+        }
+        true
+    }
     pub fn notify(&self, event: Notice) -> bool {
-        self.tx.try_send(event).is_ok() && unsafe { PostMessageW(self.main, WAKE, 0, 0) != 0 }
+        self.enqueue(event) && unsafe { PostMessageW(self.main, WAKE, 0, 0) != 0 }
+    }
+    pub fn drain(&self, rx: &Receiver<Notice>) -> Vec<Notice> {
+        let mut events: Vec<_> = rx.try_iter().collect();
+        let pending = std::mem::take(&mut *self.pending.lock().unwrap_or_else(|p| p.into_inner()));
+        if let Some(reply) = pending.storage {
+            events.push(Notice::Storage(reply));
+        }
+        if pending.changed {
+            events.push(Notice::Changed);
+        } else if pending.storage_changed {
+            events.push(Notice::StorageChanged);
+        }
+        if let Some(msg) = pending.failure {
+            events.push(Notice::DeliveryFailed(msg));
+        }
+        events
     }
 }
 #[derive(Clone)]
@@ -312,12 +368,55 @@ impl Drop for Worker {
         }
     }
 }
+#[test]
+fn storage_and_failed_deliveries_survive_a_full_ui_queue() {
+    let (queue, _jobs, notices) = channels(0);
+    let post = &queue.post;
+    for _ in 0..32 {
+        assert!(post.enqueue(Notice::Status("忙")));
+    }
+    assert!(!post.enqueue(Notice::Status("忙")));
+    let budget = Budget {
+        used: 5,
+        limit: None,
+    };
+    let data = Storage {
+        images: budget,
+        text: budget,
+        disk: 15,
+        backup: None,
+    };
+    for _ in 0..100 {
+        assert!(post.enqueue(Notice::Storage(None)));
+        assert!(post.enqueue(Notice::StorageChanged));
+        assert!(post.enqueue(Notice::Changed));
+    }
+    assert!(post.enqueue(Notice::Storage(Some(data.clone()))));
+    assert!(post.enqueue(Notice::DeliveryFailed("粘贴失败".into())));
+    let events = post.drain(&notices);
+    assert_eq!(events.len(), 35);
+    assert!(
+        matches!(&events[32..],[Notice::Storage(Some(d)),Notice::Changed,Notice::DeliveryFailed(e)] if *d==data && e=="粘贴失败")
+    );
+    assert!(post.drain(&notices).is_empty());
+    assert!(post.enqueue(Notice::Storage(None)));
+    assert!(post.enqueue(Notice::StorageChanged));
+    assert!(matches!(
+        &post.drain(&notices)[..],
+        [Notice::Storage(None), Notice::StorageChanged]
+    ));
+}
+
 fn channels(main: HWND) -> (Queue, Receiver<Job>, Receiver<Notice>) {
     let (jobs, rx) = mpsc::sync_channel(32);
     let (tx, notices) = mpsc::sync_channel(32);
     let queue = Queue {
         jobs,
-        post: Post { main, tx },
+        post: Post {
+            main,
+            tx,
+            pending: Default::default(),
+        },
         bytes: Default::default(),
         list: Default::default(),
         detail: Default::default(),
@@ -369,7 +468,7 @@ struct Writer {
     q: Queue,
     pending: TransientClipboardFilter,
     changed: bool,
-    leases: Vec<Scratch>,
+    leases: Vec<(Instant, Scratch)>,
     book: activity::Book,
     badges: Option<Arc<crate::view::wenxia::Badges>>,
 }
@@ -400,6 +499,11 @@ pub(crate) fn reload_limits(root: PathBuf) {
                     exchange(&root, Command::ReloadLimits, vec![]).await,
                     Ok((Reply::Empty, _))
                 ) {
+                    if let Ok(r) = super::ROUTE.read() {
+                        if let Some(r) = r.as_ref() {
+                            r.queue.post.notify(Notice::StorageChanged);
+                        }
+                    }
                     return;
                 }
                 if attempt < 2 {
@@ -421,6 +525,7 @@ impl Writer {
             rt.block_on(exchange(root, cmd, parts))
         }
         match call(&self.root, cmd, parts) {
+            Ok((Reply::ImageUnreadable, _)) => Err("无法读取原始图片，已取消操作"),
             Ok((Reply::Failed, _)) => Err("剪藏数据库操作失败，请检查分组名称或本地数据"),
             Ok(reply) => Ok(reply),
             Err(_) => Err("未能连接 SpaceData，剪藏暂时不可用"),
@@ -441,7 +546,7 @@ impl Writer {
             self.q.post.notify(Notice::Today(*n));
         }
     }
-    fn save(&mut self, mut data: (Command, Parts), seq: Option<u32>) -> Output<()> {
+    fn save(&mut self, mut data: (Command, Parts), seq: Option<u32>) -> Output<i64> {
         if let Command::Save { policy, .. } = &mut data.0 {
             *policy = super::resolved().map(|p| p.history).unwrap_or_default();
         }
@@ -461,7 +566,10 @@ impl Writer {
             }
         }
         self.changed |= !matches!(reply, Reply::Saved(0));
-        Ok(())
+        match reply {
+            Reply::Saved(id) => Ok(id),
+            _ => Err("剪藏未确认收录结果"),
+        }
     }
     fn commit(&mut self, items: Vec<super::qc::capture::CapturedClipboard>) {
         for item in items {
@@ -522,9 +630,22 @@ impl Writer {
                     Action::Copy(id) => Pick::Id(id),
                     _ => unreachable!(),
                 };
-                let (Reply::Item(entry), parts) = self.request(Command::Read(pick), vec![])? else {
+                let (Reply::Item(entry), mut parts) = self.request(Command::Read(pick), vec![])?
+                else {
                     return Err("对应位置还没有内容");
                 };
+                let mut legacy = None;
+                if entry.kind == Kind::Image {
+                    let info = super::original::info(&entry, &parts)
+                        .ok_or("无法读取原始图片，已取消操作")?;
+                    parts.swap(0, info.position);
+                    if info.animated {
+                        parts.truncate(1);
+                    }
+                    if entry.image().is_none() {
+                        legacy = Some(Box::new(info));
+                    }
+                }
                 if let Action::Paste(_, target, via) = action {
                     let expected = self.pastes.resolve(&self.owner, expected);
                     let delivery = native::Delivery::history(entry.kind, &parts, &mut self.pastes)?;
@@ -547,7 +668,11 @@ impl Writer {
                     let policy = super::active()
                         .filter(|p| !p.excludes("SpaceTome"))
                         .map(|p| p.history);
-                    let edit = policy.map_or(Edit::Used(entry.id), |p| Edit::Copied(entry.id, p));
+                    let edit = match (policy, legacy) {
+                        (Some(p), Some(info)) => Edit::CopiedLegacyImage(entry.id, p, info),
+                        (Some(p), None) => Edit::Copied(entry.id, p),
+                        (None, _) => Edit::Used(entry.id),
+                    };
                     let (reply, _) = self.request(Command::Update(edit), vec![])?;
                     if let Reply::Saved(to) = reply {
                         if to > 0 {
@@ -586,7 +711,11 @@ impl Writer {
         };
         if let Method::Export(dir) = method {
             let count = transfer::export(&dir, &ids, read)?;
-            self.q.post.notify(Notice::Exported(count));
+            if count.failed > 0 {
+                self.q.post.notify(Notice::DeliveryFailed(count.summary()));
+            } else {
+                self.q.post.notify(Notice::Exported(count));
+            }
             return Ok(());
         }
         if let Method::Insert(token, plain) = method {
@@ -657,7 +786,7 @@ impl Writer {
                 self.q.post.notify(Notice::Returned(target));
                 self.book
                     .delivered(target, data.content, via, ids.len(), plain);
-                self.leases.extend(data.scratch);
+                self.hold(data.scratch);
             }
             Method::Copy(stamp) => {
                 debug_assert!(data.scratch.is_none());
@@ -677,12 +806,20 @@ impl Writer {
         self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
         Ok(())
     }
+    // A slow drag or clipboard restore must not consume the destination's
+    // time to read the files. Start this lease after the hand-off.
+    fn hold(&mut self, temp: Option<Scratch>) {
+        if let Some(files) = temp {
+            self.leases
+                .push((Instant::now() + Duration::from_secs(180), files));
+        }
+    }
     fn retry_files(&mut self, closing: bool) {
         match self.pastes.retry(&self.owner, closing) {
             Ok(Some(before)) => self.book.restored(before),
             Ok(None) => {}
             Err(error) => {
-                self.q.post.notify(Notice::Error(error));
+                self.q.post.notify(Notice::DeliveryFailed(error.into()));
             }
         }
     }
@@ -702,6 +839,13 @@ impl Writer {
                 }
             }
             Job::Transfer(q, ids, method, reverse) => self.batch(q, ids, method, reverse)?,
+            Job::Storage => {
+                let data = match self.request(Command::Storage, vec![]) {
+                    Ok((Reply::Storage(s), _)) => Some(s),
+                    _ => None,
+                };
+                self.q.post.notify(Notice::Storage(data));
+            }
             Job::StatsReady => {}
             Job::ResetSource => self.book.current = None,
             Job::Report => {
@@ -739,7 +883,7 @@ impl Writer {
                 if let Some(stamp) = stamp {
                     self.book.dropped(stamp, ids.len());
                 }
-                self.leases.extend(temp);
+                self.hold(temp);
                 self.request(Command::Update(Edit::UsedMany(ids)), vec![])?;
             }
             Job::Selection(q, ends, seq) => {
@@ -775,41 +919,62 @@ impl Writer {
                     }
                     Observation::Picture(source, path, native) => {
                         self.flush(Instant::now() + Duration::from_secs(1));
-                        // PNG wins even if the transient file has already gone.
-                        // A PNG file can preserve transparency lost in the DIB.
-                        let png = native.as_ref().is_some_and(|c| {
-                            c.formats.iter().any(|f| {
-                                f.bytes
-                                    .as_ref()
-                                    .is_some_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n"))
-                            })
-                        });
-                        let memory = || native.and_then(|c| media::record(c, 0, stamp));
-                        let file = || media::file(&path, &source, stamp);
-                        let image = if png {
-                            memory().or_else(file)
-                        } else {
-                            file().or_else(memory)
-                        };
-                        if let Some(record) =
-                            image.or_else(|| super::files::record(&[path], &source, stamp))
-                        {
-                            self.save(record, seq)?;
+                        match media::paired(&path, &source, stamp, native) {
+                            Ok(record) => {
+                                self.save(record, seq)?;
+                            }
+                            Err(error) => {
+                                if let Some(mut record) =
+                                    super::files::record(&[path], &source, stamp)
+                                {
+                                    if let Command::Save { entry, .. } = &mut record.0 {
+                                        let mut report = FileReport::default();
+                                        error.report(&mut report);
+                                        entry.attachment =
+                                            Some(Box::new(Attachment::Files(report)));
+                                    }
+                                    self.save(record, seq)?;
+                                }
+                            }
                         }
                     }
                     Observation::Files(source, paths) => {
                         self.flush(Instant::now() + Duration::from_secs(1));
                         if let Some(record) = super::files::record(&paths, &source, stamp) {
-                            self.save(record, seq)?;
-                        }
-                        let photos: Vec<_> = paths
-                            .iter()
-                            .filter(|p| media::candidate(p))
-                            .take(20)
-                            .collect();
-                        for path in photos.into_iter().rev() {
-                            if let Some(record) = media::file(path, &source, stamp) {
-                                self.save(record, None)?;
+                            let id = self.save(record, seq)?;
+                            let mut report = FileReport::default();
+                            let mut photos = Vec::new();
+                            for path in &paths {
+                                let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+                                if media::candidate(path) {
+                                    if photos.len() < MAX_PHOTOS {
+                                        photos.push(path)
+                                    } else {
+                                        report.skipped += 1
+                                    }
+                                } else if super::qc::capture::image_format(ext).is_some() {
+                                    report.unavailable += 1;
+                                } else if matches!(
+                                    ext.to_ascii_lowercase().as_str(),
+                                    "svg" | "heic" | "heif" | "jxl" | "psd"
+                                ) {
+                                    report.unsupported += 1;
+                                }
+                            }
+                            for path in photos.into_iter().rev() {
+                                match media::file(path, &source, stamp) {
+                                    Ok(record) => {
+                                        self.save(record, None)?;
+                                        report.saved += 1;
+                                    }
+                                    Err(error) => error.report(&mut report),
+                                }
+                            }
+                            if id > 0 && report != FileReport::default() {
+                                self.request(
+                                    Command::Update(Edit::FileReport(id, report)),
+                                    vec![],
+                                )?;
                             }
                         }
                     }
@@ -857,7 +1022,12 @@ impl Writer {
                 let mut rich = None;
                 match self.request(Command::Card(id), vec![]) {
                     Ok((Reply::ImageChoices(choices), _)) => {
-                        for &(_, index) in media::ranked_images(&choices) {
+                        for &(ref name, index) in media::ranked_images(&choices) {
+                            // Once we have a still, never read a second large
+                            // Windows bitmap. Only encoded data can animate.
+                            if image.is_some() && super::original::bitmap(name) {
+                                break;
+                            }
                             if self.q.card.load(Ordering::Relaxed) != ticket {
                                 return Ok(());
                             }
@@ -867,9 +1037,16 @@ impl Writer {
                                 if self.q.card.load(Ordering::Relaxed) != ticket {
                                     return Ok(());
                                 }
-                                image = Pixels::card(&part);
-                                if image.is_some() {
-                                    break;
+                                if let Some(card) = Pixels::card(&part) {
+                                    if card.animated {
+                                        image = Some(card);
+                                        break;
+                                    }
+                                    // Older libraries lack the selected format. Keep
+                                    // the best still while checking animation candidates.
+                                    if image.is_none() {
+                                        image = Some(card);
+                                    }
                                 }
                             }
                         }
@@ -894,7 +1071,7 @@ impl Writer {
                 if request != self.q.detail.load(Ordering::Relaxed) {
                     return Ok(());
                 }
-                if let (Reply::Item(mut e), parts) =
+                if let (Reply::Item(mut e), mut parts) =
                     self.request(Command::Read(Pick::Id(id)), vec![])?
                 {
                     if request != self.q.detail.load(Ordering::Relaxed) {
@@ -906,14 +1083,27 @@ impl Writer {
                         e.characters = e.body.chars().count()
                     }
                     let image = if e.kind == Kind::Image {
-                        Pixels::preview(&parts)
+                        e.attachment = super::original::info(&e, &parts)
+                            .map(|i| Box::new(Attachment::Image(i)));
+                        e.image()
+                            .and_then(|i| parts.get(i.position))
+                            .and_then(|part| Pixels::single(part))
                     } else {
                         None
                     };
                     if request == self.q.detail.load(Ordering::Relaxed) {
                         let formats = super::rich::Preview::new(&e, &parts);
                         if request == self.q.detail.load(Ordering::Relaxed) {
-                            self.q.post.notify(Notice::Detail(e, image, formats));
+                            let animation = e
+                                .image()
+                                .filter(|i| image.is_some() && i.animated && i.format != "AVIF")
+                                .and_then(|i| {
+                                    (i.position < parts.len())
+                                        .then(|| Arc::new(parts.swap_remove(i.position).1))
+                                });
+                            self.q
+                                .post
+                                .notify(Notice::Detail(e, image, formats, animation));
                         }
                     }
                 } else if request == self.q.detail.load(Ordering::Relaxed) {
@@ -1066,14 +1256,14 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         if writer.book.deadline.is_some_and(|t| t <= Instant::now()) {
             writer.book.checkpoint(&writer.root, &writer.q, false);
         }
-        writer.leases.retain(|temp| temp.until > Instant::now());
+        writer.leases.retain(|(until, _)| *until > Instant::now());
         let deadline = writer
             .pending
             .next_deadline()
             .into_iter()
             .chain(writer.pastes.deadline())
             .chain(writer.book.deadline)
-            .chain(writer.leases.iter().map(|temp| temp.until))
+            .chain(writer.leases.iter().map(|(until, _)| *until))
             .min();
         let job = match writer.q.next(&rx, deadline) {
             Ok(job) => job,
@@ -1086,8 +1276,18 @@ fn run(root: PathBuf, rx: Receiver<Job>, q: Queue) {
         if matches!(job, Job::Quit) {
             break;
         }
+        let delivery = matches!(
+            job,
+            Job::Action(Action::Paste(..) | Action::Plain(..) | Action::Copy(..), _)
+                | Job::Transfer(..)
+                | Job::ToolText(..)
+        );
         if let Err(e) = writer.job(job) {
-            writer.q.post.notify(Notice::Error(e));
+            writer.q.post.notify(if delivery {
+                Notice::DeliveryFailed(e.into())
+            } else {
+                Notice::Error(e)
+            });
         }
         writer.flush(Instant::now());
     }

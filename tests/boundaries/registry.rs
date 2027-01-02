@@ -38,6 +38,7 @@ const METER: &str = "apps/space-monitor/runtime.rs";
 const HARDWARE: &str = "crates/monitor-win/hardware/sampler.rs";
 const STORE: &str = "apps/space-data/db.rs";
 const CLIP_QUEUE: &str = "apps/space-data/clip/retention/queue.rs";
+const ANIMATION: &str = "apps/space-tome/clip/ui/preview/animation.rs";
 const CLIP: &str = "apps/space-tome/clip/worker.rs";
 const HISTORY: &str = "apps/space-data/space_sound/mod.rs";
 const NOTES: &str = "apps/space-notes/store.rs";
@@ -302,6 +303,11 @@ pub fn guards(path: &str, name: &str, f: &Function, functions: &[Function]) -> b
 
 #[rustfmt::skip]
 pub const RULES: &[Rule] = &[
+    (ANIMATION, "submit", Worker, &["if!state.running", "state.pending=Some(request)", ".spawn(Self::run)"]),
+    (ANIMATION, "run", Guard, &["state.pending.take()", "state.running=false", "render(&bytes,&stop,"]),
+    (ANIMATION, "start", Guard, &["mpsc::sync_channel(PREFETCH-1)", "Decoder::submit("]),
+    (ANIMATION, "drop", Guard, &["self.cancelled.store(true,"]),
+    (ANIMATION, "stop", Guard, &["KillTimer(owner,window::ANIMATION)", "self.stream=None"]),
     ("crates/platform/change.rs", "start", Worker, &["WaitForMultipleObjects(", "stop.raw()", "watch.rearm()", "PostMessageW("]),
     ("crates/platform/change.rs", "drop", Guard, &["self.cancel.signal()", "worker.join()"]),
     (FOCUS, "start", Hook, &["EventHook::from_raw("]),

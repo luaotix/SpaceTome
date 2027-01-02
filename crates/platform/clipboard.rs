@@ -11,6 +11,12 @@ use windows_sys::{
     },
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadError {
+    Unavailable,
+    TooLarge,
+}
+
 type ThreadBound = PhantomData<*mut ()>;
 
 pub struct Owner(HWND, ThreadBound);
@@ -127,24 +133,27 @@ impl Opened {
         }
     }
 
-    fn locked(&self, format: u16, limit: usize) -> Option<Lock<'_>> {
+    fn locked(&self, format: u16, limit: usize) -> Result<Lock<'_>, ReadError> {
         if !global_format(format) {
-            return None;
+            return Err(ReadError::Unavailable);
         }
         unsafe {
             let handle = GetClipboardData(format.into()) as HGLOBAL;
             if handle.is_null() {
-                return None;
+                return Err(ReadError::Unavailable);
             }
             let len = GlobalSize(handle);
-            if len == 0 || len > limit || len > isize::MAX as usize {
-                return None;
+            if len > limit || len > isize::MAX as usize {
+                return Err(ReadError::TooLarge);
+            }
+            if len == 0 {
+                return Err(ReadError::Unavailable);
             }
             let ptr = GlobalLock(handle).cast::<u8>();
             if ptr.is_null() {
-                return None;
+                return Err(ReadError::Unavailable);
             }
-            Some(Lock {
+            Ok(Lock {
                 handle,
                 ptr,
                 len,
@@ -153,11 +162,15 @@ impl Opened {
         }
     }
     pub fn bytes(&self, format: u16, limit: usize) -> Option<Vec<u8>> {
+        self.bounded_bytes(format, limit).ok()
+    }
+    /// A size violation cannot be resolved by retrying delayed rendering.
+    pub fn bounded_bytes(&self, format: u16, limit: usize) -> Result<Vec<u8>, ReadError> {
         let lock = self.locked(format, limit)?;
-        Some(unsafe { std::slice::from_raw_parts(lock.ptr, lock.len) }.to_vec())
+        Ok(unsafe { std::slice::from_raw_parts(lock.ptr, lock.len) }.to_vec())
     }
     pub fn unicode(&self, limit: usize, require_nul: bool) -> Option<String> {
-        let lock = self.locked(CF_UNICODETEXT, limit)?;
+        let lock = self.locked(CF_UNICODETEXT, limit).ok()?;
         let units = unsafe { std::slice::from_raw_parts(lock.ptr.cast::<u16>(), lock.len / 2) };
         let end = match units.iter().position(|&v| v == 0) {
             Some(end) => end,

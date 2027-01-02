@@ -430,7 +430,7 @@ impl State {
     }
     pub(super) fn transfer(&mut self, method: Method) {
         if self.batch.pending.is_some() {
-            self.note("正在选择，请稍后再试");
+            super::super::delivery_failed("正在选择，请稍后再试");
             return;
         }
         let ids = self.ids();
@@ -439,7 +439,7 @@ impl State {
         }
         let paste = matches!(&method, Method::Paste(..));
         if paste && (!self.target.valid() || self.target.hwnd == self.hwnd()) {
-            self.note("请先在目标应用中打开剪藏，或直接拖出所选内容");
+            super::super::delivery_failed("请先在目标应用中打开剪藏，或直接拖出所选内容");
             return;
         }
         if self.submit(Job::Transfer(
@@ -454,7 +454,7 @@ impl State {
     }
     pub(super) fn export(&mut self) {
         if self.batch.pending.is_some() {
-            self.note("正在选择，请稍后再试");
+            super::super::delivery_failed("正在选择，请稍后再试");
             return;
         }
         let ids = self.ids();
@@ -506,7 +506,7 @@ pub(super) fn drag(seq: u64, result: Output<(Vec<i64>, Payload)>) {
             Ok(items) => items,
             Err(msg) => {
                 s.end_pointer(false);
-                s.note(msg);
+                super::super::delivery_failed(msg);
                 return None;
             }
         };
@@ -538,7 +538,7 @@ pub(super) fn drag(seq: u64, result: Output<(Vec<i64>, Payload)>) {
                 }
             }
             Ok(false) => s.blur(),
-            Err(_) => s.note("此处无法拖放，请改用粘贴或导出"),
+            Err(_) => super::super::delivery_failed("此处无法拖放，请改用粘贴或导出"),
         }
     });
 }

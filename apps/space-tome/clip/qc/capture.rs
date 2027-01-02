@@ -14,20 +14,17 @@ pub enum FormatKind {
 pub(crate) fn image_format(name: &str) -> Option<image::ImageFormat> {
     let name = name.to_ascii_lowercase();
     let name = name.strip_prefix("registered:").unwrap_or(&name);
-    let name = if name == "cf_tiff" { "tiff" } else { name };
+    let name = match name {
+        "cf_tiff" => "tiff",
+        "image/apng" => "png",
+        "jfif" => "jpeg",
+        n => n,
+    };
     image::ImageFormat::from_mime_type(name)
         .or_else(|| image::ImageFormat::from_extension(name))
-        .filter(|format| {
-            matches!(
-                format,
-                image::ImageFormat::Png
-                    | image::ImageFormat::WebP
-                    | image::ImageFormat::Jpeg
-                    | image::ImageFormat::Gif
-                    | image::ImageFormat::Bmp
-                    | image::ImageFormat::Tiff
-                    | image::ImageFormat::Ico
-            ) && format.reading_enabled()
+        .filter(|&f| {
+            super::super::original::encoding(f).is_some()
+                && (f == image::ImageFormat::Avif || f.reading_enabled())
         })
 }
 
@@ -250,7 +247,7 @@ pub struct CapturedClipboard {
     pub observed_ms: i64,
     pub formats: Vec<RawFormat>,
     pub primary_format_identity: Option<(String, String)>,
-    pub preview_candidate: Option<String>,
+    pub suggested_name: Option<String>,
     pub source_application: SourceApplication,
 }
 

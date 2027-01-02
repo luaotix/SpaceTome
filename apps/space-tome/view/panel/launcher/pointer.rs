@@ -315,6 +315,14 @@ impl State {
         for (key, value) in [
             ("BudgetDraft", u64::from(self.options.budget.is_some())),
             (
+                "DataSettings",
+                u64::from(
+                    self.page == Page::Settings
+                        && self.options.section == Section::Data
+                        && self.options.editor == Editor::None,
+                ),
+            ),
+            (
                 "RecoveryScope",
                 recovery::SCOPES
                     .iter()

@@ -177,7 +177,7 @@ impl State {
             .is_some_and(|f| popup::paired(f.root, self.hwnd()) && f.valid())
         {
             self.take_editor();
-            self.note("原输入框已关闭或内容已改变，请重新唤出剪藏");
+            super::super::delivery_failed("原输入框已关闭或内容已改变，请重新唤出剪藏");
             return None;
         }
         self.handoff.field.as_ref()
@@ -260,7 +260,7 @@ impl State {
             return false;
         }
         if !field.accepts(text) {
-            self.note("原输入框只接受长度合适的单行文字");
+            super::super::delivery_failed("原输入框只接受长度合适的单行文字");
             return false;
         }
         if self.pinned {

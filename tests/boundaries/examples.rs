@@ -550,3 +550,26 @@ fn clipboard_startup_http_peer_and_dictionary_work_are_bounded() {
         }
     }
 }
+
+#[test]
+fn animation_has_one_bounded_cancellable_worker() {
+    let path = "apps/space-tome/clip/ui/preview/animation.rs";
+    let good = "fn submit() {
+            state.pending=Some(request);
+            if !state.running { std::thread::Builder::new().spawn(Self::run); }
+        }
+        fn run() { state.pending.take(); state.running=false; render(&bytes,&stop,&post); }
+        fn start() { mpsc::sync_channel(PREFETCH-1); Decoder::submit(request); }
+        fn drop() { self.cancelled.store(true,Release); }
+        fn stop() { KillTimer(owner,window::ANIMATION); self.stream=None; }";
+    assert!(check(path, good).is_empty(), "{:?}", check(path, good));
+    for bad in [
+        good.replace("!state.running", "true"),
+        good.replace("mpsc::sync_channel(PREFETCH-1)", "mpsc::channel()"),
+        good.replace("state.running=false", "state.running=true"),
+        good.replace(".store(true", ".store(false"),
+        good.replace("KillTimer", "SetTimer"),
+    ] {
+        assert!(!check(path, &bad).is_empty(), "{bad}");
+    }
+}

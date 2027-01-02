@@ -42,7 +42,7 @@ impl State {
         c.icon(B(18, 17, 34, 42), "\u{e72b}", 16, TEAL);
         c.text(B(56, 17, a - 67, 42), "返回剪藏", 15, INK, true);
         c.rect(B(20, 75, a - 40, 1), RULE, 0);
-        for (y, title) in [(87, "剪藏设置"), (318, "快捷键")] {
+        for (y, title) in [(87, "剪藏设置"), (405, "快捷键")] {
             c.text(B(25, y, a - 38, 34), title, 12, MUTED, true);
         }
         for (page, y, glyph) in [
@@ -50,8 +50,10 @@ impl State {
             (Section::Scope, 169, "\u{e71d}"),
             (Section::Display, 215, "\u{e890}"),
             (Section::History, 261, "\u{e81c}"),
-            (Section::Keys, 354, "\u{e765}"),
-            (Section::Slots, 400, "\u{e8f1}"),
+            (Section::Images, 307, "\u{eb9f}"),
+            (Section::Storage, 353, "\u{eda2}"),
+            (Section::Keys, 441, "\u{e765}"),
+            (Section::Slots, 487, "\u{e8f1}"),
         ] {
             let r = B(11, y, a - 22, 42);
             let hot = c.hit(r, Op::Section(page));
@@ -63,17 +65,19 @@ impl State {
                 c.rect(B(12, y + 11, 3, 20), TEAL, 2);
             }
             c.icon(B(19, y, 34, 42), glyph, 16, if on { TEAL } else { MUTED });
-            c.text(
-                B(56, y, a - 70, 42),
+            c.fit(
+                B(53, y, a - 68, 42),
                 page.title(),
                 14,
                 if on { TEAL } else { INK },
                 on,
+                DT_LEFT,
             );
         }
     }
     pub(super) fn preferences(&self, c: &mut Canvas, a: i32, prefs: &settings::Settings) {
         match self.prefs.section {
+            Section::Images | Section::Storage => self.paint_info(c, a),
             Section::General => self.general(c, a, prefs),
             Section::Scope => self.scope(c, a, prefs),
             Section::Display => self.display(c, a, prefs),

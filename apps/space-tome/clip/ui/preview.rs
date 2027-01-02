@@ -1,9 +1,11 @@
 //! QcClip-style delayed, non-activating content preview. The owner keeps
 //! keyboard focus and its original paste destination throughout the preview.
+mod animation;
 mod surface;
 mod zoom;
 use super::*;
 use crate::clip::rich::Format;
+use space_core::grouped;
 use space_platform::{
     gdi::Paint,
     window::{Window, WindowClass},
@@ -13,6 +15,41 @@ use std::time::Instant;
 use surface::Surface;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use zoom::Zoom;
+
+/// Keep the paths themselves untouched for copy, drag and paste.
+fn file_summary(entry: &Entry) -> String {
+    let Some(Attachment::Files(report)) = entry.attachment.as_deref() else {
+        return "仅记录文件路径".to_owned();
+    };
+    let mut lines = vec![];
+    if report.saved > 0 || (entry.paths > 1 && report != &FileReport::default()) {
+        lines.push(format!(
+            "已记录 {} 个文件路径，其中 {} 张图片已独立保存",
+            grouped(entry.paths),
+            grouped(report.saved)
+        ));
+    } else if report == &FileReport::default() {
+        lines.push("仅记录文件路径".to_owned());
+    }
+    for (count, reason) in [
+        (report.too_large, "图片超过收录限制，仅记录路径"),
+        (
+            report.unavailable,
+            "文件不可读取，或位于网络或云端，仅记录路径",
+        ),
+        (report.unsupported, "暂不支持此格式的图片预览，仅记录路径"),
+        (report.skipped, "超出单次读取张数，仅记录路径"),
+    ] {
+        if count > 0 {
+            lines.push(if entry.paths <= 1 {
+                reason.into()
+            } else {
+                format!("{} 项 · {reason}", grouped(count))
+            });
+        }
+    }
+    lines.join("\n")
+}
 
 /// Keep an anchor until the reader actually scrolls. A round trip therefore
 /// restores the exact wrap even if another view has no matching paragraph.
@@ -80,6 +117,7 @@ impl Reading {
 
 #[derive(Default)]
 pub(super) struct Lens {
+    pub playback: animation::Playback,
     window: Option<Window>,
     class: Option<WindowClass>,
     pub id: i64,
@@ -314,6 +352,8 @@ impl State {
                 ShowWindow(w.raw(), SW_HIDE);
             }
         }
+        self.lens.playback.stop(self.hwnd());
+        self.lens.playback = Default::default();
         self.lens.stop(self.hwnd());
         self.lens.plan = None;
         self.lens.surface = None;
@@ -431,7 +471,11 @@ impl State {
                 .get_or_insert_with(|| Zoom::new(work, outer, p.width, p.height));
         } else {
             let rich = self.history.formats.show(self.lens.format);
-            let src = if !entry.body.is_empty() {
+            let files;
+            let src = if entry.kind == Kind::Files {
+                files = format!("{}\n\n{}", file_summary(entry), entry.body);
+                files.as_str()
+            } else if !entry.body.is_empty() {
                 entry.body.as_str()
             } else if !entry.link.is_empty() {
                 &entry.link
@@ -483,6 +527,12 @@ impl State {
                 SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
             }
         }
+        if photo.is_some() {
+            self.lens.playback.start(owner);
+        } else {
+            self.lens.playback.stop(owner);
+            self.lens.paper = None;
+        }
         self.present_preview();
     }
 
@@ -514,10 +564,12 @@ impl State {
         }
         if self.lens.paper != Some(paper) {
             self.lens.composite = self
-                .history
-                .detail
+                .lens
+                .playback
+                .frame
                 .as_ref()
-                .and_then(|(_, image)| image.as_ref()?.on_card(paper.card));
+                .or_else(|| self.history.detail.as_ref()?.1.as_ref())
+                .and_then(|image| image.on_card(paper.card));
             self.lens.paper = Some(paper);
         }
         let size = self.lens.size(self.s);

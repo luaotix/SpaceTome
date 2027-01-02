@@ -19,12 +19,20 @@ pub mod window;
 use std::{fs, io, os::windows::fs::MetadataExt, path::Path};
 
 pub fn check_file(path: &Path) -> io::Result<()> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::*;
     let file = fs::OpenOptions::new()
         .access_mode(FILE_READ_ATTRIBUTES)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?;
+    checked_file_id(&file).map(|_| ())
+}
+
+/// Check a regular file with a single link. Use the caller's handle for
+/// both identification and any subsequent operation on this exact object.
+pub fn checked_file_id(file: &fs::File) -> io::Result<(u32, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::*;
     unsafe {
         let mut info = std::mem::zeroed();
         if GetFileInformationByHandle(file.as_raw_handle() as isize, &mut info) == 0 {
@@ -36,6 +44,30 @@ pub fn check_file(path: &Path) -> io::Result<()> {
         {
             return Err(io::Error::other("隔离目录不能包含文件链接或联接"));
         }
+        Ok((
+            info.dwVolumeSerialNumber,
+            (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+        ))
+    }
+}
+
+/// The caller holds an exclusive handle with DELETE access. Mark that
+/// file for deletion without resolving the original path a second time.
+pub fn delete_on_close(file: &fs::File) -> io::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::*;
+    checked_file_id(file)?;
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
+    if unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle() as isize,
+            FileDispositionInfo,
+            std::ptr::from_ref(&disposition).cast(),
+            std::mem::size_of_val(&disposition) as u32,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
 }

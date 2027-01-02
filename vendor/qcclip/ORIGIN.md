@@ -4,7 +4,7 @@ SpaceTome uses modified portions of [QcClip](https://github.com/mosheng1/QcClip/
 
 | Upstream | Adapted in apps/space-tome/clip/qc | Changes |
 | --- | --- | --- |
-| src/domain/capture.rs, src/config/clipboard_formats.rs | capture.rs, formats.rs | Selected Windows types, URL formats, local observation time and an optional transient clipboard sequence for aggregate counters |
+| src/domain/capture.rs, src/config/clipboard_formats.rs | capture.rs, formats.rs | Selected Windows types, URL formats, explicit source filenames, local observation time and an optional transient clipboard sequence for aggregate counters. Image identifiers include APNG, ICO and AVIF and use the host decoder registry. |
 | src/platform/clipboard.rs, src/services/paste_key.rs | mod.rs | Native format selection, filtering, source-independent names and terminal key preference with SpaceTome's own Windows handles, limits and privacy checks |
 | src/platform/clipboard/transient.rs, src/services/capture/hash.rs | transient.rs, hash.rs | Adapted pending filter, stable fingerprints and tests to Rust 2021 and the host queue. Carries the observation time through the existing restore window |
 

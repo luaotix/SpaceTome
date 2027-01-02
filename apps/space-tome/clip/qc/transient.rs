@@ -249,7 +249,7 @@ mod tests {
                 true,
             )],
             primary_format_identity: None,
-            preview_candidate: None,
+            suggested_name: None,
             source_application: SourceApplication::default(),
         }
     }
@@ -831,7 +831,7 @@ mod tests {
                 true,
             )],
             primary_format_identity: None,
-            preview_candidate: None,
+            suggested_name: None,
             source_application: SourceApplication::default(),
         };
         let mut complete = file_only.clone();

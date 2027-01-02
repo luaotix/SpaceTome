@@ -417,6 +417,7 @@ impl Host {
             service::HOST_NOTICE | service::PANEL_READY | service::STATUS | hooks::UPDATE => {
                 self.drain_background()
             }
+            space_protocol::window::CLIP_CLEANED => crate::clip::cleaned(),
             space_protocol::window::NOTES_CHANGED => {
                 if let Some(input) = &mut self.input {
                     input.notes_changed();

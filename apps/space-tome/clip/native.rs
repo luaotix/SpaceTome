@@ -8,7 +8,7 @@ use super::{
 };
 pub(crate) use notes::notes_exit;
 use space_core::clip::{source_label, Kind, Parts, MAX_CONTENT, MAX_FORMATS, MAX_TEXT};
-use space_platform::clipboard::{Data, Opened, Owner};
+use space_platform::clipboard::{Data, Opened, Owner, ReadError};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, AtomicIsize, Ordering},
@@ -25,6 +25,7 @@ pub(super) type Output<T> = Result<T, &'static str>;
 const BUSY: &str = "剪贴板正被其他程序占用，请稍后重试";
 const CHANGED: &str = "剪贴板已更新，本次操作已取消";
 const FILES: &str = "正在复制或剪切文件，已保留文件剪贴板。可用「复制」主动替换";
+const CLOSED: &str = "原窗口已关闭或无法接收粘贴";
 const LOST: &str = "目标窗口已切换，已取消粘贴";
 const READ: &str = "当前内容无法完整还原，已保留剪贴板";
 const MARK: &str = "SpaceTome.Clipboard.PrivatePaste";
@@ -276,8 +277,13 @@ impl Observation {
 }
 // A screenshot can publish several representations in one clipboard
 // transaction. Only a genuine Shell copy needs the separate file-list route.
-fn single_picture(set: &[NativeFormat], paths: &[PathBuf]) -> bool {
+fn single_picture(source: &str, set: &[NativeFormat], paths: &[PathBuf]) -> bool {
     let [path] = paths else { return false };
+    // A file copied in Explorer keeps its Shell list even when a handler
+    // also advertises a thumbnail, or the file happens to be in Temp.
+    if source.eq_ignore_ascii_case("explorer") || source.eq_ignore_ascii_case("explorer.exe") {
+        return false;
+    }
     if path
         .extension()
         .and_then(|v| v.to_str())
@@ -303,8 +309,34 @@ fn capture(
     }
     if file_formats(&set) && (find(&set, "CF_HDROP").is_some() || find(&set, "FileNameW").is_some())
     {
-        let paths = copied_paths(open, &set).ok_or(())?;
-        if single_picture(&set, &paths) {
+        // A single FileNameW can be a suggested name. Never interpret an
+        // empty Shell list or a cut operation as a screenshot. A bad name
+        // must not discard valid native bitmap or encoded image data.
+        let paths = if find(&set, "CF_HDROP").is_none()
+            && find(&set, "Preferred DropEffect").is_none()
+            && set
+                .iter()
+                .any(|f| matches!(qc::classify_format(f.id, &f.name), FormatKind::Image))
+        {
+            let name = find(&set, "FileNameW")
+                .and_then(|id| open.bytes(id, 65536))
+                .map(|b| media::wide(&b))
+                .unwrap_or_default();
+            let path = PathBuf::from(&name);
+            if !super::files::valid(&path) {
+                let mut offer = capture_formats(open, set, source, retry)?;
+                if let Some(c) = &mut offer {
+                    if super::original::valid_name(&name) {
+                        c.suggested_name = Some(name);
+                    }
+                }
+                return Ok(offer.map(Observation::Formats));
+            }
+            vec![path]
+        } else {
+            copied_paths(open, &set).ok_or(())?
+        };
+        if single_picture(&source, &set, &paths) {
             set.retain(|f| matches!(qc::classify_format(f.id, &f.name), FormatKind::Image));
             let native = if set.is_empty() {
                 None
@@ -328,23 +360,125 @@ fn capture(
     }
     Ok(capture_formats(open, set, source, retry)?.map(Observation::Formats))
 }
+fn descriptor_name(open: &Opened, set: &[NativeFormat]) -> Option<String> {
+    // FILEGROUPDESCRIPTORW with exactly one FILEDESCRIPTORW. Only consume
+    // the inline cFileName field. Never request the virtual FileContents.
+    let data = open.bytes(find(set, "FileGroupDescriptorW")?, 4096)?;
+    if data.get(..4)? != 1u32.to_le_bytes() {
+        return None;
+    }
+    let name = media::wide(data.get(76..596)?);
+    super::original::valid_name(&name).then_some(name)
+}
+// Avoid materializing another large bitmap while the clipboard is locked,
+// but never let a PNG signature alone suppress a valid Windows bitmap.
+// Windows may round the allocation up beyond the fixed IEND trailer.
+fn png_envelope(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+        && bytes[bytes.len().saturating_sub(28)..]
+            .windows(12)
+            .any(|tail| tail == b"\0\0\0\0IEND\xaeB\x60\x82")
+}
+
+// Inspect bounded container headers only, never pixel data, while the
+// clipboard is open. Incomplete headers and broken frame tables must
+// not mask a usable bitmap, nor should an unrelated HTML buffer mask it.
+fn image_envelope(bytes: &[u8]) -> bool {
+    use image::ImageFormat::*;
+    if bytes.len() < 22
+        || bytes.get(4..8) == Some(b"ftyp")
+            && u32::from_be_bytes(bytes[..4].try_into().unwrap()) > 4096
+    {
+        return false;
+    }
+    let Some(kind) = super::original::sniff(bytes) else {
+        return false;
+    };
+    let le = |b: &[u8]| u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
+    let complete = || super::original::bitmap_optional(kind.format, bytes);
+    match kind.format {
+        Png => png_envelope(bytes) && complete(),
+        Gif | Avif => complete(),
+        Jpeg => bytes[bytes.len() - 17..]
+            .windows(2)
+            .any(|v| v == [0xff, 0xd9]),
+        WebP => {
+            (22..=bytes.len()).contains(&(8 + le(&bytes[4..])))
+                && matches!(&bytes[12..16], b"VP8 " | b"VP8L" | b"VP8X")
+                && complete()
+        }
+        Bmp => (26..=bytes.len()).contains(&le(&bytes[2..])) && le(&bytes[10..]) < le(&bytes[2..]),
+        Ico => {
+            let n = u16::from_le_bytes(bytes[4..6].try_into().unwrap()) as usize;
+            (1..=256).contains(&n)
+                && bytes.get(6..6 + 16 * n).is_some_and(|dir| {
+                    dir.chunks_exact(16).all(|v| {
+                        let len = le(&v[8..]);
+                        let offset = le(&v[12..]);
+                        len > 0 && offset >= 6 + 16 * n && offset + len <= bytes.len()
+                    })
+                })
+        }
+        Tiff => {
+            let little = bytes.starts_with(b"II");
+            let offset = if little {
+                le(&bytes[4..])
+            } else {
+                u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize
+            };
+            offset >= 8
+                && bytes.get(offset..offset + 2).is_some_and(|v| {
+                    let pair = [v[0], v[1]];
+                    let n = if little {
+                        u16::from_le_bytes(pair)
+                    } else {
+                        u16::from_be_bytes(pair)
+                    };
+                    n > 0 && offset + 6 + 12 * n as usize <= bytes.len()
+                })
+        }
+        _ => false,
+    }
+}
+
 fn capture_formats(
     open: &Opened,
+    set: Vec<NativeFormat>,
+    source: String,
+    retry: bool,
+) -> Result<Option<CapturedClipboard>, ()> {
+    let suggested_name = descriptor_name(open, &set);
+    capture_with(set, source, retry, suggested_name, |id, limit| {
+        open.bounded_bytes(id, limit)
+    })
+}
+
+fn capture_with(
     mut set: Vec<NativeFormat>,
     source: String,
     retry: bool,
+    suggested_name: Option<String>,
+    mut read: impl FnMut(u16, usize) -> Result<Vec<u8>, ReadError>,
 ) -> Result<Option<CapturedClipboard>, ()> {
     // Prefer the Unicode conversion supplied by Windows over two derived code pages.
     if set.iter().any(|f| f.id == 13) {
         set.retain(|f| !matches!(f.id, 1 | 7));
     }
     set.sort_by_key(|f| match f.name.to_ascii_lowercase().as_str() {
-        "png" | "image/png" => 0,
+        "gif" | "image/gif" | "webp" | "image/webp" | "avif" | "image/avif" | "apng"
+        | "image/apng" => 0,
+        "png" | "image/png" => 1,
         "cf_unicodetext" => 1,
         "cf_dibv5" => 3,
         "cf_dib" => 4,
         _ => 2,
     });
+    let bitmaps = set.iter().any(|f| matches!(f.id, 8 | 17));
+    let encoded: Vec<_> = set
+        .iter()
+        .filter(|f| qc::capture::image_format(&f.name).is_some())
+        .map(|f| f.id)
+        .collect();
     let mut room = MAX_CONTENT;
     let mut count = 0;
     let mut image = false;
@@ -359,16 +493,19 @@ fn capture_formats(
         } else {
             room
         };
-        match open.bytes(id as u16, limit) {
-            Some(bytes) => {
-                if bytes.starts_with(b"\x89PNG\r\n\x1a\n") || id == 17 && bytes.len() > 124 {
+        match read(id as u16, limit) {
+            Ok(bytes) => {
+                if bitmaps && !image && encoded.contains(&id) && image_envelope(&bytes)
+                    || id == 17 && bytes.len() > 124 && bytes.starts_with(&124u32.to_le_bytes())
+                {
                     image = true;
                 }
                 room -= bytes.len();
                 count += 1;
                 Ok(bytes)
             }
-            None => {
+            Err(ReadError::TooLarge) => Err("格式超过收录限制".into()),
+            Err(ReadError::Unavailable) => {
                 missing = true;
                 Err("格式暂不可用".into())
             }
@@ -387,7 +524,7 @@ fn capture_formats(
             observed_ms: chrono::Utc::now().timestamp_millis(),
             formats,
             primary_format_identity,
-            preview_candidate: None,
+            suggested_name,
             source_application: SourceApplication {
                 name: Some(source),
                 ..Default::default()
@@ -461,7 +598,9 @@ impl Target {
             && unsafe { IsWindowVisible(self.hwnd) != 0 && IsWindowEnabled(self.hwnd) != 0 }
     }
     fn ready(self) -> Output<()> {
-        if self.valid() && self.hwnd == unsafe { GetForegroundWindow() } {
+        if !self.valid() {
+            Err(CLOSED)
+        } else if self.hwnd == unsafe { GetForegroundWindow() } {
             Ok(())
         } else {
             Err(LOST)
@@ -725,6 +864,17 @@ fn restore(open: Opened, old: Private, restored: impl FnOnce()) -> Output<()> {
     restored();
     Ok(())
 }
+pub(super) fn encoded_id(name: &str, bytes: &[u8]) -> Option<u16> {
+    if super::original::bitmap(name) {
+        return format_id(name);
+    }
+    let encoding = super::original::sniff(bytes)?;
+    if qc::capture::image_format(name) == Some(encoding.format) {
+        format_id(name)
+    } else {
+        format_id(&encoding.label.to_ascii_uppercase())
+    }
+}
 fn payload(kind: Kind, parts: &Parts) -> Output<Vec<Data>> {
     if kind == Kind::Files {
         return super::files::payload(parts)?
@@ -733,18 +883,30 @@ fn payload(kind: Kind, parts: &Parts) -> Output<Vec<Data>> {
             .collect();
     }
     let mut out = Vec::new();
-    if kind == Kind::Image && !parts.iter().any(|v| v.0 == "CF_DIB" || v.0 == "CF_DIBV5") {
-        if let Some(bytes) = media::dib(parts) {
-            out.push(Data::bytes(8, &bytes).ok_or(READ)?);
+    // Never render a compatibility still from an animated original. Publish
+    // the supplied encoding first; the receiving app chooses what to import.
+    if kind == Kind::Image {
+        // The worker has verified the saved selection and moved it first.
+        let (name, bytes) = parts.first().ok_or("无法读取原始图片，未执行粘贴")?;
+        let format = encoded_id(name, bytes).ok_or(READ)?;
+        out.push(Data::bytes(format, bytes).ok_or(READ)?);
+        if super::original::sniff(bytes).is_some_and(|f| super::original::animated(f.format, bytes))
+        {
+            return Ok(out);
         }
     }
     let allowed = qc::ClipboardFormatConfig::default();
     for (name, bytes) in parts {
+        if kind == Kind::Image && qc::capture::image_format(name).is_some() {
+            continue;
+        }
         if !allowed.includes(name) || name.eq_ignore_ascii_case("CF_HDROP") {
             continue;
         }
         if let Some(id) = format_id(name) {
-            out.push(Data::bytes(id, bytes).ok_or(READ)?);
+            if !out.iter().any(|v| v.format() == id) {
+                out.push(Data::bytes(id, bytes).ok_or(READ)?);
+            }
         }
     }
     if out.is_empty() {
@@ -965,6 +1127,133 @@ fn selection(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn truncated_png_does_not_suppress_the_bitmap_offer() {
+        let mut bytes = crate::clip::sample("png");
+        assert!(png_envelope(&bytes));
+        assert!(!png_envelope(&bytes[..bytes.len() - 1]));
+        bytes.extend([0u8; 15]);
+        assert!(png_envelope(&bytes));
+    }
+    fn native_images(key: &str) -> Vec<NativeFormat> {
+        [(8, "CF_DIB"), (17, "CF_DIBV5"), (0xc200, key)]
+            .map(|(id, name)| NativeFormat {
+                id,
+                name: name.into(),
+            })
+            .into()
+    }
+
+    #[test]
+    fn damaged_motion_tables_do_not_hide_a_valid_source_bitmap() {
+        let mut gif = crate::clip::sample("animated.gif");
+        gif.pop();
+        // A separator byte in an image block is not a trailer.
+        let tail = gif.len() - 2;
+        gif[tail] = 0x3b;
+        let mut apng = crate::clip::sample("apng");
+        let control = apng.windows(4).position(|v| v == b"acTL").unwrap();
+        apng[control + 7] += 1;
+        let mut webp = crate::clip::sample("animated.webp");
+        let frame = webp.windows(4).position(|v| v == b"ANMF").unwrap();
+        webp[frame + 4..frame + 8].fill(0xff);
+        let mut avif = crate::clip::sample("animated.avif");
+        let payload = avif.windows(4).position(|v| v == b"mdat").unwrap();
+        avif[payload - 4..payload].fill(0);
+        avif.pop();
+        let dib = crate::clip::sample("bmp")[14..].to_vec();
+        for (name, broken) in [
+            ("AVIF", avif),
+            ("GIF", gif),
+            ("image/webp", webp),
+            ("PNG", apng),
+        ] {
+            let format = crate::clip::original::sniff(&broken).unwrap().format;
+            assert_eq!(crate::clip::original::animation(format, &broken), None);
+            let shot =
+                capture_with(
+                    native_images(name),
+                    "测试".into(),
+                    true,
+                    None,
+                    |id, _| match id {
+                        0xc200 => Ok(broken.clone()),
+                        8 => Ok(dib.clone()),
+                        _ => Err(ReadError::TooLarge),
+                    },
+                )
+                .unwrap()
+                .unwrap();
+            let Some((space_core::clip::Command::Save { entry, .. }, parts)) =
+                media::record(shot, 0, 52)
+            else {
+                panic!("valid bitmap lost with {name}")
+            };
+            assert_eq!(entry.kind, Kind::Image);
+            assert!(parts.iter().any(|(n, d)| n == "CF_DIB" && d == &dib));
+        }
+    }
+
+    #[test]
+    fn encoded_original_skips_derived_bitmaps_and_limits_do_not_retry() {
+        for (sample, name) in [
+            ("gif", "GIF"),
+            ("animated.gif", "image/gif"),
+            ("animated.webp", "image/webp"),
+            ("webp", "WEBP"),
+            ("jpeg", "JFIF"),
+            ("png", "image/png"),
+            ("apng", "APNG"),
+            ("bmp", "BMP"),
+            ("ico", "image/vnd.microsoft.icon"),
+            ("tif", "CF_TIFF"),
+            ("avif", "AVIF"),
+            ("animated.avif", "image/avif"),
+        ] {
+            let mut ids = vec![];
+            let offer = capture_with(native_images(name), "测试".into(), true, None, |id, _| {
+                ids.push(id);
+                if id == 0xc200 {
+                    Ok(crate::clip::sample(sample))
+                } else {
+                    Err(ReadError::TooLarge)
+                }
+            })
+            .unwrap()
+            .unwrap();
+            assert_eq!(ids, [0xc200], "{name}");
+            assert_eq!(offer.formats.len(), 1);
+        }
+        for reason in [ReadError::TooLarge, ReadError::Unavailable] {
+            let mut reads = vec![];
+            let result = capture_with(
+                native_images("image/webp"),
+                "测试".into(),
+                true,
+                None,
+                |id, _| {
+                    reads.push(id);
+                    match id {
+                        0xc200 => Ok(crate::clip::sample("animated.webp")[..24].to_vec()),
+                        8 => Ok(crate::clip::sample("bmp")[14..].to_vec()),
+                        _ => Err(reason),
+                    }
+                },
+            );
+            assert_eq!(reads, [0xc200, 17, 8]);
+            assert_eq!(result.is_err(), reason == ReadError::Unavailable);
+            if let Ok(Some(shot)) = result {
+                let (space_core::clip::Command::Save { entry, .. }, _) =
+                    media::record(shot, 0, 52).unwrap()
+                else {
+                    panic!()
+                };
+                assert_eq!(entry.kind, Kind::Image);
+                assert_eq!(entry.width, 32);
+            }
+        }
+    }
+
+    #[test]
     fn one_image_offer_is_not_a_second_file_copy() {
         let shell = NativeFormat {
             id: 0xc100,
@@ -976,13 +1265,29 @@ mod tests {
         };
         let path = PathBuf::from(r"C:\Photos\capture.PNG");
         assert!(!single_picture(
+            "Explorer",
+            std::slice::from_ref(&bmp),
+            std::slice::from_ref(&path)
+        ));
+        assert!(!single_picture(
+            "explorer.exe",
+            &[],
+            std::slice::from_ref(&path)
+        ));
+        assert!(!single_picture(
+            "shell",
             std::slice::from_ref(&shell),
             std::slice::from_ref(&path)
         ));
-        assert!(single_picture(&[], std::slice::from_ref(&path)));
-        assert!(single_picture(&[shell, bmp], std::slice::from_ref(&path)));
-        assert!(!single_picture(&[], &[path.clone(), path]));
+        assert!(single_picture("PixPin", &[], std::slice::from_ref(&path)));
+        assert!(single_picture(
+            "PixPin",
+            &[shell, bmp],
+            std::slice::from_ref(&path)
+        ));
+        assert!(!single_picture("PixPin", &[], &[path.clone(), path]));
         assert!(!single_picture(
+            "PixPin",
             &[],
             &[PathBuf::from(r"C:\Photos\image.psd")]
         ));
@@ -1045,6 +1350,55 @@ mod tests {
             .unwrap()
             .starts_with("pairs-clip-"));
         let owner = Owner::new().unwrap();
+        // Use the real clipboard in this private station. Never open a
+        // relative FileNameW. A missing name must not discard a native DIB.
+        let key = format_id("FileNameW").unwrap();
+        let png_id = format_id("image/png").unwrap();
+        let dib = crate::clip::sample("bmp")[14..].to_vec();
+        let png = crate::clip::sample("png");
+        for (name, fmt, data, expected, cut) in [
+            ("截图.png", 8, &dib, "截图.png", false),
+            (r"sub\a.png", png_id, &png, "", false),
+            ("坏名?.png", png_id, &png, "", false),
+            ("静态.png", png_id, &png, "静态.png", false),
+            ("", 8, &dib, "", false),
+            ("剪切.png", png_id, &png, "", true),
+        ] {
+            {
+                let open = Opened::new(owner.hwnd()).unwrap();
+                assert!(open.empty());
+                assert!(open.put(Data::bytes(key, &media::utf16(name)).unwrap()));
+                assert!(open.put(Data::bytes(fmt, data).unwrap()));
+                if cut {
+                    assert!(open.put(
+                        Data::bytes(
+                            format_id("Preferred DropEffect").unwrap(),
+                            &2u32.to_le_bytes()
+                        )
+                        .unwrap()
+                    ));
+                }
+            }
+            let open = Opened::new(owner.hwnd()).unwrap();
+            assert_eq!(open.bounded_bytes(fmt, 1), Err(ReadError::TooLarge));
+            let set = formats(&open, FormatUse::Capture).unwrap();
+            let shot = capture(&open, set, "测试".into(), false).unwrap();
+            drop(open);
+            if cut {
+                assert!(shot.is_none());
+                continue;
+            }
+            let Some(Observation::Formats(shot)) = shot else {
+                panic!("missing image for {name}")
+            };
+            let (space_core::clip::Command::Save { entry, .. }, _) =
+                media::record(shot, 0, 50).unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(entry.image().unwrap().name, expected);
+            assert_eq!((entry.width, entry.height), (32, 24));
+        }
         let edit = unsafe {
             let hwnd = CreateWindowExW(
                 0,
@@ -1240,7 +1594,7 @@ mod tests {
                     },
                     vec![(
                         "PNG".into(),
-                        [&b"\x89PNG\r\n\x1a\n"[..], &[id as u8]].concat(),
+                        [crate::clip::sample("png"), vec![id as u8]].concat(),
                     )],
                 ))
             },
@@ -1363,7 +1717,7 @@ mod tests {
         // user's file transfer intact. Never generate input in this test.
         assert_eq!(
             tool_text(&owner, Some(Target::default()), true, "👩🏽‍💻", seq),
-            Err(LOST)
+            Err(CLOSED)
         );
         assert_eq!(sequence(), seq);
         let open = Opened::new(owner.hwnd()).unwrap();
@@ -1431,6 +1785,36 @@ mod tests {
 
         // Use the isolated working directory. No user images or real file selection.
         use space_platform::com::drag::private_shell_path;
+        for (key, format, ext) in [
+            ("animated.webp", "image/webp", "webp"),
+            ("animated.gif", "GIF", "gif"),
+            ("apng", "image/apng", "png"),
+            ("animated.avif", "AVIF", "avif"),
+            ("jpeg", "JPEG", "jpg"),
+            ("ico", "image/x-icon", "ico"),
+            ("tif", "CF_TIFF", "tiff"),
+            ("bmp", "BMP", "bmp"),
+        ] {
+            let bytes = crate::clip::sample(key);
+            let drag = prepare(&profile, &[5], &Method::Drag(5), |_| {
+                Ok((
+                    Entry {
+                        kind: Kind::Image,
+                        ..Default::default()
+                    },
+                    vec![(format.into(), bytes.clone())],
+                ))
+            })
+            .unwrap();
+            let path = private_shell_path(&drag.formats).unwrap();
+            assert_eq!(path.extension().unwrap(), ext);
+            assert_eq!(std::fs::read(&path).unwrap(), bytes);
+            assert!(drag.formats.contains(&(format_id(format).unwrap(), bytes)));
+            assert!(!drag.formats.iter().any(|(id, _)| matches!(*id, 8 | 17)));
+            drop(drag);
+            assert!(!path.exists());
+            assert_eq!(start, sequence());
+        }
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(3, 2)
             .write_to(&mut png, image::ImageFormat::Png)
@@ -1449,7 +1833,8 @@ mod tests {
         assert!(image
             .formats
             .iter()
-            .any(|(id, b)| *id == 8 && b.len() == 64));
+            .any(|(id, b)| Some(*id) == format_id("PNG") && b == &png));
+        assert!(!image.formats.iter().any(|p| p.0 == 8));
         let path = private_shell_path(&image.formats).unwrap();
         assert!(path.starts_with(profile.join("Runtime/SpaceClip")));
         assert_eq!(std::fs::read(&path).unwrap(), png);
@@ -1469,7 +1854,7 @@ mod tests {
         assert!(!path.exists());
         assert_eq!(start, sequence());
         println!(
-            "PASS Shell HDROP for PNG and file, native DIB, lease cleanup and unchanged clipboard"
+            "PASS Shell HDROP for PNG and file, no derived DIB, lease cleanup and unchanged clipboard"
         );
     }
 
@@ -1519,7 +1904,7 @@ mod tests {
                 );
             }
             if kind == Kind::Image {
-                assert!(open.bytes(8, 8192).is_some());
+                assert!(open.bytes(8, 8192).is_none());
             }
             assert_eq!(unsafe { IsClipboardFormatAvailable(15) }, 0);
             assert_eq!(unsafe { IsClipboardFormatAvailable(marker.into()) }, 0);

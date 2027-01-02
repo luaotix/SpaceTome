@@ -41,6 +41,7 @@ pub(super) enum Op {
     Exclude,
     Bind(usize),
     Section(Section),
+    ManageStorage,
     ResizeType(Size, i32),
     RestoreType(Size),
     RestoreKey(usize),
@@ -232,8 +233,13 @@ impl State {
         }
     }
     pub(super) fn submit(&mut self, job: Job) -> bool {
+        let delivery = matches!(job, Job::Action(..) | Job::Transfer(..) | Job::ToolText(..));
         if !super::super::send(job) {
-            self.note("剪藏暂时繁忙，请稍后再试");
+            if delivery {
+                super::super::delivery_failed("剪藏暂时繁忙，请稍后再试");
+            } else {
+                self.note("剪藏暂时繁忙，请稍后再试");
+            }
             return false;
         }
         true
@@ -337,6 +343,11 @@ impl State {
             Op::Prefs => self.open_settings(Section::General),
             Op::ClosePrefs => self.close_settings(),
             Op::Section(page) => self.open_settings(page),
+            Op::ManageStorage => {
+                if unsafe { PostMessageW(self.hwnd(), window::MANAGE_STORAGE, 0, 0) } == 0 {
+                    self.note("无法打开数据与备份");
+                }
+            }
             Op::RestoreType(which) => self.change_size(which, None),
             Op::ResizeType(which, delta) => self.change_size(which, Some(delta)),
             Op::RestoreKey(i) => {
@@ -541,8 +552,9 @@ impl State {
                 self.submit(Job::Report);
             }
             Op::Reverse if self.multiple() => self.batch.reverse = !self.batch.reverse,
-            Op::Promote | Op::Copy | Op::Paste | Op::PastePlain if self.batch.pending.is_some() => {
-                self.note("正在选择，请稍后再试")
+            Op::Promote if self.batch.pending.is_some() => self.note("正在选择，请稍后再试"),
+            Op::Copy | Op::Paste | Op::PastePlain if self.batch.pending.is_some() => {
+                super::super::delivery_failed("正在选择，请稍后再试")
             }
             Op::Promote if self.history.query.shelf == Shelf::History && !self.multiple() => {
                 if let Some(e) = self.item() {
@@ -564,7 +576,9 @@ impl State {
             }
             Op::Paste if self.history.selected > 0 => {
                 if !self.target.valid() {
-                    self.note("没有可返回的窗口，请先在目标应用中按打开剪藏的快捷键");
+                    super::super::delivery_failed(
+                        "原窗口已关闭或无法接收粘贴，请从目标应用打开剪藏",
+                    );
                     return;
                 }
                 let id = self.history.selected;

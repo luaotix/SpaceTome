@@ -1,5 +1,6 @@
 //! Convert an already captured format set outside the clipboard lock.
 //! Neither previews nor URL detection may fetch a remote resource.
+use super::original;
 use super::qc::{capture::*, hash::hash_format_set};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use space_core::clip::*;
@@ -10,8 +11,7 @@ use std::{
 };
 use windows_sys::Win32::Storage::FileSystem::*;
 
-const MAX_PIXELS: u64 = 24_000_000;
-const MAX_FILE: u64 = 48 * 1024 * 1024;
+const MAX_FILE: u64 = MAX_IMAGE_FILE as u64;
 
 pub(super) struct Pixels {
     pub width: i32,
@@ -19,12 +19,13 @@ pub(super) struct Pixels {
     pub bgra: Vec<u8>,
     pub transparent: bool,
     pub original_bytes: i64,
+    pub animated: bool,
 }
 impl Pixels {
     fn new(image: DynamicImage) -> Self {
         Self::resize(image, u32::MAX, u32::MAX)
     }
-    fn resize(image: DynamicImage, w: u32, h: u32) -> Self {
+    pub(super) fn resize(image: DynamicImage, w: u32, h: u32) -> Self {
         // Interpolate premultiplied colors. Transparent RGB values (often
         // white in screenshots) must not bleed into the edge when shrinking.
         let mut data = image.into_rgba8();
@@ -48,6 +49,7 @@ impl Pixels {
             height: data.height() as i32,
             bgra: data.into_raw(),
             original_bytes: 0,
+            animated: false,
         }
     }
     /// The preview always sits on a solid card. Blend once at preview
@@ -74,6 +76,7 @@ impl Pixels {
             transparent: false,
             bgra,
             original_bytes: self.original_bytes,
+            animated: self.animated,
         })
     }
     pub fn thumbnail(bytes: &[u8]) -> Option<Self> {
@@ -82,41 +85,70 @@ impl Pixels {
     pub fn card(parts: &Parts) -> Option<Self> {
         Self::scaled(parts, 960, 540)
     }
+    pub fn single((name, data): &(String, Vec<u8>)) -> Option<Self> {
+        let img = decode(name, data, MAX_PIXELS)?;
+        Some(Self {
+            original_bytes: data.len() as i64,
+            ..Self::resize(img, 1600, 1200)
+        })
+    }
+    #[cfg(test)]
     pub fn preview(parts: &Parts) -> Option<Self> {
         Self::scaled(parts, 1600, 1200)
     }
     fn scaled(parts: &Parts, w: u32, h: u32) -> Option<Self> {
-        let (image, original_bytes) = picture_data(parts)?;
+        let (image, original_bytes, animated) = picture_data(parts)?;
         Some(Self {
             original_bytes,
+            animated,
             ..Self::resize(image, w, h)
         })
     }
 }
 
 fn decode(name: &str, bytes: &[u8], pixels: u64) -> Option<DynamicImage> {
+    decode_checked(name, bytes, pixels).ok()
+}
+fn decode_checked(name: &str, bytes: &[u8], pixels: u64) -> Result<DynamicImage, FileError> {
+    fn reason(err: image::ImageError) -> FileError {
+        match err {
+            image::ImageError::Limits(_) => FileError::Limit,
+            _ => FileError::Unsupported,
+        }
+    }
+    if !original::bitmap(name)
+        && original::sniff(bytes).is_some_and(|f| f.format == ImageFormat::Avif)
+    {
+        return original::decode_avif(bytes, pixels);
+    }
     let mut limits = Limits::default();
-    limits.max_image_width = Some(16384);
-    limits.max_image_height = Some(16384);
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(192 * 1024 * 1024);
     let src = Cursor::new(bytes);
     let mut decoder: Box<dyn ImageDecoder + '_> = match name {
         "CF_DIB" | "CF_DIBV5" => {
-            Box::new(image::codecs::bmp::BmpDecoder::new_without_file_header(src).ok()?)
+            Box::new(image::codecs::bmp::BmpDecoder::new_without_file_header(src).map_err(reason)?)
         }
         _ => {
-            let mut r = ImageReader::new(src).with_guessed_format().ok()?;
+            let mut r = ImageReader::new(src)
+                .with_guessed_format()
+                .map_err(|_| FileError::Unsupported)?;
             r.limits(limits.clone());
-            Box::new(r.into_decoder().ok()?)
+            Box::new(r.into_decoder().map_err(reason)?)
         }
     };
     let (w, h) = decoder.dimensions();
-    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > pixels {
-        return None;
+    if w == 0 || h == 0 {
+        return Err(FileError::Unsupported);
     }
-    decoder.set_limits(limits).ok()?;
-    DynamicImage::from_decoder(decoder).ok()
+    if w > MAX_SIDE || h > MAX_SIDE || u64::from(w) * u64::from(h) > pixels {
+        return Err(FileError::Limit);
+    }
+    decoder.set_limits(limits).map_err(reason)?;
+    DynamicImage::from_decoder(decoder).map_err(reason)
 }
+#[cfg(test)]
 fn picture(parts: &Parts) -> Option<DynamicImage> {
     picture_data(parts).map(|pair| pair.0)
 }
@@ -132,13 +164,24 @@ pub(super) fn ranked_images<T>(parts: &[(String, T)]) -> Vec<&(String, T)> {
     formats.sort_by_key(|(name, _)| image_format_priority(name));
     formats
 }
-fn picture_data(parts: &Parts) -> Option<(DynamicImage, i64)> {
-    ranked_images(parts)
-        .into_iter()
-        .find_map(|(name, data)| decode(name, data, MAX_PIXELS).map(|img| (img, data.len() as i64)))
+fn picture_data(parts: &Parts) -> Option<(DynamicImage, i64, bool)> {
+    original::candidates(parts, "").into_iter().find_map(|i| {
+        let (name, data) = &parts[i];
+        decode(name, data, MAX_PIXELS).map(|img| {
+            (
+                img,
+                data.len() as i64,
+                !original::bitmap(name)
+                    && original::sniff(data).is_some_and(|f| original::animated(f.format, data)),
+            )
+        })
+    })
 }
-pub(super) fn export_png(parts: &Parts) -> Option<Vec<u8>> {
-    png(&picture(parts)?)
+pub(super) fn bitmap_png(name: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+    if !original::bitmap(name) {
+        return None;
+    }
+    png(&decode(name, bytes, MAX_PIXELS)?)
 }
 // Stored thumbnails are PNG, so convert the small, premultiplied result
 // back to straight RGBA after resampling. Never change the original payload.
@@ -164,7 +207,8 @@ fn png(image: &DynamicImage) -> Option<Vec<u8>> {
     image.write_to(&mut data, ImageFormat::Png).ok()?;
     Some(data.into_inner())
 }
-// Standard 24-bit DIB for legacy targets. Keep the original PNG (including alpha) alongside it.
+// Synthetic input for the native bitmap reader.
+#[cfg(test)]
 pub(super) fn dib(parts: &Parts) -> Option<Vec<u8>> {
     let image = Pixels::new(picture(parts)?);
     let row = (image.width as usize * 3 + 3) & !3;
@@ -300,9 +344,15 @@ pub(super) fn record(
         .filter_map(|f| Some((f.format_name, f.bytes?)))
         .filter(|x| !x.1.is_empty())
         .collect();
+    let name = captured
+        .suggested_name
+        .as_deref()
+        .filter(|name| original::valid_name(name))
+        .unwrap_or("");
     make(
         parts,
         captured.source_application.name.unwrap_or_default(),
+        name,
         None,
         slot,
         stamp,
@@ -316,15 +366,52 @@ pub(super) fn color(
     make(
         vec![("CF_UNICODETEXT".into(), utf16(text))],
         source.label().into(),
+        "",
         None,
         0,
         stamp,
     )
 }
+/// A readable still and a complete sequence are independent properties.
+struct CaptureImage {
+    // Only a verified local file may identify a simultaneous offer by itself.
+    from_file: bool,
+    width: u32,
+    height: u32,
+    pixels: Option<DynamicImage>,
+}
+fn inspect(name: &str, bytes: &[u8]) -> Result<CaptureImage, FileError> {
+    match decode_checked(name, bytes, MAX_PIXELS) {
+        Ok(img) => {
+            return Ok(CaptureImage {
+                from_file: false,
+                width: img.width(),
+                height: img.height(),
+                pixels: Some(img),
+            })
+        }
+        Err(FileError::Unsupported) if !original::bitmap(name) => {}
+        Err(error) => return Err(error),
+    }
+    let (width, height) = original::sequence_dimensions(bytes).ok_or(FileError::Unsupported)?;
+    if width > MAX_SIDE || height > MAX_SIDE || u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(FileError::Limit);
+    }
+    Ok(CaptureImage {
+        from_file: false,
+        width,
+        height,
+        pixels: None,
+    })
+}
+pub(super) fn usable((name, data): &(String, Vec<u8>)) -> bool {
+    inspect(name, data).is_ok()
+}
 fn make(
     mut parts: Parts,
     source: String,
-    file: Option<(&str, DynamicImage)>,
+    name: &str,
+    file: Option<CaptureImage>,
     slot: u8,
     stamp: i64,
 ) -> Option<(Command, Parts)> {
@@ -345,26 +432,34 @@ fn make(
         ..Default::default()
     };
     let mut thumb = None;
-    let photo = file.or_else(|| picture(&parts).map(|i| ("", i)));
-    if let Some((name, img)) = photo {
+    let file_identity = file.as_ref().is_some_and(|img| img.from_file);
+    let photo = file.map(|img| (0, img)).or_else(|| {
+        original::candidates(&parts, name)
+            .into_iter()
+            .find_map(|i| {
+                let (n, b) = &parts[i];
+                inspect(n, b).ok().map(|img| (i, img))
+            })
+    });
+    if let Some((index, img)) = photo {
         entry.kind = Kind::Image;
-        entry.width = img.width();
-        entry.height = img.height();
+        entry.width = img.width;
+        entry.height = img.height;
         entry.title = if name.is_empty() {
-            format!("图片  {} × {}", img.width(), img.height())
+            format!("图片  {} × {}", img.width, img.height)
         } else {
-            name.chars().take(150).collect()
+            name.to_owned()
         };
-        thumb = thumbnail_png(img).filter(|v| v.len() <= MAX_THUMB);
-        // Keep the captured encoding. The native reader already skips synthesized
-        // DIB copies after a PNG or DIBV5. SpaceData compresses remaining bitmaps.
-        if let Some(i) = parts
-            .iter()
-            .position(|p| p.0.eq_ignore_ascii_case("png") && p.1.starts_with(b"\x89PNG\r\n\x1a\n"))
-        {
-            parts.swap(0, i);
-            parts.retain(|(n, _)| !matches!(n.as_str(), "CF_DIB" | "CF_DIBV5"));
+        thumb = img
+            .pixels
+            .and_then(thumbnail_png)
+            .filter(|v| v.len() <= MAX_THUMB);
+        parts.swap(0, index);
+        if !original::bitmap(&parts[0].0) {
+            parts.retain(|(n, _)| !original::bitmap(n));
         }
+        let info = original::describe(0, &parts[0], name, stamp)?;
+        entry.attachment = Some(Box::new(Attachment::Image(info)));
     } else if !entry.link.is_empty() {
         entry.kind = Kind::Link;
     } else if parts.iter().any(|x| {
@@ -394,8 +489,16 @@ fn make(
     if parts.len() > MAX_FORMATS || parts.iter().map(|x| x.1.len()).sum::<usize>() > MAX_CONTENT {
         return None;
     }
+    // PixPin may also publish an in-memory rendition. Archive distinct
+    // encodings, but keep the same history identity as a direct file copy.
+    // For general clipboard content the entire format set still participates.
+    let identity = if file_identity {
+        &parts[..1]
+    } else {
+        &parts[..]
+    };
     let digest = hash_format_set(
-        parts
+        identity
             .iter()
             .map(|(n, b)| ("windows", n.as_str(), normalize_text_bytes("windows", n, b))),
     );
@@ -431,16 +534,33 @@ pub(super) fn candidate(path: &Path) -> bool {
             .and_then(image_format)
             .is_some()
 }
-pub(super) fn file(path: &Path, source: &str, stamp: i64) -> Option<(Command, Parts)> {
-    if !candidate(path) {
-        return None;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FileError {
+    Limit,
+    Unavailable,
+    Unsupported,
+}
+
+impl FileError {
+    pub fn report(self, report: &mut FileReport) {
+        match self {
+            Self::Limit => report.too_large += 1,
+            Self::Unavailable => report.unavailable += 1,
+            Self::Unsupported => report.unsupported += 1,
+        }
     }
-    let drive = path.to_str()?.as_bytes()[0];
+}
+fn load_file(path: &Path) -> Result<(String, Vec<u8>, CaptureImage), FileError> {
+    use FileError::*;
+    if !candidate(path) {
+        return Err(Unavailable);
+    }
+    let drive = path.to_str().ok_or(Unavailable)?.as_bytes()[0];
     if !matches!(
         unsafe { GetDriveTypeW([drive as u16, 58, 92, 0].as_ptr()) },
         2 | 3
     ) {
-        return None;
+        return Err(Unavailable);
     }
     for dir in path
         .ancestors()
@@ -449,46 +569,176 @@ pub(super) fn file(path: &Path, source: &str, stamp: i64) -> Option<(Command, Pa
         .into_iter()
         .rev()
     {
-        space_platform::checked_dir(dir).ok()?;
+        space_platform::checked_dir(dir).map_err(|_| Unavailable)?;
     }
-    let meta = path.symlink_metadata().ok()?;
+    let meta = path.symlink_metadata().map_err(|_| Unavailable)?;
     if !meta.is_file()
         || meta.file_attributes()
             & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_OFFLINE | 0x40000 | 0x400000)
             != 0
-        || !(1..=MAX_FILE).contains(&meta.len())
     {
-        return None;
+        return Err(Unavailable);
+    }
+    if meta.len() > MAX_FILE {
+        return Err(Limit);
     }
     let f = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
-        .ok()?;
+        .map_err(|_| Unavailable)?;
     let mut bytes = Vec::new();
-    f.take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;
+    f.take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Unavailable)?;
     if bytes.len() as u64 > MAX_FILE {
-        return None;
+        return Err(Limit);
     }
-    let img = decode("", &bytes, MAX_PIXELS)?;
-    let format = match image::guess_format(&bytes).ok()? {
-        ImageFormat::Png => "PNG",
-        ImageFormat::Jpeg => "JPEG",
-        ImageFormat::WebP => "WEBP",
-        ImageFormat::Gif => "GIF",
-        ImageFormat::Bmp => "BMP",
-        ImageFormat::Tiff => "TIFF",
-        ImageFormat::Ico => "ICO",
-        _ => return None,
-    };
-    let parts = vec![(format.into(), bytes)];
+    let format = original::sniff(&bytes).ok_or(Unsupported)?;
+    original::animation(format.format, &bytes).ok_or(Unsupported)?;
+    let mut img = inspect("", &bytes)?;
+    img.from_file = true;
+    Ok((format.label.to_ascii_uppercase(), bytes, img))
+}
+
+pub(super) fn file(path: &Path, source: &str, stamp: i64) -> Result<(Command, Parts), FileError> {
+    let (format, bytes, img) = load_file(path)?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or(FileError::Unavailable)?;
     make(
-        parts,
-        source.to_string(),
-        Some((path.file_name()?.to_str()?, img)),
+        vec![(format, bytes)],
+        source.into(),
+        name,
+        Some(img),
         0,
         stamp,
     )
+    .ok_or(FileError::Unsupported)
+}
+
+/// Preserve a simultaneous file offer without republishing a path that may
+/// have disappeared by the time the user pastes.
+pub(super) fn paired(
+    path: &Path,
+    source: &str,
+    stamp: i64,
+    native: Option<CapturedClipboard>,
+) -> Result<(Command, Parts), FileError> {
+    let Some(native) = native else {
+        return file(path, source, stamp);
+    };
+    let mut parts: Parts = native
+        .formats
+        .into_iter()
+        .filter(|f| f.restore_state == RestoreState::Restorable)
+        .filter_map(|f| Some((f.format_name, f.bytes?)))
+        .collect();
+    let mut name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| original::valid_name(s))
+        .unwrap_or("");
+    let memory = original::candidates(&parts, name)
+        .into_iter()
+        .find_map(|i| {
+            let (key, b) = &parts[i];
+            inspect(key, b).ok().map(|img| (i, img))
+        });
+    let file = load_file(path);
+    let Some((index, mem)) = memory else {
+        let (format, bytes, img) = file?;
+        return make(
+            vec![(format, bytes)],
+            source.into(),
+            name,
+            Some(img),
+            0,
+            stamp,
+        )
+        .ok_or(FileError::Unsupported);
+    };
+    let mut selected = mem;
+    parts.swap(0, index);
+    if let Ok((format, bytes, img)) = file {
+        let same = bytes == parts[0].1;
+        let dib = original::bitmap(&parts[0].0);
+        // DIB may be flattened on white. Compare dimensions and a small
+        // signature for non-identical encoded representations.
+        if !same
+            && (img.width != selected.width
+                || img.height != selected.height
+                || img
+                    .pixels
+                    .as_ref()
+                    .zip(selected.pixels.as_ref())
+                    .is_some_and(|(file, memory)| !similar(file, memory, dib)))
+        {
+            name = "";
+        } else {
+            let keep_memory = original::sniff(&parts[0].1)
+                .is_some_and(|f| original::animated(f.format, &parts[0].1));
+            let animated_file =
+                original::sniff(&bytes).is_some_and(|f| original::animated(f.format, &bytes));
+            if same || !keep_memory || animated_file {
+                // A source may advertise identical bytes under "PNG" and
+                // "image/png", or different PNGs (APNG plus a still). Keep
+                // at most one secondary rendition per encoding, using its MIME
+                // name so the unique format key never collides with the file.
+                let mut room = MAX_CONTENT - bytes.len();
+                let mut kept = Vec::new();
+                parts.retain_mut(|(key, data)| {
+                    if original::bitmap(key)
+                        || *data == bytes
+                        || data.len() > room
+                        || kept.len() + 1 >= MAX_FORMATS
+                    {
+                        return false;
+                    }
+                    let Some(alt) = original::sniff(data) else {
+                        return false;
+                    };
+                    if kept.contains(&alt.mime) || original::animation(alt.format, data).is_none() {
+                        return false;
+                    }
+                    kept.push(alt.mime);
+                    room -= data.len();
+                    *key = alt.mime.into();
+                    true
+                });
+                parts.insert(0, (format, bytes));
+                selected = img;
+            }
+        }
+    }
+    make(parts, source.into(), name, Some(selected), 0, stamp).ok_or(FileError::Unsupported)
+}
+
+fn similar(a: &DynamicImage, b: &DynamicImage, matte: bool) -> bool {
+    use image::GenericImageView;
+    let mut delta = 0u64;
+    for y in 0..8 {
+        for x in 0..8 {
+            let (x, y) = (x * a.width() / 8, y * a.height() / 8);
+            let [r, g, b1, alpha] = a.get_pixel(x, y).0;
+            let [u, v, w, beta] = b.get_pixel(x, y).0;
+            for (p, q) in [(r, u), (g, v), (b1, w)] {
+                let ca = u32::from(p) * u32::from(alpha);
+                let cb = u32::from(q) * u32::from(beta);
+                let diff = ca.abs_diff(cb);
+                delta += u64::from(if matte {
+                    diff.min(
+                        (ca + 255 * u32::from(255 - alpha))
+                            .abs_diff(cb + 255 * u32::from(255 - beta)),
+                    )
+                } else {
+                    diff
+                });
+            }
+        }
+    }
+    delta <= 8 * 8 * 3 * 255 * 26
 }
 #[cfg(test)]
 mod tests {
@@ -531,7 +781,7 @@ mod tests {
     }
     use super::*;
     fn entry(parts: Parts) -> Entry {
-        let (Command::Save { entry, .. }, _) = make(parts, String::new(), None, 0, 0).unwrap()
+        let (Command::Save { entry, .. }, _) = make(parts, String::new(), "", None, 0, 0).unwrap()
         else {
             panic!()
         };
@@ -595,11 +845,216 @@ mod tests {
     fn native_bitmap_is_preserved_until_export() {
         let original = vec![("PNG".into(), png(&DynamicImage::new_rgb8(48, 32)).unwrap())];
         let bitmap = vec![("CF_DIB".to_owned(), dib(&original).unwrap())];
-        let (_, mut encoded) = make(bitmap.clone(), String::new(), None, 0, 1).unwrap();
+        let (_, mut encoded) = make(bitmap.clone(), String::new(), "", None, 0, 1).unwrap();
         assert_eq!(encoded.remove(0).0, "@thumb");
         assert_eq!(encoded, bitmap);
-        assert!(export_png(&encoded).unwrap().starts_with(b"\x89PNG"));
+        assert!(bitmap_png(&encoded[0].0, &encoded[0].1)
+            .unwrap()
+            .starts_with(b"\x89PNG"));
+        assert!(bitmap_png(&original[0].0, &original[0].1).is_none());
     }
+    fn offered(key: &str, bytes: Vec<u8>) -> CapturedClipboard {
+        CapturedClipboard {
+            statistics_sequence: None,
+            observed_ms: 1,
+            formats: vec![RawFormat::captured(
+                "windows",
+                key,
+                key,
+                FormatKind::Image,
+                bytes,
+                0,
+                true,
+            )],
+            primary_format_identity: None,
+            suggested_name: None,
+            source_application: SourceApplication::default(),
+        }
+    }
+    #[test]
+    fn screenshot_file_name_belongs_to_same_image_only() {
+        let root = crate::test_output::root().join(space_platform::random_id().unwrap());
+        std::fs::create_dir(&root).unwrap();
+        let original = crate::clip::sample("png");
+        let name = "PixPin_2027-01-02_15-32-18.png";
+        let path = root.join(name);
+        std::fs::write(&path, &original).unwrap();
+        let capture = |data: Vec<u8>| {
+            let (Command::Save { entry, digest, .. }, parts) =
+                paired(&path, "PixPin", 1234, Some(offered("PNG", data))).unwrap()
+            else {
+                panic!()
+            };
+            (entry, digest, parts)
+        };
+        let (e, digest, parts) = capture(original.clone());
+        assert_eq!(e.image().unwrap().name, name);
+        assert_eq!(parts.iter().filter(|(n, _)| n != "@thumb").count(), 1);
+        let mut input = offered("PNG", original.clone());
+        input.suggested_name = Some("新截图.png".into());
+        let (
+            Command::Save {
+                entry,
+                digest: other,
+                ..
+            },
+            _,
+        ) = record(input, 0, 10).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(digest, other);
+        assert_eq!(entry.image().unwrap().name, "新截图.png");
+        let other = png(&DynamicImage::new_rgb8(32, 24)).unwrap();
+        let (e, _, parts) = capture(other.clone());
+        assert!(e.image().unwrap().name.is_empty());
+        assert_eq!(parts.last().unwrap().1, other);
+        // A matching animated file takes priority over the in-memory still.
+        let animated = crate::clip::sample("apng");
+        std::fs::write(&path, &animated).unwrap();
+        let (e, _, parts) = capture(original);
+        assert!(e.image().unwrap().animated);
+        let originals: Vec<_> = parts.iter().filter(|(k, _)| k != "@thumb").collect();
+        assert_eq!(originals[0].1, animated);
+        assert_eq!(originals[1].0, "image/png");
+        assert_eq!(originals[1].1, crate::clip::sample("png"));
+    }
+
+    #[test]
+    fn paired_original_identity_ignores_aliases_and_keeps_distinct_sources() {
+        let root = crate::test_output::root().join(space_platform::random_id().unwrap());
+        std::fs::create_dir(&root).unwrap();
+        for (key, ext, mem) in [
+            ("png", "png", "png"),
+            ("animated.gif", "gif", "png"),
+            ("animated.webp", "webp", "png"),
+        ] {
+            let path = root.join(format!("测试.{ext}"));
+            let bytes = crate::clip::sample(key);
+            let still = crate::clip::sample(mem);
+            std::fs::write(&path, &bytes).unwrap();
+            let (
+                Command::Save {
+                    digest: original, ..
+                },
+                _,
+            ) = file(&path, "explorer", 100).unwrap()
+            else {
+                panic!()
+            };
+            let (Command::Save { digest, entry, .. }, mut parts) = paired(
+                &path,
+                "PixPin",
+                200,
+                Some(offered("image/png", still.clone())),
+            )
+            .unwrap() else {
+                panic!()
+            };
+            parts.retain(|(k, _)| k != "@thumb");
+            assert_eq!(original, digest, "{key}");
+            assert_eq!(entry.image().unwrap().name, format!("测试.{ext}"));
+            assert_eq!(parts[0].1, bytes);
+            if key == mem {
+                assert_eq!(parts.len(), 1);
+            } else {
+                assert_eq!(parts[1].1, still);
+            }
+        }
+    }
+
+    #[test]
+    fn ico_accepts_the_windows_icon_mime_alias() {
+        let shot = offered("image/vnd.microsoft.icon", crate::clip::sample("ico"));
+        let (Command::Save { entry, .. }, _) = record(shot, 0, 1).unwrap() else {
+            panic!()
+        };
+        assert_eq!(entry.image().unwrap().format, "ICO");
+    }
+
+    #[test]
+    fn explicit_filename_breaks_ties_only_after_motion_and_content_checks() {
+        let still = crate::clip::sample("png");
+        let jpg = crate::clip::sample("jpeg");
+        let animation = crate::clip::sample("animated.webp");
+        for (part, expected) in [
+            (jpg.clone(), &jpg),
+            (animation.clone(), &animation),
+            (b"not a jpeg".to_vec(), &still),
+        ] {
+            let mut shot = offered("PNG", still.clone());
+            shot.formats.extend(offered("image/jpeg", part).formats);
+            shot.suggested_name = Some("网页图片.jpg".into());
+            let (Command::Save { entry, .. }, stored) = record(shot, 0, 200).unwrap() else {
+                panic!()
+            };
+            let info = entry.image().unwrap();
+            assert_eq!(info.name, "网页图片.jpg");
+            assert_eq!(&stored[info.position + 1].1, expected); // after @thumb
+            assert_eq!(stored.len(), 3);
+        }
+    }
+
+    #[test]
+    fn valid_motion_precedes_browser_still_but_truncation_never_wins() {
+        for (key, format) in [
+            ("animated.gif", "GIF"),
+            ("apng", "image/apng"),
+            ("animated.webp", "image/webp"),
+            ("animated.avif", "image/avif"),
+        ] {
+            let animation = crate::clip::sample(key);
+            let still = crate::clip::sample("png");
+            let raw = vec![
+                ("PNG".into(), still.clone()),
+                (format.into(), animation.clone()),
+            ];
+            let (Command::Save { entry, .. }, parts) =
+                make(raw, String::new(), "", None, 0, 101).unwrap()
+            else {
+                panic!()
+            };
+            assert!(entry.image().unwrap().animated);
+            assert_eq!(parts[1].1, animation);
+            assert_eq!(parts[2].1, still);
+            let mut broken = animation;
+            broken.pop();
+            assert!(original::candidates(&vec![(format.into(), broken.clone())], "").is_empty());
+            let (Command::Save { entry, .. }, _) = make(
+                vec![(format.into(), broken), ("PNG".into(), still)],
+                String::new(),
+                "",
+                None,
+                0,
+                1,
+            )
+            .unwrap() else {
+                panic!()
+            };
+            assert!(!entry.image().unwrap().animated);
+        }
+    }
+
+    #[test]
+    fn local_size_and_pixel_limits_precede_decode() {
+        let root = crate::test_output::root().join(space_platform::random_id().unwrap());
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("大图.bmp");
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_FILE + 1).unwrap();
+        drop(file);
+        assert!(matches!(load_file(&path), Err(FileError::Limit)));
+        for (width, height) in [(MAX_SIDE + 1, 1), (6000, 5000)] {
+            let mut bytes = crate::clip::sample("bmp");
+            bytes[18..22].copy_from_slice(&width.to_le_bytes());
+            bytes[22..26].copy_from_slice(&(height as u32).to_le_bytes());
+            std::fs::write(&path, &bytes).unwrap();
+            assert!(matches!(load_file(&path), Err(FileError::Limit)));
+        }
+        std::fs::write(&path, b"not image bytes").unwrap();
+        assert!(matches!(load_file(&path), Err(FileError::Unsupported)));
+    }
+
     #[test]
     fn local_picture_files_only() {
         assert!(candidate(Path::new(r"D:\目录\图像.JpG")));

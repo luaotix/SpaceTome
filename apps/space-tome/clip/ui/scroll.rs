@@ -178,6 +178,17 @@ pub(super) fn track_leave(h: HWND) {
 
 impl State {
     pub(super) fn history_rail(&self) -> Option<Rail> {
+        if self.information() {
+            let height = self.h - 60 - layout::FOOTER;
+            let limit = self.info_limit();
+            return Rail::new(
+                B(self.w - 15, 65, 9, height - 10),
+                (height + limit) as usize,
+                height as usize,
+                limit as usize,
+                self.prefs.offset as usize,
+            );
+        }
         let history = &self.history;
         if !self.list_view() || !history.loaded || history.page.total == 0 {
             return None;
@@ -211,7 +222,7 @@ impl State {
             && (self.gestures()
                 || self.menu.is_some()
                 || self.batch.pending.is_some()
-                || !self.list_view()
+                || (!self.list_view() && !self.information())
                 || self.controls.search_pending)
         {
             return false;
@@ -233,6 +244,12 @@ impl State {
         self.hot = None;
         self.cards.hover = 0;
         if let Input::Seek(pos, bottom) = result {
+            if self.information() {
+                self.prefs.offset = (pos as i32).min(self.info_limit());
+                self.hits.clear();
+                self.invalidate();
+                return true;
+            }
             let end = self.history.page.total.saturating_sub(1);
             self.seek_history(if bottom { end } else { pos.min(end) });
         }

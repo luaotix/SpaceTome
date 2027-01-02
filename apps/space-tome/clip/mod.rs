@@ -5,6 +5,7 @@ mod files;
 mod kaomoji;
 mod media;
 mod native;
+mod original;
 pub(crate) use native::{copy_color, notes_exit, ColorSource};
 mod qc;
 mod reveal;
@@ -114,6 +115,15 @@ fn configure(prefs: Settings, save: bool) -> Output<()> {
     })?;
     foreground_changed();
     Ok(())
+}
+fn delivery_failed(msg: &str) {
+    if let Some(route) = ROUTE
+        .read()
+        .ok()
+        .and_then(|r| r.as_ref().map(|v| v.queue.post.clone()))
+    {
+        route.notify(Notice::DeliveryFailed(msg.into()));
+    }
 }
 fn send(job: Job) -> bool {
     ROUTE
@@ -309,17 +319,22 @@ fn deliver(request: reveal::Request) {
     });
 }
 
+pub(crate) fn cleaned() {
+    ui::receive(Notice::StorageChanged);
+}
+
 pub fn drain(mut alert: impl FnMut(&str)) {
     let events: Vec<_> = SERVICE.with(|s| {
         s.borrow()
             .as_ref()
-            .map(|w| w.notices.try_iter().collect())
+            .map(|w| w.queue.post.drain(&w.notices))
             .unwrap_or_default()
     });
     let mut refresh = false;
     for event in events {
         match event {
             Notice::Changed => refresh = true,
+            Notice::DeliveryFailed(msg) => alert(&msg),
             Notice::Error(msg) if !ui::visible() => {
                 ERROR.set(Some(msg));
                 alert(msg);
@@ -409,15 +424,32 @@ pub(crate) fn shortcut(hwnd: HWND, vk: u16, down: bool, repeat: bool) -> Option<
                 (pos, false) => Action::Paste(Pick::Slot(pos), target, activity::Via::Slot),
             },
         };
-        route
+        if route
             .queue
             .jobs
             .try_send(Job::Action(action, native::sequence()))
-            .ok()?;
+            .is_err()
+        {
+            route
+                .queue
+                .post
+                .notify(Notice::DeliveryFailed("剪藏暂时繁忙，请稍后再试".into()));
+        }
         Stroke::Consume
     };
     let mut held = HELD.get();
     held[index] = Some(stroke);
     HELD.set(held);
     Some(stroke)
+}
+
+#[cfg(test)]
+fn sample(name: &str) -> Vec<u8> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let (_, data) = include_str!("../../../tests/clip_images.txt")
+        .lines()
+        .filter_map(|l| l.split_once(' '))
+        .find(|(n, _)| *n == name)
+        .unwrap();
+    STANDARD.decode(data).unwrap()
 }
