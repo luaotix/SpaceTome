@@ -76,6 +76,7 @@ pub(super) struct State {
     pub(super) w: i32,
     pub(super) h: i32,
     pub(super) pinned: bool,
+    pub(super) opening: Option<open::Pending>,
     pub(super) busy: bool,
     pub(super) target: Target,
     pub(super) handoff: handoff::Handoff,

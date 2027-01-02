@@ -279,6 +279,13 @@ impl State {
                     if self.history.query.shelf == Shelf::History && e.rank != 1 {
                         rows.push(Row::op("移到最前", "\u{e74a}", Op::Promote).key("Ctrl + Home"));
                     }
+                    if let Some(dest) = self.cards.destinations.get(&e.id) {
+                        rows.push(Row::op(
+                            dest.label(),
+                            dest.icon(),
+                            Op::Card(e.id, actions::CardOp::Open),
+                        ));
+                    }
                     if e.kind == Kind::Image {
                         rows.push(Row::op("导出图片", "\u{e896}", Op::Export));
                     }

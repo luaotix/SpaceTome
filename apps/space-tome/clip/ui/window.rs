@@ -17,6 +17,7 @@ pub(super) const PREVIEW: usize = 569;
 pub(super) const MULTI: usize = 570;
 pub(super) const ZOOM: usize = 571;
 pub(super) const ANIMATION: usize = 579;
+pub(super) const OPENED: u32 = WM_APP + 66;
 pub(super) const MANAGE_STORAGE: u32 = WM_APP + 65;
 pub(super) const FRAME_READY: u32 = WM_APP + 64;
 const FIELD: usize = 503;
@@ -221,6 +222,7 @@ impl State {
             history: Default::default(),
             bookmark: None,
             pinned: false,
+            opening: None,
             busy: false,
             editor: Default::default(),
             batch: Default::default(),
@@ -432,6 +434,9 @@ impl State {
     }
 
     pub(super) fn hide(&mut self, restore: bool) {
+        if let Some(request) = &mut self.opening {
+            request.item = 0;
+        }
         self.bar.reset(self.hwnd());
         self.remember();
         let field = self.take_editor();
@@ -632,7 +637,20 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     .storage
                     .as_ref()
                     .map_or(-1, |v| v.text.used as isize),
-                20..=58 | 61..=66 | 69..=73 | 105..=107 => {
+                111 => s
+                    .menu
+                    .as_ref()
+                    .and_then(|menu| {
+                        menu.rows.iter().position(|row| {
+                            matches!(
+                                row.command,
+                                menu::Command::Run(Op::Card(_, actions::CardOp::Open))
+                            )
+                        })
+                    })
+                    .map_or(0, |i| (i + 1) as isize),
+                112 => s.opening.is_some() as isize,
+                20..=58 | 61..=66 | 69..=73 | 105..=107 | 110 => {
                     s.rebuild_hits();
                     let pos = s
                         .hits
@@ -693,6 +711,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                                     | (105, Op::Section(Section::Images))
                                     | (106, Op::Section(Section::Storage))
                                     | (107, Op::ManageStorage)
+                                    | (110, Op::Card(_, actions::CardOp::Open))
                             )
                         })
                         .nth(l as usize);
@@ -793,6 +812,10 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             if let Some(cause) = popup::event(h, msg, w, l) {
                 with(|s| s.implicit_close(cause));
             }
+            return 0;
+        }
+        OPENED => {
+            with(State::opened);
             return 0;
         }
         MANAGE_STORAGE => {

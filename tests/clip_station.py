@@ -752,6 +752,62 @@ def exercise():
         assert latest()[:2]==(2,url)
         wait(lambda: selected()==url,'link preview')
         snap('clip-link.png')
+
+        def hover_open(row=0):
+            # Use the current card instead of relying on a previous hover.
+            send(view, 0x200, 0, point_for(view, 20, row))
+            pt = point_for(view, 110)
+            send(view, 0x200, 0, pt)
+            more = point_for(view, 42)
+            assert (pt >> 16) == (more >> 16) and (pt & 0xffff) < (more & 0xffff)
+            assert metric(view, 110) == pt and metric(view, 42) == more
+            return pt
+
+        def return_to_history(value):
+            wait(lambda: not visible(view), 'open dismisses only temporary history')
+            _check(post(host, 0x8001, 423, 0))
+            wait(lambda: visible(view) and selected() == value, 'resume opened item')
+
+        original_seq = board.seq()
+        def usage():
+            return query('SELECT id,copies,uses FROM items ORDER BY id')
+        before_open = usage()
+        hover_open()
+        snap('clip-open-link.png')
+        fit(470,600)
+        hover_open()
+        snap('clip-open-narrow.png')
+        hit(110)
+        return_to_history(url)
+        fit(960,762)
+        assert board.seq() == original_seq and usage() == before_open
+        # The HTML card contains words, not a standalone URL.
+        send(view, 0x200, 0, point_for(view, 20, 1))
+        assert not metric(view,110)
+        hover_open()
+        hit(42)
+        link_row = wait(lambda: metric(view,111), 'menu has Open for the URL')
+        key(0x24)
+        for _ in range(link_row - 1):
+            key(0x28)
+        snap('clip-open-menu.png')
+        key(13)
+        return_to_history(url)
+        assert board.seq() == original_seq and usage() == before_open
+        window_style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
+        key(68, ctrl=True)
+        wait(lambda: window_style(view,-20)&0x40000, 'pin before opening a link')
+        key(0x79, shift=True)
+        assert wait(lambda: metric(view,111), 'Shift+F10 offers the same action') == link_row
+        key(0x24)
+        for _ in range(link_row - 1):
+            key(0x28)
+        key(13)
+        wait(lambda: not metric(view,6) and not metric(view,112), 'open from pinned menu')
+        assert visible(view) and selected()==url and board.seq()==original_seq and usage()==before_open
+        key(68, ctrl=True)
+        wait(lambda: window_style(view,-20)&0x80, 'return to transient history')
+        print('PASS open link from card and menu, compact hit boxes, pinned Shift+F10, no paste, copy or use')
         hit(32,2)
         wait(lambda: selected()==url,'filtered link')
         search("chapters")
@@ -795,7 +851,6 @@ def exercise():
         wait(lambda:text(q)=='cha' and selected()==url,'finish the burst')
         print('PASS first Backspace, native selection and search results during repeat',samples)
         search('chapters')
-        window_style=_api(u,"GetWindowLongW",c.c_long,w.HWND,c.c_int)
         assert metric(view,8)==1 and not metric(view,14)
         click(a+102,37)
         focused_search=get_child(view,501)
@@ -2653,6 +2708,49 @@ def exercise():
             wait(lambda:metric(view,8)==3 and selected()=='正文','search for '+alias)
         search('')
         wait(lambda:metric(view,8)>3 and selected()=='正文','return from notes search')
+        # Shell dispatch is stubbed only at the OS boundary on this private
+        # station. Exercise actual local path checks against disposable fixtures.
+        directory = work / '合成资料 空格.1'
+        directory.mkdir()
+        single = directory / '单项.txt'
+        single.write_text('synthetic', 'utf8')
+        def file_set(*paths):
+            data = struct.pack('<5I', 20,0,0,0,1) + b''.join(utf16(str(v)) for v in paths) + b'\0\0'
+            return {15:data, 'Preferred DropEffect':struct.pack('<I',1)}
+        for value, offer in [
+            (str(directory), file_set(directory)),
+            (str(single), file_set(single)),
+            (f'"{directory}"', {13:utf16(f'"{directory}"')}),
+            (str(single), {13:utf16(str(single))}),
+        ]:
+            seq = board.publish(offer)
+            wait(lambda: selected()==value, 'standalone path')
+            hover_open()
+            before_open = usage()
+            if value == str(directory):
+                snap('clip-open-folder.png')
+            hit(110)
+            return_to_history(value)
+            assert board.seq()==seq and usage()==before_open
+        assert single.read_text('utf8')=='synthetic'
+        seq = board.publish(file_set(directory,single))
+        wait(lambda: selected()==str(directory)+'\n'+str(single), 'mixed file list')
+        send(view,0x200,0,point_for(view,20))
+        assert not metric(view,110)
+        hit(20, right=True)
+        assert metric(view,6) and not metric(view,111)
+        key(27)
+        gone = directory / '已移走的目录'
+        seq = board.publish({13:utf16(str(gone))})
+        wait(lambda: selected()==str(gone), 'missing path')
+        hover_open()
+        hit(110)
+        def path_warning():
+            tip = window('SpaceTome.Notice')
+            return tip and visible(tip) and '路径已失效' in text(tip)
+        wait(path_warning, 'missing directory uses the common notice')
+        assert visible(view) and not metric(view,112) and board.seq()==seq and not gone.exists()
+        print('PASS direct local folder, file parent, quoted path, multi-path suppression and missing-path notice')
         board.publish({13:utf16('后续外部复制')})
         wait(lambda:latest()[1]=='后续外部复制' and observed_color()==[('python',1)],'subsequent unrelated owner')
         most_recent=latest()[1]

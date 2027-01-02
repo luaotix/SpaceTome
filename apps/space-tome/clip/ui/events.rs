@@ -39,22 +39,30 @@ impl State {
             }),
             Op::Card(id, action) => {
                 use super::actions::CardOp::*;
-                Content::new(match action {
-                    Star => match self.history.page.items.iter().find(|e| e.id == id) {
-                        Some(e) if e.important => "已标为「收藏」，点击管理文匣分组",
-                        Some(e) if e.star => "已加入文匣，点击管理分组",
-                        _ => "收藏到文匣",
-                    },
-                    Copy => "复制",
-                    Paste => "粘贴",
-                    Delete => self.remove_text().0,
-                    Source => "只看此来源",
-                    Preview => "完整预览",
-                    More => "更多操作",
-                    Edit => "编辑短语",
-                    Expand if self.cards.expanded == id => "收起内容",
-                    Expand => "展开更多行",
-                })
+                match action {
+                    Open => {
+                        let Some(dest) = self.cards.destinations.get(&id) else {
+                            return;
+                        };
+                        dest.hint()
+                    }
+                    Star => {
+                        Content::new(match self.history.page.items.iter().find(|e| e.id == id) {
+                            Some(e) if e.important => "已标为「收藏」，点击管理文匣分组",
+                            Some(e) if e.star => "已加入文匣，点击管理分组",
+                            _ => "收藏到文匣",
+                        })
+                    }
+                    Copy => Content::new("复制"),
+                    Paste => Content::new("粘贴"),
+                    Delete => Content::new(self.remove_text().0),
+                    Source => Content::new("只看此来源"),
+                    Preview => Content::new("完整预览"),
+                    More => Content::new("更多操作"),
+                    Edit => Content::new("编辑短语"),
+                    Expand if self.cards.expanded == id => Content::new("收起内容"),
+                    Expand => Content::new("展开更多行"),
+                }
             }
             Op::Tab(n) => Content::new(["历史记录", "文字", "图片", "链接", "文件"][n as usize]),
             Op::Face(op) => Content::new(op.label()),

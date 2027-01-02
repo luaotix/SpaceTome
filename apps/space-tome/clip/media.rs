@@ -272,7 +272,7 @@ fn text(parts: &Parts) -> String {
     }
     String::new()
 }
-fn address(value: &str) -> Option<String> {
+pub(super) fn address(value: &str) -> Option<&str> {
     let value = value.trim_matches(|c: char| {
         c.is_whitespace() || matches!(c, '\u{feff}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\0')
     });
@@ -303,11 +303,11 @@ fn address(value: &str) -> Option<String> {
     if first.is_empty() || first.starts_with('.') || first.ends_with('@') {
         return None;
     }
-    Some(value.to_owned())
+    Some(value)
 }
 fn link(parts: &Parts, body: &str) -> String {
     if let Some(url) = address(body) {
-        return url;
+        return url.to_owned();
     }
     for (name, bytes) in parts {
         let value = match name.to_ascii_lowercase().as_str() {
@@ -318,7 +318,7 @@ fn link(parts: &Parts, body: &str) -> String {
             _ => continue,
         };
         if let Some(url) = value.lines().find_map(address) {
-            return url;
+            return url.to_owned();
         }
     }
     String::new()

@@ -3,6 +3,7 @@ use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CardOp {
+    Open,
     Copy,
     Paste,
     Star,
@@ -437,6 +438,10 @@ impl State {
             ),
             Op::Card(id, card) => {
                 if !self.history.page.items.iter().any(|e| e.id == id) {
+                    return;
+                }
+                if card == CardOp::Open {
+                    self.open_item(id);
                     return;
                 }
                 if card == CardOp::Source {

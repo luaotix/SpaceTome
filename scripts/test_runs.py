@@ -148,7 +148,7 @@ def _save(root, folder, meta, work, files):
                 programs[rel] = digest(f)
             elif (re.fullmatch(r'screens/(?:launch-nord|panel-network|layouts|panel|studio|main|clip|clip-keys|clip-fault|clip-emoji|clip-symbols|clip-tones|clip-phrases|clip-collection|clip-batch|clip-editor|clip-pinned|clip-popup|clip-confirm|clip-general|clip-scope|clip-large|clip-context|clip-reserved|clip-conflict|clip-prefix|clip-slots|clip-light|clip-capture|clip-registered|clip-more|clip-positions|clip-multiple|clip-apps|clip-wide|clip-image-menu|clip-light-keys|clip-files|clip-default|clip-cards|clip-image-preview|clip-long-preview|clip-icons|clip-rich|clip-custom|clip-display|clip-narrow|clip-zoom|wake-diagnostics|profile-backups|profile-budget|profile-text-minimum)\.(?:bmp|png)', rel)
                   or re.fullmatch(r'screens/launch-desk-(?:home-100|pins|recent|search|custom)\.bmp', rel)
-                  or re.fullmatch(r'screens/clip-(?:link|save-to|batch-save-to|compact|emoji-wide|kaomoji(?:-add|-user|-menu)?|alpha(?:-card|-zoom)?)\.png', rel)
+                  or re.fullmatch(r'screens/clip-(?:link|open-(?:link|narrow|menu|folder)|save-to|batch-save-to|compact|emoji-wide|kaomoji(?:-add|-user|-menu)?|alpha(?:-card|-zoom)?)\.png', rel)
                   or re.fullmatch(r'screens/clip-(?:colors|color-preview|color-menu|native-color|rich-tint|slots-extra|slots-4|position-menu|restore-setting|navigation|dark|tools-narrow|tools-icons|badge-editor|label-icons|collection-menu)\.png', rel)
                   or re.fullmatch(r'screens/clip-(?:history-order|move-top|drag-to-group|markdown-(?:card|preview|source))\.png', rel)
                   or re.fullmatch(r'screens/clip-(?:images(?:-narrow|-export)?|storage(?:-narrow|-privacy|-rules|-fault)?|animated-(?:card|preview)|avif-cover|image-receipt|manage-storage)\.png', rel)
@@ -163,6 +163,7 @@ def _save(root, folder, meta, work, files):
                     'clip-tools-narrow.png', 'clip-tools-icons.png', 'clip-label-icons.png', 'clip-badge-editor.png',
                     'clip-animated-preview.png', 'clip-animated-card.png', 'clip-image-receipt.png', 'clip-avif-cover.png',
                     'clip-images-narrow.png', 'clip-storage.png', 'clip-storage-privacy.png', 'clip-manage-storage.png',
+                    'clip-open-link.png', 'clip-open-folder.png', 'clip-open-narrow.png', 'clip-open-menu.png',
                     'clip-collection-menu.png', 'clip-dark.png', 'clip-alpha-zoom.png', 'recovery-notes.png'}
         for f in sorted(images, key=lambda p: (p.name != 'failed.png', p.name != 'launch-nord.bmp',
                                                 p.name != 'launch-desk-home-100.bmp', p.name not in examples, p)):

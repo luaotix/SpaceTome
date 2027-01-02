@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Deck {
     pub flows: BTreeMap<i64, Flow>,
+    pub(super) destinations: BTreeMap<i64, open::Destination>,
     pub ready: BTreeMap<i64, (Option<Pixels>, Option<Document>)>,
     pub heights: Vec<i32>,
     pub hover: i64,
@@ -59,6 +60,7 @@ impl Deck {
     pub fn begin_query(&mut self) {
         self.heights.clear();
         self.flows.clear();
+        self.destinations.clear();
         self.hover = 0;
         if self.waiting.take().is_some() {
             super::super::card(0);
@@ -66,6 +68,13 @@ impl Deck {
     }
     pub fn reset(&mut self, items: &[Entry]) {
         self.begin_query();
+        // Resolve text just once for this page. Never use a previous copy of
+        // a manual phrase, as its ID can survive edits to the destination.
+        self.destinations.extend(
+            items
+                .iter()
+                .filter_map(|e| open::Destination::for_item(e).map(|target| (e.id, target))),
+        );
         self.ready
             .retain(|id, _| items.iter().any(|e| e.id == *id && !e.manual));
         if !items.iter().any(|e| e.id == self.expanded) {

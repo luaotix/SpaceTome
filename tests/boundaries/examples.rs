@@ -166,6 +166,27 @@ fn disallow_new_registrations_but_skip_comments_test_code_processes_and_tasks() 
 }
 
 #[test]
+fn clipboard_opens_one_destination_only_on_request() {
+    let path = "apps/space-tome/clip/ui/open.rs";
+    let once = "fn open_item() {
+        if self.opening.is_some() { return; }
+        thread::Builder::new().spawn(move || {
+            target.open(shell);
+            PostMessageW(owner, OPENED, 0, 0);
+        });
+    }";
+    assert!(check(path, once).is_empty());
+    for bad in [
+        once.replace("target.open(shell);", "loop { target.open(shell); }"),
+        once.replace("self.opening.is_some()", "false"),
+        once.replace("PostMessageW(owner, OPENED, 0, 0);", ""),
+        once.replace("target.open(shell);", ""),
+    ] {
+        assert!(!check(path, &bad).is_empty());
+    }
+}
+
+#[test]
 fn backup_preview_is_a_single_exchange_with_a_completion_message() {
     let path = "apps/space-tome/view/panel/launcher/recovery.rs";
     let once="fn request() { thread::Builder::new().spawn(move || { exchange(profile, request); PostMessageW(h,READY,0,0); }); }";

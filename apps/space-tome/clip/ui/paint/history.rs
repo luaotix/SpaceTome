@@ -219,10 +219,12 @@ impl State {
         // Size the title once for both states. The toolbar uses only the
         // remainder. In particular a hover on Source must not move Source.
         let badges = if e.star { 24 } else { 0 } + slot.as_ref().map_or(0, |(_, w)| w + 4);
+        let destination = self.cards.destinations.get(&id);
         let reserve = if self.multiple() {
             badges
         } else {
-            badges.max(if right - left >= 260 { 84 } else { 28 })
+            let tools = if right - left >= 260 { 84 } else { 28 };
+            badges.max(tools + if destination.is_some() { 28 } else { 0 })
         };
         let space = (right - left - reserve).max(0);
         let units = |text: &str| {
@@ -276,12 +278,16 @@ impl State {
             );
         }
         if hot && !self.multiple() {
-            let mut ops = vec![
-                (CardOp::More, "\u{e712}"),
+            // Lay out from the right so More and Open survive compact widths.
+            let mut ops = vec![(CardOp::More, "\u{e712}")];
+            if let Some(dest) = destination {
+                ops.push((CardOp::Open, dest.icon()));
+            }
+            ops.extend([
                 (CardOp::Paste, "\u{e77f}"),
                 (CardOp::Copy, "\u{e8c8}"),
                 (CardOp::Star, if e.star { "\u{e735}" } else { "\u{e734}" }),
-            ];
+            ]);
             if e.manual && w >= 446 {
                 ops.push((CardOp::Edit, "\u{e70f}"));
             }
@@ -291,10 +297,11 @@ impl State {
             for (op, icon) in ops {
                 // Keep all header hit boxes stable. Remaining actions are
                 // available from More or the card's context menu.
-                if right - 28 < header_end {
+                let step = if op == CardOp::Delete { 34 } else { 28 };
+                if right - step < header_end {
                     break;
                 }
-                right -= 28;
+                right -= step;
                 if op == CardOp::Star && e.star && !e.important {
                     let b = B(right, y + 3, 27, 27);
                     if c.hit(b, Op::Card(id, op)) {

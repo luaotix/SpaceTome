@@ -17,6 +17,7 @@ mod handoff;
 mod history;
 mod layout;
 mod menu;
+mod open;
 mod paint;
 mod picker;
 mod preferences;
