@@ -181,6 +181,11 @@ async function clipboard() {
   assert.equal(await page.locator('#clp-chart .clp-col').count(),24);
   assert.equal(await page.locator('#clp-sources details').count(),3);
   assert.equal(await page.locator('#clp-targets details').count(),4);
+  for (const side of ['sources','targets']) {
+    const host=page.locator('#clp-'+side+' details[data-app="pagedesk"] summary');
+    assert.equal(await host.locator('[title="pagedesk"]').textContent(),'合成排版助手');
+    assert.equal(await host.locator('b').textContent(),side==='sources'?'5':'4');
+  }
   await page.locator('#clp-targets summary').first().click();
   assert.match(await page.locator('#clp-targets details[open] p').textContent(),/混合 1/);
   await page.waitForSelector('#dashboard-nav',{state:'hidden'});

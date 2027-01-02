@@ -8,9 +8,9 @@ import { range, summarize, labels } from './model.js';
 const get = id => el('clp-'+id);
 const num = n => number(n,1);
 const known = new Map(Object.entries({
-  msedge:'Microsoft Edge', chrome:'Chrome', explorer:'文件资源管理器', wechat:'微信', weixin:'微信',
+  msedge:'Microsoft Edge', chrome:'Google Chrome', explorer:'文件资源管理器', wechat:'微信', weixin:'微信',
   code:'Visual Studio Code', spacetome:'SpaceTome', winword:'Word', excel:'Excel', notepad:'记事本',
-  pixpin:'PixPin', obsidian:'Obsidian', qq:'QQ', firefox:'Firefox'
+  spacenotes:'便笺', powershell:'Windows PowerShell', python:'Python', pixpin:'PixPin', obsidian:'Obsidian', qq:'QQ', firefox:'Firefox'
 }));
 function node(tag,text,cls) {
   const n=document.createElement(tag);
@@ -43,12 +43,12 @@ function ranks(id,items,total) {
   const open=new Set(Array.from(target.querySelectorAll('details[open]'),item=>item.dataset.app));
   target.replaceChildren();
   if (!items.length) target.append(node('p','所选范围内暂无记录'));
-  for (const {name,counts,total:n} of items) {
+  for (const {name,label,counts,total:n} of items) {
     const item=node('details');
     item.dataset.app=name;
     item.open=open.has(name);
     const summary=node('summary');
-    const title=node('span',known.get(name)||name);
+    const title=node('span',known.get(name.toLowerCase())||label||name);
     title.title=name;
     summary.append(createAppIcon({id:name,displayName:title.textContent}),title,
       node('b',num(n)),node('small',num(100*n/total)+'%'),bar(n,items[0].total));

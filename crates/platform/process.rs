@@ -151,6 +151,54 @@ impl Process {
     }
 }
 
+/// Query both fields through one handle. The creation time distinguishes a
+/// new process after Windows reuses an ID.
+pub fn image_instance(pid: u32) -> Option<(PathBuf, u64)> {
+    let p = Process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let [mut birth, mut end, mut kernel, mut user]: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    if unsafe { GetProcessTimes(p.raw(), &mut birth, &mut end, &mut kernel, &mut user) } == 0 {
+        return None;
+    }
+    Some((
+        p.path()?,
+        (u64::from(birth.dwHighDateTime) << 32) | u64::from(birth.dwLowDateTime),
+    ))
+}
+
+/// A short, bounded chain of candidates. Callers must verify lifetimes and
+/// actual ownership independently. Do not use parent IDs alone as identities.
+pub fn ancestors(pid: u32, depth: usize) -> Vec<u32> {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    let mut parents = std::collections::HashMap::new();
+    unsafe {
+        let raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if raw == INVALID_HANDLE_VALUE {
+            return Vec::new();
+        }
+        let _snapshot = OwnedHandle::from_raw_handle(raw as _);
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of_val(&e) as u32;
+        let mut ok = Process32FirstW(raw, &mut e);
+        while ok != 0 {
+            parents.insert(e.th32ProcessID, e.th32ParentProcessID);
+            ok = Process32NextW(raw, &mut e);
+        }
+    }
+    let mut chain = Vec::new();
+    let mut child = pid;
+    while chain.len() < depth {
+        let Some(&parent) = parents.get(&child) else {
+            break;
+        };
+        if parent == 0 || parent == pid || chain.contains(&parent) {
+            break;
+        }
+        chain.push(parent);
+        child = parent;
+    }
+    chain
+}
+
 pub fn image(pid: u32) -> Option<PathBuf> {
     Process::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?.path()
 }

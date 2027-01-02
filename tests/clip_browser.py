@@ -184,6 +184,77 @@ def browser_copy(exe, url, root, source, after):
             browser.wait(timeout=5)
 
 
+def embedded_sources(root,db,view,profile):
+    """Two different hosts with the same description. Test only the window and
+    process topology, with a disposable clipboard writer in the private station."""
+    compiler=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    code=r"""
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+[assembly:System.Reflection.AssemblyTitle("合成排版助手")]
+class Frame {
+    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child,IntPtr parent);
+    [STAThread] static int Main(string[] args){
+        if(Environment.UserInteractive || !new DirectoryInfo(".").Name.StartsWith("pairs-clip-browser-"))return 31;
+        using(var f=new Form()){
+            IntPtr hwnd=f.Handle;
+            var until=DateTime.UtcNow.AddSeconds(10);
+            if(args.Length==1){
+                var start=new ProcessStartInfo(Path.GetFullPath("msedgewebview2.exe"),
+                    (args[0]=="detached"?"0":hwnd.ToInt64().ToString())+" "+args[0]);
+                start.UseShellExecute=false;
+                using(var writer=Process.Start(start)){
+                    while(!writer.WaitForExit(10) && DateTime.UtcNow<until) Application.DoEvents();
+                    return writer.HasExited ? writer.ExitCode : 32;
+                }
+            }
+            if(args[0]!="0")SetParent(hwnd,new IntPtr(long.Parse(args[0])));
+            var data=new DataObject();
+            data.SetText(args[1]);
+            Clipboard.SetDataObject(data,false);
+            while(!File.Exists(args[1]+".ack") && DateTime.UtcNow<until){
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+            return File.Exists(args[1]+".ack") ? 0 : 33;
+        }
+    }
+}"""
+    fixture=root/'frame.cs'
+    fixture.write_text(code,encoding='utf-8-sig')
+    subprocess.run([compiler,'/nologo','/target:winexe','/out:PageDesk.exe','/r:System.Windows.Forms.dll',
+                    fixture.name],check=True,cwd=root,timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)
+    for role in ('TileViewer','msedgewebview2'):
+        (root/(role+'.exe')).write_bytes((root/'PageDesk.exe').read_bytes())
+    for exe,text,expected in [
+        ('PageDesk','alpha-embedded','PageDesk|合成排版助手'),
+        ('TileViewer','beta-embedded','TileViewer|合成排版助手'),
+        ('PageDesk','detached','msedgewebview2')]:
+        proc=subprocess.Popen([root/(exe+'.exe'),text],cwd=root,creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            def current():
+                with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+                    row=conn.execute('SELECT title,source FROM items ORDER BY recent DESC LIMIT 1').fetchone()
+                return row[1] if row and row[0]==text else None
+            actual=wait(current,'embedded writer '+exe)
+            assert actual==expected,(actual,expected)
+            if text=='beta-embedded':
+                wait(lambda:card_text(view,profile)==text,'new host card')
+                snapshot(view,root,2,'clip-host.png')
+                card_click(view,36)
+                wait(lambda:metric(view,12) and metric(view,8)==1 and card_text(view,profile)==text,
+                     'same label does not merge executables')
+                card_click(view,39)
+                wait(lambda:not metric(view,12) and metric(view,8)>1,'clear embedded source filter')
+        finally:
+            (root/(text+'.ack')).touch()
+            assert proc.wait(timeout=12)==0
+    print('PASS two embedded hosts with the same display name and detached runtime fallback')
+
+
 def external_files(root,db):
     # A separate application and delayed OLE rendering, with no Preferred
     # DropEffect. Only this disposable directory and station are allowed.
@@ -465,6 +536,7 @@ def exercise():
         wait(lambda:metric(view,15) and card_text(view,profile).startswith('第二章'),'formatted top card')
         wait(lambda:metric(view,13)>=3,'visible image, link and rich cards ready')
         snapshot(view,root,2,'clip-cards.png')
+        embedded_sources(root,db,view,profile)
         print("PASS Chrome and Edge copied image and address bar into SpaceData")
     finally:
         server.shutdown()

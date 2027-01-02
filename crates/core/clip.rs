@@ -61,12 +61,46 @@ pub struct Storage {
 /// Store the original application key so previous and new copies share one
 /// filter. Display, exclusion checks and search accept the same local name.
 pub const NOTES_SOURCE: &str = "SpaceNotes";
-pub fn source_label(key: &str) -> &str {
-    if key.eq_ignore_ascii_case(NOTES_SOURCE) {
-        "便笺"
-    } else {
-        key
-    }
+// Windows executable names cannot contain '|'. Plain process keys remain
+// valid. The optional description travels with a record across backup/restore.
+// Never group two executables just because their descriptions are identical.
+pub const SOURCE_NAMES: &[(&str, &str)] = &[
+    (NOTES_SOURCE, "便笺"),
+    ("chrome", "Google Chrome"),
+    ("msedge", "Microsoft Edge"),
+    ("explorer", "文件资源管理器"),
+    ("wechat", "微信"),
+    ("weixin", "微信"),
+    ("code", "Visual Studio Code"),
+    ("spacetome", "SpaceTome"),
+    ("winword", "Word"),
+    ("excel", "Excel"),
+    ("notepad", "记事本"),
+    ("pixpin", "PixPin"),
+    ("obsidian", "Obsidian"),
+    ("qq", "QQ"),
+    ("firefox", "Firefox"),
+    ("powershell", "Windows PowerShell"),
+    ("python", "Python"),
+];
+
+pub fn source_key(source: &str) -> &str {
+    source.split_once('|').map_or(source, |(key, _)| key)
+}
+
+pub fn source_label(source: &str) -> &str {
+    let key = source_key(source);
+    SOURCE_NAMES
+        .iter()
+        .find(|(name, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, label)| *label)
+        .or_else(|| {
+            source
+                .split_once('|')
+                .map(|(_, label)| label)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or(key)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

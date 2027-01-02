@@ -677,9 +677,10 @@ impl Archive {
                 // Older manual entries are displayed as 文匣 by meta().
                 cond.push_str(" AND (source=? COLLATE NOCASE OR (source='我的收藏' AND id IN(SELECT item FROM favorite_meta WHERE manual=1)))");
             } else {
-                cond.push_str(" AND source=? COLLATE NOCASE");
+                // Compare only the executable stem, including older undecorated records.
+                cond.push_str(" AND (CASE WHEN instr(source,'|')=0 THEN source ELSE substr(source,1,instr(source,'|')-1) END)=? COLLATE NOCASE");
             }
-            args.push(source.clone().into());
+            args.push(source_key(source).to_owned().into());
         }
         if let Some(kind) = q.kind {
             cond.push_str(match kind {
@@ -726,9 +727,14 @@ impl Archive {
                     format!("EXISTS(SELECT 1 FROM finder WHERE rowid=items.id AND {body})")
                 }
             };
-            if source_label(NOTES_SOURCE).contains(term) {
-                search.push_str(" OR source=? COLLATE NOCASE");
-                args.push(NOTES_SOURCE.to_owned().into());
+            let folded = term.to_ascii_lowercase();
+            for &(key, label) in SOURCE_NAMES {
+                if label.to_ascii_lowercase().contains(&folded)
+                    && !key.to_ascii_lowercase().contains(&folded)
+                {
+                    search.push_str(" OR source=? COLLATE NOCASE");
+                    args.push(key.to_owned().into());
+                }
             }
             cond.push_str(&format!(" AND ({search}
                 OR instr(lower(title),lower(?))>0 OR instr(lower(source),lower(?))>0
@@ -1039,6 +1045,60 @@ mod tests {
         assert_eq!((item.source.as_str(), item.copies), ("demo", 1));
         save(&mut a, 1, 0);
         assert_eq!(a.meta(id).unwrap().copies, 2);
+    }
+    #[test]
+    fn source_filter_keeps_process_identity_across_display_names() -> Result<()> {
+        let mut archive = fixture();
+        for (i, name) in [
+            "Writer",
+            "writer|排版助手",
+            "other|排版助手",
+            "chrome",
+            "msedgewebview2",
+            "Writer2",
+            "explorer",
+        ]
+        .iter()
+        .enumerate()
+        {
+            archive.save(
+                Entry {
+                    source: name.to_string(),
+                    body: format!("test {i}"),
+                    ..Default::default()
+                },
+                &[(i + 1) as u8; 32],
+                0,
+                vec![("CF_UNICODETEXT".into(), vec![i as u8, 0])],
+            )?;
+        }
+        for (key, term, count) in [
+            (Some("writer"), "", 2),
+            (Some("Writer|新名称"), "", 2),
+            (None, "排版助手", 2),
+            (None, "Google Chrome", 1),
+            (None, "资源管理器", 1),
+            (Some("msedgewebview2"), "", 1),
+            (Some("writer"), "排版", 1),
+        ] {
+            let q = Query {
+                source: key.map(str::to_owned),
+                term: term.to_owned(),
+                ..Default::default()
+            };
+            let (Reply::Selected(ids), _) = archive.selection(q.clone(), None)? else {
+                unreachable!()
+            };
+            let (Reply::Page(page), _) = archive.list(q)? else {
+                unreachable!()
+            };
+            assert_eq!(
+                (ids.len(), page.items.len()),
+                (count, count),
+                "{key:?} {term}"
+            );
+        }
+        Ok(())
     }
     #[test]
     fn source_search_accepts_both_the_visible_name_and_the_original_key() -> Result<()> {

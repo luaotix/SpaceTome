@@ -12,7 +12,8 @@ def submit(c, day, n=1):
     apps = {
         'msedge': ([8, 2, 0, 3, 0, 0], [1, 1, 0, 0, 0, 0]),
         'explorer': ([0, 0, 4, 0, 0, 0], [0, 0, 2, 0, 0, 0]),
-        'notepad': ([5, 0, 0, 0, 0, 0], [3, 0, 0, 1, 0, 0]),
+        'pagedesk': ([1, 0, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0]),
+        'pagedesk|合成排版助手': ([4, 0, 0, 0, 0, 0], [2, 0, 0, 1, 0, 0]),
         'code': ([0, 0, 0, 0, 0, 0], [4, 0, 0, 0, 1, 1]),
     }
     data = dict(date=day, copyHours=counts, pasteHours=pastes,
@@ -41,4 +42,6 @@ def check(c, day, n, device=''):
     assert sum(item['copyHours']) == 22*n and sum(item['pasteHours']) == 14*n
     assert item['apps']['msedge']['copies'][1] == 2*n
     assert item['apps']['code']['pastes'][4] == n
+    assert item['apps']['pagedesk|合成排版助手']['copies'][0] == 4*n
+    assert item['apps']['pagedesk']['copies'][0] == n
     assert item['batches'] == n and item['taken'] == 11*n and item['files'] == 11*n

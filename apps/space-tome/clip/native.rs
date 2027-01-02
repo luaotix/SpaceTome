@@ -1,13 +1,14 @@
 //! Win32 adapter for QcClip's format reader. The passive path never calls
 //! EmptyClipboard or SetClipboardData. It releases the lock before any file I/O.
 mod notes;
+mod source;
 use super::{
     media,
     qc::{self, capture::*, NativeFormat},
     settings::Settings,
 };
 pub(crate) use notes::notes_exit;
-use space_core::clip::{source_label, Kind, Parts, MAX_CONTENT, MAX_FORMATS, MAX_TEXT};
+use space_core::clip::{Kind, Parts, MAX_CONTENT, MAX_FORMATS, MAX_TEXT};
 use space_platform::clipboard::{Data, Opened, Owner, ReadError};
 use std::{
     path::PathBuf,
@@ -544,12 +545,13 @@ pub(super) fn observe(
     // window. It remains an exclusion signal, never evidence of authorship.
     let foreground = unsafe { GetForegroundWindow() };
     let origin = unsafe { GetClipboardOwner() };
-    let app = notes::publisher(origin, expected, previous)?;
-    let excluded = |key: &str| {
-        let label = source_label(key);
-        settings.excludes(key) || (label != key && settings.excludes(label))
-    };
-    if excluded(&app) || name(foreground).is_some_and(|s| excluded(&s)) {
+    let raw = notes::publisher(origin, expected, previous)?;
+    let excluded = |key: &str| source::excluded(settings, key);
+    if excluded(&raw) || name(foreground).is_some_and(|s| excluded(&s)) {
+        return None;
+    }
+    let app = source::resolve(pid(origin), &raw);
+    if excluded(&app) {
         return None;
     }
     for delay in [0, 8, 18, 32, 60, 110, 160, 230] {
@@ -587,10 +589,20 @@ impl Target {
             pid: pid(hwnd),
         }
     }
-    pub fn application(self) -> Option<String> {
-        (self.pid != 0 && self.pid == pid(self.hwnd))
-            .then(|| name(self.hwnd))
-            .flatten()
+    pub fn application(self, settings: &Settings, captured: Option<&str>) -> Option<String> {
+        if self.pid == 0 || self.pid != pid(self.hwnd) {
+            return captured
+                .filter(|raw| !source::excluded(settings, raw))
+                .map(str::to_owned);
+        }
+        let raw = name(self.hwnd).or_else(|| captured.map(str::to_owned))?;
+        if source::excluded(settings, &raw)
+            || captured.is_some_and(|key| !key.eq_ignore_ascii_case(&raw))
+        {
+            return None;
+        }
+        let app = source::resolve(self.pid, &raw);
+        (!source::excluded(settings, &app)).then_some(app)
     }
     pub fn valid(self) -> bool {
         self.pid != 0

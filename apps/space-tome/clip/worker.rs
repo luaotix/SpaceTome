@@ -40,6 +40,7 @@ pub(super) enum Job {
     Observed(Observation, Instant, i64, Option<u32>),
     Color(native::ColorSource, String, i64, Option<u32>),
     SystemPaste {
+        target: Target,
         sequence: u32,
         app: String,
         inferred: bool,
@@ -857,12 +858,21 @@ impl Writer {
             }
             Job::SystemPaste {
                 sequence,
+                target,
                 app,
                 inferred,
                 stamp,
             } => {
-                // system_paste already filtered the target and captured the sequence.
-                self.book.by_key(sequence, &app, stamp, inferred);
+                // Resolve the friendly name off the input thread. Keep the captured
+                // key for a window already closed by the time we handle this event.
+                let Some(prefs) = super::active().filter(|p| p.statistics && !p.excludes(&app))
+                else {
+                    return Ok(());
+                };
+                let Some(name) = target.application(&prefs, Some(&app)) else {
+                    return Ok(());
+                };
+                self.book.by_key(sequence, &name, stamp, inferred);
                 self.summary();
             }
             Job::Inserted(selection, stamp) => {

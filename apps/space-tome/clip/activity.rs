@@ -76,7 +76,16 @@ pub(super) fn app(name: &str) -> String {
     {
         "未知来源".into()
     } else {
-        trimmed.to_lowercase()
+        let key = space_core::clip::source_key(trimmed).to_lowercase();
+        let app = match trimmed.split_once('|') {
+            Some((_, label)) => format!("{key}|{label}"),
+            None => key,
+        };
+        if app.encode_utf16().count() > 256 {
+            "未知来源".into()
+        } else {
+            app
+        }
     }
 }
 
@@ -98,6 +107,7 @@ pub(crate) fn system_paste(target: HWND, inferred: bool) {
         }
         let _ = route.queue.jobs.try_send(Job::SystemPaste {
             sequence: native::sequence(),
+            target: native::Target::new(target),
             app: name.to_owned(),
             inferred,
             stamp: Local::now().timestamp_millis(),
@@ -292,7 +302,7 @@ impl Book {
         let Some(prefs) = super::active().filter(|p| p.statistics) else {
             return;
         };
-        let Some(name) = target.application().filter(|name| !prefs.excludes(name)) else {
+        let Some(name) = target.application(&prefs, None) else {
             return;
         };
         self.paste(

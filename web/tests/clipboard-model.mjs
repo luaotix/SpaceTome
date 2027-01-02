@@ -21,4 +21,13 @@ assert.equal(result.ranks[0].length,1);
 assert.equal(result.ranks[1][0].counts[4],2);
 assert.deepEqual(result.hours[23],[23,0,2]);
 assert.deepEqual(summarize([]).total,[0,0]);
+const hosts=summarize([day('2026-01-01','Writer'),day('2026-01-02','writer|画稿编辑器'),
+  day('2026-01-03','other|画稿编辑器'),day('2026-01-04','msedgewebview2')]);
+for (const rank of hosts.ranks) {
+  assert.equal(rank.length,3);
+  assert.equal(rank[0].name,'Writer');
+  assert.equal(rank[0].label,'画稿编辑器');
+  assert.equal(rank.find(a=>a.name==='msedgewebview2').label,undefined);
+}
+assert.deepEqual(hosts.total,[8,4]);
 console.log('PASS clipboard periods, operation counts, volume and application totals');

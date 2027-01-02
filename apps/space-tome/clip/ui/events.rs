@@ -56,7 +56,19 @@ impl State {
                     Copy => Content::new("复制"),
                     Paste => Content::new("粘贴"),
                     Delete => Content::new(self.remove_text().0),
-                    Source => Content::new("只看此来源"),
+                    Source => {
+                        let Some(e) = self.history.page.items.iter().find(|e| e.id == id) else {
+                            return;
+                        };
+                        let key = source_key(&e.source);
+                        let label = source_label(&e.source);
+                        let hint = Content::new(label);
+                        if matches!(key, "未知来源" | "调色" | "取色" | "文匣") {
+                            hint.detail("单击只看此来源")
+                        } else {
+                            hint.detail(format!("{key}.exe  ·  单击只看此来源"))
+                        }
+                    }
                     Preview => Content::new("完整预览"),
                     More => Content::new("更多操作"),
                     Edit => Content::new("编辑短语"),
