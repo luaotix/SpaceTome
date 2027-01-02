@@ -1,6 +1,7 @@
 """Package the tested Win64 native tools, local-only web assets, notices and documentation."""
 from pathlib import Path
 import hashlib
+import json
 import shutil
 import struct
 import os
@@ -49,6 +50,7 @@ def project_notices(target):
 
 def notices(target, packages):
     project_notices(target)
+    packages=list(packages)
     for item, source, _, _ in packages:
         key = item["name"]
         slug = source.name
@@ -57,10 +59,20 @@ def notices(target, packages):
         files=[p for p in source.iterdir() if p.name.lower().startswith(("license","copying","unlicense","notice")) and p.is_file()]
         if not files and key == "clipboard-win":
             files=[ROOT/"vendor/clipboard-win/LICENSE"]
+        # atomig-macro lives under atomig at the same revision and uses
+        # its root license files, omitted from the helper crate archive.
+        if not files and key == "atomig-macro":
+            parent=next(d for p, d, _, _ in packages if p["name"] == "atomig")
+            if json.loads((parent/".cargo_vcs_info.json").read_bytes())["git"] != json.loads((source/".cargo_vcs_info.json").read_bytes())["git"]:
+                raise RuntimeError("Review atomig-macro license at new revision")
+            files=[p for p in parent.iterdir() if p.name.lower().startswith("license") and p.is_file()]
         if not files: raise RuntimeError(f"Missing license for {key}")
         for file in files:
             shutil.copyfile(file,folder/file.name)
     shutil.copyfile(ROOT/"crates/platform/picker/LICENSE-MIT",target/"JFLib-MIT.txt")
+    (target/"avif-decode-3.0.0").mkdir()
+    for name in ("LICENSE", "ORIGIN.md"):
+        shutil.copyfile(source_bundle.regular(ROOT/"vendor/avif-decode"/name), target/"avif-decode-3.0.0"/name)
     (target/"QcClip").mkdir()
     for name in ("LICENSE", "ORIGIN.md", "PICKER.md", "TWEMOJI-LICENSE.txt", "UNICODE-LICENSE.txt"):
         shutil.copyfile(source_bundle.regular(ROOT/"vendor/qcclip"/name), target/"QcClip"/name)

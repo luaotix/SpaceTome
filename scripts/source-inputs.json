@@ -1,4 +1,8 @@
 {
+  "avif-decode-3.0.0.crate": {
+    "url": "https://static.crates.io/crates/avif-decode/avif-decode-3.0.0.crate",
+    "sha256": "1eee11893966d77d3e18c66fdcfb1c30e2d8df050346609c775ce8eec3390344"
+  },
   "sqlite-amalgamation-3530400.zip": {
     "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3530400.zip",
     "sha256": "1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d"

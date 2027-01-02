@@ -37,7 +37,8 @@ space-transport.workspace = true
 anyhow.workspace = true
 png.workspace = true
 clipboard-win.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["ico"] }
+avif-decode.workspace = true
 sha2.workspace = true
 base64.workspace = true
 chrono = { workspace = true, features = ["clock"] }

@@ -181,7 +181,7 @@ def incremental():
     assert work.resolve() == work
     with tempfile.TemporaryDirectory(dir=work, prefix="workspace-") as temp:
         root = Path(temp)
-        for folder in ("apps", "crates"):
+        for folder in ("apps", "crates", "vendor/avif-decode"):
             shutil.copytree(ROOT / folder, root / folder)
         for name in ("Cargo.toml", "Cargo.lock", "tests/shortcuts.rs", "tests/isolation.rs",
                      "tests/SpaceData/simulate.rs"):

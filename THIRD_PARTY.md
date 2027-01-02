@@ -15,6 +15,7 @@ SpaceTome 自有代码采用 [GPL-3.0-only](LICENSE)，另见[链接例外与网
 | Unicode 17.0、Emoji 17.0、CLDR 47 | Unicode-3.0 | © Unicode, Inc. 字符分类与中文标注转换为 TSV，见 `QcClip/UNICODE-LICENSE.txt` |
 | [JFLib 0.2.2](https://github.com/JFLibrary/JFLib/blob/61fa5c0aabc9e193f12676f84ac3d5b935fa57e1/lib/plat/win_screen.rs) 屏幕取色 | MIT | 改动见[移植说明](crates/platform/picker/README.md)，随包附 `JFLib-MIT.txt` |
 | [SQLite 3.53.4](https://www.sqlite.org/releaselog/3_53_4.html) | 公有领域 | [SourceGear.sqlite3](https://www.nuget.org/packages/SourceGear.sqlite3/3.53.4) 的 x64 DLL，见 `sourcegear.sqlite3-LICENSE.txt` 和同名 nuspec |
+| [avif-decode 3.0.0](https://crates.io/crates/avif-decode/3.0.0) | BSD-3-Clause | Kornel Lesiński。剪藏静态解码，移除命令行和汇编依赖，限制图像尺寸、像素和线程数，合成前核对透明层尺寸。见 [改动说明](vendor/avif-decode/ORIGIN.md) 和随包 avif-decode-3.0.0/LICENSE |
 | [Zstandard 1.6.0](https://packages.msys2.org/packages/mingw-w64-x86_64-zstd) | BSD-3-Clause | MSYS2 的 MinGW 静态库，见 `Zstandard.txt`。[上游源码清单](scripts/source-inputs.json)中的 MSYS2 源码归档含构建配方和补丁 |
 | Rust 标准库及 GNU 工具链运行库 | 各自许可 | 见 `rust/COPYRIGHT-library.html`、`rust/licenses`、`rust/COPYING3` 及 `rust/COPYING.RUNTIME`。工具链版本见[工具链清单](scripts/sdk.json) |
 
