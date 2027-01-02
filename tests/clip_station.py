@@ -1551,6 +1551,10 @@ def exercise():
         wait(lambda:visible(editor),'integrated editor')
         phrase="  要保留的空格。\r\n行二 😀  "
         field(503,phrase)
+        send(editor,0xb1,1,3)
+        key(65,ctrl=True,target=editor)
+        assert send(editor,0xb0,0,0)==(len(phrase.encode('utf-16-le'))//2)<<16
+        assert not metric(view,3) and text(editor)==phrase.replace('\r\n','\n')
         size(editor,19)
         hit(66,3)
         snap("clip-editor.png")

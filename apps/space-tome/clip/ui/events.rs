@@ -558,6 +558,17 @@ impl State {
             }
             self.close_preview();
         }
+        // Standard EDIT does not reliably handle Ctrl+A. Consume it before
+        // TranslateMessage generates a control character and a warning beep.
+        if vk == 65
+            && settings::local_modifiers() == 1
+            && (hwnd == self.controls.search || hwnd == self.controls.field)
+        {
+            unsafe {
+                SendMessageW(hwnd, EM_SETSEL, 0, -1);
+            }
+            return true;
+        }
         if vk == VK_ESCAPE {
             if self.editor.prompt.is_some() {
                 self.run(Op::Cancel);
