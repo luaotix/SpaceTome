@@ -56,6 +56,7 @@ fn merge_into(
         Archive::import_phrases(&tx, None)?;
     }
     let mut placement = Placement::before_merge(src, &tx)?;
+    let has_attachments = attachments::present(src)?;
     for &old in ids.iter().rev() {
         let (digest,body,manual,important)=src.query_row(
             "SELECT i.digest,f.body,m.manual,m.important FROM items i JOIN favorite_meta m ON m.item=i.id JOIN finder f ON f.rowid=i.id WHERE i.id=?",
@@ -104,6 +105,9 @@ fn merge_into(
             }
             id
         };
+        if has_attachments {
+            attachments::restore(src, old, &tx, id, existing.is_some())?;
+        }
         if let Some(p) = &mut placement {
             p.items.insert(old, id);
         }

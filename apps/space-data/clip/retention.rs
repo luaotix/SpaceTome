@@ -70,6 +70,60 @@ fn rule(profile: &Path) -> Result<Option<[Cleanup; 2]>> {
 }
 
 impl State {
+    // Opening the summary must never create or upgrade a personal library,
+    // install triggers in it or start a cleanup. Reuse the writer's totals.
+    fn overview(&self, root: &Path) -> Result<super::Storage> {
+        use super::{Budget, Storage};
+        use space_storage::protection::Scope;
+        let policy = bundle::active(root)?
+            .then(|| Policy::load(root))
+            .transpose()?;
+        let file = backup::source(root)?;
+        let mut disk = 0;
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let path = file.with_file_name(format!("{}{suffix}", backup::NAME));
+            if path.try_exists()? {
+                disk += std::fs::metadata(path)?.len();
+            }
+        }
+        let sums = |db: &Connection| -> Result<[u64; 2]> {
+            // v1 has stars, slots and groups but no favorite_meta. Supply
+            // the missing empty relation only inside this read-only query.
+            let legacy = if super::Archive::schema_version(db)? == 1 {
+                "WITH favorite_meta(item) AS (SELECT NULL WHERE 0) "
+            } else {
+                ""
+            };
+            Ok(db.query_row(&format!("{legacy}SELECT coalesce(sum(bytes+length(thumb)) FILTER (WHERE kind=3),0),
+                coalesce(sum(bytes+length(thumb)) FILTER (WHERE kind<>3),0) FROM items WHERE {ORDINARY}"),
+                [],|r|Ok([r.get(0)?,r.get(1)?]))?)
+        };
+        let used = if let Some(store) = &self.store {
+            if self.revision == Some(revision(&store.db)?) {
+                budget::totals(&store.db)?
+            } else {
+                sums(&store.db)?
+            }
+        } else if file.try_exists()? {
+            sums(&db::open(&file, false, false)?)?
+        } else {
+            [0, 0]
+        };
+        let budget = |i: usize| Budget {
+            used: used[i],
+            limit: policy.and_then(|p| {
+                let c = p.limits()[i];
+                c.enabled.then_some((c.limit_mib, c.amount_mib))
+            }),
+        };
+        Ok(Storage {
+            images: budget(0),
+            text: budget(1),
+            disk,
+            backup: policy.map(|p| (p.enabled(Scope::Wenxia), p.enabled(Scope::History))),
+        })
+    }
+
     fn reload(&mut self, profile: &Path) -> Result<()> {
         self.initialized = false;
         self.limits = None;
@@ -136,6 +190,9 @@ impl Maintenance {
     ) -> Result<(super::Reply, super::Parts)> {
         use super::{Command, Reply};
         let mut state = self.lock()?;
+        if matches!(cmd, Command::Storage) {
+            return Ok((Reply::Storage(state.overview(root)?), vec![]));
+        }
         if matches!(cmd, Command::ReloadLimits) {
             state.reload(root)?;
             if state.limits.is_some()
@@ -173,10 +230,24 @@ impl Maintenance {
         stop: watch::Receiver<bool>,
         startup: bool,
     ) -> Result<()> {
-        tokio::task::spawn_blocking(move || self.run(&profile, stop, startup)).await?
+        tokio::task::spawn_blocking(move || {
+            let mut changed = false;
+            let result = self.run(&profile, stop, startup, &mut changed);
+            if changed {
+                crate::devices::clipboard_cleaned();
+            }
+            result
+        })
+        .await?
     }
 
-    fn run(&self, profile: &Path, stop: watch::Receiver<bool>, startup: bool) -> Result<()> {
+    fn run(
+        &self,
+        profile: &Path,
+        stop: watch::Receiver<bool>,
+        startup: bool,
+        changed: &mut bool,
+    ) -> Result<()> {
         let mut state = self.lock()?;
         if *stop.borrow() {
             return Ok(());
@@ -232,6 +303,7 @@ impl Maintenance {
             );
             state.draining[i] = running.map(|plan| (limit, plan));
             let removed = removed?;
+            *changed |= removed > 0;
             state.compact |= removed > 0;
             // Don't spin when the oldest complete entry alone exceeds the allowance.
             pending |= running.is_some() || (removed > 0 && state.counts()?[i] >= high);
@@ -253,6 +325,7 @@ impl Maintenance {
             // after foreground interruption, never poll an idle database.
             state.compact = !complete && self.requests.load(Ordering::Acquire) != epoch;
             if complete {
+                *changed = true;
                 // Our own VACUUM changes data_version without changing logical sizes.
                 if let Some(archive) = &state.store {
                     state.revision = Some(revision(&archive.db)?);

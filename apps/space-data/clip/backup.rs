@@ -1,6 +1,6 @@
 //! Reconstruct only the requested shelf. Rebuilding the index avoids copying
 //! unrelated content in FTS shadow tables, free pages, journals or old rows.
-use super::ordering;
+use super::{attachments, ordering};
 use crate::{db, paths};
 use anyhow::{ensure, Result};
 use rusqlite::{params_from_iter, Connection};
@@ -88,6 +88,9 @@ fn change_stamp(
         "SELECT id,digest,stamp,source,kind,title,link,width,height,bytes,length(thumb),{state}
         FROM items WHERE {filter} ORDER BY id"
     ))?;
+    if attachments::present(input)? {
+        feed(&format!("SELECT item,details FROM attachments WHERE item IN (SELECT id FROM items WHERE {filter}) ORDER BY item"))?;
+    }
     match scope {
         Scope::History => {
             feed("SELECT id,name FROM tags ORDER BY id")?;
@@ -151,6 +154,7 @@ pub fn project(
     output.execute_batch(include_str!("collection.sql"))?;
     output.execute_batch(include_str!("slots.sql"))?;
     output.execute_batch(include_str!("ordering.sql"))?;
+    output.execute_batch(attachments::SCHEMA)?;
     let ids = format!("SELECT id FROM items WHERE {filter}");
     let count = copy(
         &input,
@@ -170,6 +174,14 @@ pub fn project(
         ),
         "formats",
     )?;
+    if attachments::present(&input)? {
+        copy(
+            &input,
+            &output,
+            &format!("SELECT item,details FROM attachments WHERE item IN ({ids}) ORDER BY item"),
+            "attachments",
+        )?;
+    }
     ensure!(
         copy(
             &input,
@@ -240,6 +252,24 @@ pub fn project(
     Ok(Some(stamp))
 }
 pub fn verify(db: &Connection, scope: Scope) -> Result<()> {
+    if attachments::present(db)? {
+        let mut q = db.prepare(
+            "SELECT a.details,i.kind,(SELECT count(*) FROM formats WHERE item=i.id)
+            FROM attachments a JOIN items i ON i.id=a.item",
+        )?;
+        let mut rows = q.query([])?;
+        while let Some(row) = rows.next()? {
+            let meta: space_core::clip::Attachment =
+                serde_json::from_str(&row.get::<_, String>(0)?)?;
+            let kind = row.get::<_, u8>(1)?;
+            match meta {
+                space_core::clip::Attachment::Image(info) => {
+                    ensure!(kind == 3 && info.position < row.get::<_, usize>(2)?)
+                }
+                space_core::clip::Attachment::Files(_) => ensure!(kind == 0),
+            }
+        }
+    }
     if ordering::present(db)? {
         ensure!(!db.prepare("SELECT 1 FROM favorite_order o WHERE
             (shelf>0 AND NOT EXISTS (SELECT 1 FROM favorite_links f WHERE f.item=o.item AND f.label=o.shelf))

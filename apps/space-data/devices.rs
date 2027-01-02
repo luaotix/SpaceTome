@@ -14,6 +14,7 @@ mod operations;
 mod records;
 #[path = "devices/runtime.rs"]
 mod runtime;
+pub(crate) use runtime::clipboard_cleaned;
 #[path = "devices/view.rs"]
 pub(super) mod view;
 #[path = "devices/window.rs"]

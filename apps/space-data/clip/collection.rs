@@ -109,6 +109,7 @@ pub(super) fn phrase(db: &Connection, mut id: i64, text: &str, tags: &[u32]) -> 
             db.execute("INSERT INTO items(digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent,copies)
                 SELECT randomblob(16),stamp,source,kind,title,link,width,height,bytes,thumb,0,0 FROM items WHERE id=?",[id])?;
             let snapshot = db.last_insert_rowid();
+            super::attachments::duplicate(db, id, snapshot)?;
             db.execute(
                 "INSERT INTO finder(rowid,body) SELECT ?1,body FROM finder WHERE rowid=?2",
                 params![snapshot, id],

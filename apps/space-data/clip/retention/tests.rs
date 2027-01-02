@@ -596,3 +596,103 @@ fn commit_crosses_limit_and_protecting_the_item_cancels_it() -> Result<()> {
     assert!(service.queue.take(later));
     Ok(())
 }
+
+#[test]
+fn overview_reads_v1_without_migrating_or_counting_protected_rows() -> Result<()> {
+    use space_core::clip::{Command, Reply};
+    let root = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(root.join("Data/SpaceData"))?;
+    std::fs::create_dir_all(root.join("Config/SpaceTome"))?;
+    let db = Connection::open(backup::source(&root)?)?;
+    db.execute_batch(include_str!("../../clip.sql"))?;
+    for id in 1..=5 {
+        db.execute("INSERT INTO items(id,digest,stamp,source,kind,title,link,width,height,bytes,thumb,recent,starred)
+          VALUES(?1,randomblob(32),0,'',?2,'','',0,0,?3,X'11',?1,?4)",
+          params![id, if id == 1 {3} else {0}, id * 10, id == 3])?;
+    }
+    db.execute_batch("INSERT INTO slots VALUES(1,4);INSERT INTO tags VALUES(1,'组');INSERT INTO members VALUES(5,1)")?;
+    let service = Maintenance::default();
+    let (Reply::Storage(state), _) = service.apply(&root, Command::Storage, vec![])? else {
+        panic!()
+    };
+    assert_eq!((state.images.used, state.text.used), (11, 21));
+    assert!(service.lock()?.store.is_none());
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))?,
+        1
+    );
+    assert!(!db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name IN ('favorite_meta','attachments')")?
+        .exists([])?);
+    Ok(())
+}
+
+#[test]
+fn overview_observes_live_counters_and_effective_protection_without_opening_a_writer() -> Result<()>
+{
+    use space_core::clip::{Command, Edit, Reply};
+    let root = crate::test_output::root().join(crate::random_id()?);
+    std::fs::create_dir_all(root.join("Config/SpaceTome"))?;
+    std::fs::create_dir_all(root.join("Data/SpaceData"))?;
+    let service = Maintenance::default();
+    let overview = || -> Result<_> {
+        let (Reply::Storage(s), parts) = service.apply(&root, Command::Storage, vec![])? else {
+            panic!()
+        };
+        assert!(parts.is_empty());
+        Ok(s)
+    };
+    let empty = overview()?;
+    assert_eq!((empty.disk, empty.backup), (0, None));
+    assert!(!backup::source(&root)?.exists() && service.lock()?.store.is_none());
+    bundle::consolidate(&root)?;
+    let policy = Policy::load(&root)?;
+    let low = Cleanup {
+        enabled: true,
+        limit_mib: 256,
+        amount_mib: 128,
+    };
+    let unlimited = Cleanup {
+        enabled: false,
+        ..low
+    };
+    policy.set_limits(&root, [low, unlimited])?;
+    let mut a = Archive::new(Connection::open(backup::source(&root)?)?)?;
+    let photo = add(&mut a, 1, 190)?;
+    a.db.execute("UPDATE items SET kind=3 WHERE id=?", [photo])?;
+    let doc = add(&mut a, 2, 96)?;
+    let star = add(&mut a, 3, 85)?;
+    a.apply(Command::Update(Edit::Star(star, true)), vec![])?;
+    let snapshot = overview()?;
+    assert!(snapshot.disk > 0 && service.lock()?.store.is_none());
+    assert_eq!(snapshot.backup, Some((true, false)));
+    assert_eq!(
+        (snapshot.images.used, snapshot.images.limit),
+        (190, Some((256, 128)))
+    );
+    assert_eq!((snapshot.text.used, snapshot.text.limit), (96, None));
+    service.lock()?.store = Some(a);
+    service.apply(&root, Command::ReloadLimits, vec![])?;
+    let changes = || -> u64 {
+        service
+            .lock()
+            .unwrap()
+            .store
+            .as_ref()
+            .unwrap()
+            .db
+            .total_changes()
+    };
+    let before = changes();
+    assert_eq!(overview()?.images, snapshot.images);
+    assert_eq!(overview()?.text, snapshot.text);
+    assert_eq!(before, changes());
+    service.apply(&root, Command::Update(Edit::Slot(1, doc)), vec![])?;
+    assert_eq!(overview()?.text.used, 0);
+    service.apply(&root, Command::Update(Edit::Star(photo, true)), vec![])?;
+    assert_eq!(overview()?.images.used, 0);
+    assert!(!service
+        .queue
+        .take(Instant::now() + Duration::from_secs(120)));
+    Ok(())
+}

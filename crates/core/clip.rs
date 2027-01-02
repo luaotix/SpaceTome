@@ -9,6 +9,54 @@ pub const MAX_CONTENT: usize = 112 * 1024 * 1024;
 pub const MAX_TEXT: usize = 12 * 1024 * 1024;
 pub const MAX_THUMB: usize = 64 * 1024;
 pub const MAX_FORMATS: usize = 48;
+pub const MAX_IMAGE_FILE: usize = 48 * 1024 * 1024;
+pub const MAX_PIXELS: u64 = 24_000_000;
+pub const MAX_SIDE: u32 = 16_384;
+pub const MAX_PHOTOS: usize = 20;
+pub const HTML_LIMIT: usize = 32 * 1024 * 1024;
+
+/// Identifies the immutable source bytes in formats, never the thumbnail.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImageInfo {
+    pub name: String,
+    pub captured: i64,
+    pub format: String,
+    pub animated: bool,
+    pub position: usize,
+    pub size: usize,
+    pub checksum: [u8; 32],
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileReport {
+    pub saved: usize,
+    pub too_large: usize,
+    pub unsupported: usize,
+    pub unavailable: usize,
+    pub skipped: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Attachment {
+    Image(ImageInfo),
+    Files(FileReport),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Copy)]
+pub struct Budget {
+    pub used: u64,
+    /// None means no automatic cleanup.
+    pub limit: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Storage {
+    pub images: Budget,
+    pub text: Budget,
+    pub disk: u64,
+    /// Unavailable before the profile has adopted the unified settings.
+    pub backup: Option<(bool, bool)>,
+}
 
 /// Store the original application key so previous and new copies share one
 /// filter. Display, exclusion checks and search accept the same local name.
@@ -23,6 +71,8 @@ pub fn source_label(key: &str) -> &str {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<Box<Attachment>>,
     pub id: i64,
     pub stamp: i64,
     pub source: String,
@@ -46,6 +96,14 @@ pub struct Entry {
     pub groups: Vec<i64>,
     pub slots: Vec<u8>,
     pub rank: u8,
+}
+impl Entry {
+    pub fn image(&self) -> Option<&ImageInfo> {
+        match self.attachment.as_deref()? {
+            Attachment::Image(info) => Some(info),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,8 +211,12 @@ impl Default for HistoryPolicy {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Edit {
+    FileReport(i64, FileReport),
     Used(i64),
     Copied(i64, HistoryPolicy),
+    /// Preserve the original timestamp of a pre-metadata image at the
+    /// first successful history copy, before its sorting timestamp changes.
+    CopiedLegacyImage(i64, HistoryPolicy, Box<ImageInfo>),
     Promote(i64),
     /// Reorder matching positions in history or in one collection view.
     /// Both ends are stable IDs. The page offset never identifies a row.
@@ -191,6 +253,7 @@ pub enum Edit {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
+    Storage,
     Today,
     Save {
         entry: Entry,
@@ -209,6 +272,7 @@ pub enum Command {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Reply {
+    Storage(Storage),
     Today(String, [i64; 2]),
     Saved(i64),
     Reordered { first: i64, position: usize },
@@ -216,6 +280,7 @@ pub enum Reply {
     Selected(Vec<i64>),
     Item(Entry),
     ImageChoices(Vec<(String, usize)>),
+    ImageUnreadable,
     Empty,
     Failed,
 }

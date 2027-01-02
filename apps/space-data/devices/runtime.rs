@@ -19,6 +19,15 @@ fn host_exe() -> Result<PathBuf> {
     Ok(space_storage::install::Module::SpaceTome.companion(&std::env::current_exe()?))
 }
 use space_platform::process::Process;
+/// Best effort after the cleanup releases the writer. No contents or paths
+/// cross this message. Reuse the same installation check as host commands.
+pub(crate) fn clipboard_cleaned() {
+    if let Ok(Some((window, _process))) = find() {
+        unsafe {
+            PostMessageW(window, space_protocol::window::CLIP_CLEANED, 0, 0);
+        }
+    }
+}
 fn find() -> Result<Option<(HWND, Process)>> {
     let path = host_exe()?.to_string_lossy().to_lowercase();
     let mut h = 0;

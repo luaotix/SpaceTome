@@ -37,6 +37,11 @@ pub(super) fn compress(parts: &mut Parts) {
                     | "jpeg"
                     | "jfif"
                     | "image/jpeg"
+                    | "avif"
+                    | "image/avif"
+                    | "apng"
+                    | "image/apng"
+                    | "image/vnd.microsoft.icon"
                     | "image/webp"
                     | "webp"
                     | "gif"
@@ -80,6 +85,75 @@ pub(super) fn read(name: String, data: &[u8], available: usize) -> Result<(Strin
     ensure!(n == len && Sha256::digest(&buf)[..] == data[4..HEADER]);
     Ok((original.to_owned(), buf))
 }
+// A verified file and a simultaneous screenshot share a history identity.
+// Add only missing image representations. Neither their ordering nor their
+// presence may replace the original, change its offset, or exceed IPC limits.
+pub(super) fn supplement<'a>(
+    db: &rusqlite::Connection,
+    id: i64,
+    name: &str,
+    load: impl FnOnce() -> Result<std::borrow::Cow<'a, [u8]>>,
+) -> Result<()> {
+    use rusqlite::params;
+    use space_core::clip::{MAX_CONTENT, MAX_FORMATS};
+    let key = format_name(name);
+    if !key.starts_with("image/")
+        || db
+            .prepare_cached("SELECT 1 FROM formats WHERE item=?1 AND name IN (?2,?3)")?
+            .exists(params![id, key, format!("{PREFIX}{key}")])?
+    {
+        return Ok(());
+    }
+    ensure!(name.len() <= 1024 && !name.contains('\0'));
+    let mut room = MAX_CONTENT;
+    let mut position = 0usize;
+    let mut q = db.prepare_cached(
+        "SELECT position,length(bytes),
+        CASE WHEN instr(name,?2)=1 THEN substr(bytes,1,4) ELSE NULL END
+        FROM formats WHERE item=?1 ORDER BY position",
+    )?;
+    let mut rows = q.query(params![id, PREFIX])?;
+    while let Some(row) = rows.next()? {
+        ensure!(row.get::<_, usize>(0)? == position);
+        position += 1;
+        let n = row.get::<_, usize>(1)?;
+        let raw = match row.get::<_, Option<Vec<u8>>>(2)? {
+            Some(header) => u32::from_le_bytes(header[..].try_into()?) as usize,
+            None => n,
+        };
+        ensure!(raw >= n && raw <= room);
+        room -= raw;
+    }
+    if position >= MAX_FORMATS || room == 0 {
+        return Ok(());
+    }
+    let data = load()?;
+    if data.len() > room {
+        return Ok(());
+    }
+    ensure!(!data.is_empty());
+    if name.starts_with(PREFIX) {
+        ensure!(data.len() > HEADER);
+        if u32::from_le_bytes(data[..4].try_into()?) as usize > room {
+            return Ok(());
+        }
+        // A compressed representation restored from an archive must verify
+        // before it can become part of a previously readable local record.
+        if matches!(&data, std::borrow::Cow::Owned(_)) {
+            read(name.to_owned(), &data, room)?;
+        }
+    }
+    db.execute(
+        "INSERT INTO formats(item,position,name,bytes) VALUES(?,?,?,?)",
+        params![id, position, name, data.as_ref()],
+    )?;
+    db.execute(
+        "UPDATE items SET bytes=bytes+?1 WHERE id=?2",
+        params![data.len(), id],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

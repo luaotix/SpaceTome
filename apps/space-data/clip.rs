@@ -69,6 +69,7 @@ pub async fn serve(
     }
 }
 
+mod attachments;
 pub(crate) mod backup;
 mod collection;
 mod history;
@@ -136,6 +137,7 @@ impl Archive {
             t.execute_batch(include_str!("clip/slots.sql"))?;
         }
         t.execute_batch(include_str!("clip/ordering.sql"))?;
+        t.execute_batch(attachments::SCHEMA)?;
         Ok(())
     }
     fn new(mut db: Connection) -> Result<Self> {
@@ -147,7 +149,7 @@ impl Archive {
             "PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;",
         )?;
         let version = Self::schema_version(&db)?;
-        if version < 3 || !ordering::present(&db)? {
+        if version < 3 || !ordering::present(&db)? || !attachments::present(&db)? {
             let t = db.transaction()?;
             Self::upgrade(&t, version)?;
             t.commit()?;
@@ -163,7 +165,9 @@ impl Archive {
     }
     fn apply(&mut self, cmd: Command, parts: Parts) -> Result<(Reply, Parts)> {
         match cmd {
-            Command::Today | Command::ReloadLimits => anyhow::bail!("清理设置由服务处理"),
+            Command::Today | Command::ReloadLimits | Command::Storage => {
+                anyhow::bail!("清理设置由服务处理")
+            }
             Command::Save {
                 entry,
                 digest,
@@ -221,6 +225,11 @@ impl Archive {
                     Edit::Collect(ids, target) => collection::collect(&t, &ids, &target)?,
                     Edit::Remove(ids, shelf) => collection::remove(&t, &ids, &shelf)?,
                     Edit::Used(id) => Self::used(&t, &[id])?,
+                    Edit::CopiedLegacyImage(id, policy, info) => {
+                        attachments::remember_legacy(&t, id, *info)?;
+                        Self::used(&t, &[id])?;
+                        result = history::copied(&t, id, policy)?;
+                    }
                     Edit::Copied(id, policy) => {
                         Self::used(&t, &[id])?;
                         result = history::copied(&t, id, policy)?;
@@ -275,6 +284,13 @@ impl Archive {
                     }
                     Edit::Phrase { id, text, labels } => {
                         result = collection::phrase(&t, id, &text, &labels)?
+                    }
+                    Edit::FileReport(id, report) => {
+                        ensure!(t
+                            .prepare_cached("SELECT 1 FROM formats WHERE item=? AND name=?")?
+                            .exists(params![id, FILE_PATHS])?);
+                        t.execute("INSERT INTO attachments VALUES(?,?) ON CONFLICT(item) DO UPDATE SET details=excluded.details",
+                            params![id,serde_json::to_string(&Attachment::Files(report))?])?;
                     }
                     Edit::Rename(id, s) => {
                         let s = s.trim();
@@ -379,6 +395,14 @@ impl Archive {
         let files = parts.iter().any(|(n, _)| n == FILE_PATHS);
         ensure!(files == (e.kind == Kind::Files) && (!files || parts.len() == 1));
         let stored_kind = if files { Kind::Text } else { e.kind };
+        let primary = e
+            .image()
+            .map(|info| {
+                let (name, bytes) = parts.get(info.position).context("图片位置无效")?;
+                ensure!(bytes.len() == info.size);
+                Ok::<_, anyhow::Error>(name.clone())
+            })
+            .transpose()?;
         if e.kind == Kind::Image {
             packed::compress(&mut parts);
         }
@@ -404,6 +428,12 @@ impl Archive {
             return Ok(0);
         }
         let id = if let Some(id) = existing {
+            attachments::save(&t, id, &e, true, primary.as_deref())?;
+            if e.image().is_some_and(|info| info.position == 0) {
+                for (name, data) in parts.iter().skip(1) {
+                    packed::supplement(&t, id, name, || Ok(std::borrow::Cow::Borrowed(data)))?;
+                }
+            }
             if slot == 0 {
                 t.execute(
                     "UPDATE items SET recent=CASE WHEN ?5 OR recent=0 THEN ?1 ELSE recent END,
@@ -418,6 +448,7 @@ impl Archive {
                     ?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![digest,e.stamp,e.source,stored_kind as u8,e.title,e.link,e.width,e.height,size,thumb,recent,separate])?;
             let id = t.last_insert_rowid();
+            attachments::save(&t, id, &e, false, primary.as_deref())?;
             t.execute(
                 "INSERT INTO finder(rowid,body) VALUES(?1,?2)",
                 params![id, e.body],
@@ -498,6 +529,19 @@ impl Archive {
         {
             e.kind = Kind::Files;
         }
+        if matches!(e.kind, Kind::Image | Kind::Files) {
+            e.attachment = match attachments::read(&self.db, id) {
+                // An unreadable receipt must not hide a page of unrelated
+                // cards. Detail and delivery still require valid image data.
+                Err(error)
+                    if error.is::<serde_json::Error>()
+                        && (thumb_limit != 0 || e.kind == Kind::Files) =>
+                {
+                    None
+                }
+                result => result?,
+            };
+        }
         if e.star {
             (e.important, e.manual) = self
                 .db
@@ -544,6 +588,8 @@ impl Archive {
         // let the renderer select a decodable image before touching any blob.
         let index = if let Some(value) = position {
             value
+        } else if let Some(info) = e.image() {
+            info.position
         } else {
             let choices = self
                 .db
@@ -573,7 +619,15 @@ impl Archive {
         let Some(id) = self.pick(pick)? else {
             return Ok((Reply::Empty, vec![]));
         };
-        let mut e = self.meta(id)?;
+        let mut e = match self.meta(id) {
+            Err(error) if error.is::<serde_json::Error>() => {
+                return Ok((Reply::ImageUnreadable, vec![]))
+            }
+            result => result?,
+        };
+        if e.kind == Kind::Image && e.attachment.is_some() && e.image().is_none() {
+            return Ok((Reply::ImageUnreadable, vec![]));
+        }
         let mut stmt = self
             .db
             .prepare("SELECT name,bytes FROM formats WHERE item=? ORDER BY position")?;
@@ -583,7 +637,11 @@ impl Archive {
         while let Some(r) = rows.next()? {
             let b = r.get_ref(1)?.as_blob()?;
             ensure!(parts.len() < MAX_FORMATS);
-            let part = packed::read(r.get(0)?, b, MAX_CONTENT - n)?;
+            let part = match packed::read(r.get(0)?, b, MAX_CONTENT - n) {
+                Ok(part) => part,
+                Err(_) if e.kind == Kind::Image => return Ok((Reply::ImageUnreadable, vec![])),
+                Err(err) => return Err(err),
+            };
             n += part.1.len();
             parts.push(part);
         }

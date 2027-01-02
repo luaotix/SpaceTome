@@ -153,6 +153,7 @@ pub(super) fn copied(db: &Connection, id: i64, policy: HistoryPolicy) -> Result<
             params![new, id]
         )? > 0
     );
+    super::attachments::duplicate(db, id, new)?;
     Ok(new)
 }
 
