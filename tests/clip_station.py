@@ -1651,7 +1651,7 @@ def exercise():
         assert sum(sum(app['copies']) for app in apps)==long_count
         assert sum(app['copies'][3] for app in apps)==1
         names={name for d in stats.values() for name in d['apps']}
-        assert len(names)>=2 and 'spacetome' in names
+        assert len(names)>=2 and 'spacetome.clip|剪藏' in names
         # Leave the active view completely idle for a full checkpoint interval.
         # Cycle counts are observations only, Windows can wake either thread.
         time.sleep(.25)

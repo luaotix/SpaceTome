@@ -208,8 +208,15 @@ impl State {
             return;
         }
         self.cancel_insert();
+        // insert() releases the pairing, so save the actual destination first.
+        let target = self
+            .handoff
+            .field
+            .as_ref()
+            .and_then(|f| native::source::module(Window::at(f.root)))
+            .unwrap_or("SpaceTome");
         if !self.protected() && self.picker.is_none() && !self.settings && self.insert(&text) {
-            self.submit(Job::inserted(selection));
+            self.submit(Job::inserted(selection, target));
         }
     }
     pub(super) fn return_to_target(&mut self) {

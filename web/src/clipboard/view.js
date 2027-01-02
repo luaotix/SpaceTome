@@ -10,6 +10,7 @@ const num = n => number(n,1);
 const known = new Map(Object.entries({
   msedge:'Microsoft Edge', chrome:'Google Chrome', explorer:'文件资源管理器', wechat:'微信', weixin:'微信',
   code:'Visual Studio Code', spacetome:'SpaceTome', winword:'Word', excel:'Excel', notepad:'记事本',
+  spacelayout:'窗序', spacemonitor:'机况', spacedata:'数据服务', spacewindlink:'清风关联', spacetransfer:'资料迁移',
   spacenotes:'便笺', powershell:'Windows PowerShell', python:'Python', pixpin:'PixPin', obsidian:'Obsidian', qq:'QQ', firefox:'Firefox'
 }));
 function node(tag,text,cls) {
@@ -49,7 +50,8 @@ function ranks(id,items,total) {
     item.open=open.has(name);
     const summary=node('summary');
     const title=node('span',known.get(name.toLowerCase())||label||name);
-    title.title=name;
+    title.title=(label && name.startsWith('spacetome.')) || name==='取色' || name==='调色'
+      ? 'SpaceTome.exe' : name;
     summary.append(createAppIcon({id:name,displayName:title.textContent}),title,
       node('b',num(n)),node('small',num(100*n/total)+'%'),bar(n,items[0].total));
     item.append(summary,node('p',counts.map((v,i)=>v?labels[i]+' '+num(v):'').filter(Boolean).join('　')));

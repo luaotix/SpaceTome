@@ -63,8 +63,8 @@ impl Volume {
 pub(super) fn enabled() -> bool {
     super::active().is_some_and(|s| s.statistics)
 }
-pub(super) fn self_enabled() -> bool {
-    super::active().is_some_and(|s| s.statistics && !s.excludes("spacetome"))
+pub(super) fn self_enabled(module: &str) -> bool {
+    super::active().is_some_and(|s| s.statistics && !native::source::excluded(&s, module))
 }
 pub(super) fn app(name: &str) -> String {
     let trimmed = name.trim();
@@ -260,7 +260,7 @@ impl Book {
         }
     }
     pub fn published(&mut self, content: Content, volume: Volume) {
-        if !self_enabled() {
+        if !self_enabled(native::source::CLIP) {
             return;
         }
         let Some(seq) = Self::published_sequence() else {
@@ -269,7 +269,7 @@ impl Book {
         self.current = Some((seq, content));
         self.copy(
             Local::now().timestamp_millis(),
-            "SpaceTome",
+            native::source::CLIP,
             content,
             volume,
         );

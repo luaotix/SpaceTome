@@ -66,6 +66,11 @@ pub const NOTES_SOURCE: &str = "SpaceNotes";
 // Never group two executables just because their descriptions are identical.
 pub const SOURCE_NAMES: &[(&str, &str)] = &[
     (NOTES_SOURCE, "便笺"),
+    ("SpaceLayout", "窗序"),
+    ("SpaceMonitor", "机况"),
+    ("SpaceData", "数据服务"),
+    ("SpaceWindLink", "清风关联"),
+    ("SpaceTransfer", "资料迁移"),
     ("chrome", "Google Chrome"),
     ("msedge", "Microsoft Edge"),
     ("explorer", "文件资源管理器"),

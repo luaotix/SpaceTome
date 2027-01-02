@@ -36,7 +36,7 @@ pub(super) struct Inserted {
     plain: bool,
 }
 pub(super) enum Job {
-    Inserted(Inserted, Option<i64>),
+    Inserted(Inserted, Option<(i64, &'static str)>),
     Observed(Observation, Instant, i64, Option<u32>),
     Color(native::ColorSource, String, i64, Option<u32>),
     SystemPaste {
@@ -68,10 +68,10 @@ pub(super) enum Job {
 impl Job {
     // The UI has confirmed the delivery. Sample the policy and time now.
     // A mode change or orderly exit can clear ROUTE before the queue drains.
-    pub fn inserted(data: Inserted) -> Self {
+    pub fn inserted(data: Inserted, target: &'static str) -> Self {
         Self::Inserted(
             data,
-            activity::self_enabled().then(|| chrono::Utc::now().timestamp_millis()),
+            activity::self_enabled(target).then(|| (chrono::Utc::now().timestamp_millis(), target)),
         )
     }
     pub fn dragged(ids: Vec<i64>, scratch: Option<Scratch>) -> Self {
@@ -667,7 +667,7 @@ impl Writer {
                     // Our own clipboard notifications are filtered out. Apply
                     // the history policy once, after publication succeeds.
                     let policy = super::active()
-                        .filter(|p| !p.excludes("SpaceTome"))
+                        .filter(|p| !native::source::excluded(p, native::source::CLIP))
                         .map(|p| p.history);
                     let edit = match (policy, legacy) {
                         (Some(p), Some(info)) => Edit::CopiedLegacyImage(entry.id, p, info),
@@ -876,10 +876,10 @@ impl Writer {
                 self.summary();
             }
             Job::Inserted(selection, stamp) => {
-                if let Some(stamp) = stamp {
+                if let Some((stamp, target)) = stamp {
                     self.book.paste(
                         stamp,
-                        "SpaceTome",
+                        target,
                         selection.content,
                         selection.via,
                         selection.ids.len(),

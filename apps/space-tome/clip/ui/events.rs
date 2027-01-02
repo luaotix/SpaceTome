@@ -63,7 +63,9 @@ impl State {
                         let key = source_key(&e.source);
                         let label = source_label(&e.source);
                         let hint = Content::new(label);
-                        if matches!(key, "未知来源" | "调色" | "取色" | "文匣") {
+                        if native::source::internal(&e.source) {
+                            hint.detail("SpaceTome.exe  ·  单击只看此来源")
+                        } else if matches!(key, "未知来源" | "文匣") {
                             hint.detail("单击只看此来源")
                         } else {
                             hint.detail(format!("{key}.exe  ·  单击只看此来源"))

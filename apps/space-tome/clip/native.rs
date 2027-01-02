@@ -1,7 +1,7 @@
 //! Win32 adapter for QcClip's format reader. The passive path never calls
 //! EmptyClipboard or SetClipboardData. It releases the lock before any file I/O.
 mod notes;
-mod source;
+pub(super) mod source;
 use super::{
     media,
     qc::{self, capture::*, NativeFormat},
@@ -78,9 +78,7 @@ pub(crate) fn copy_color(text: &str, source: ColorSource) -> bool {
     COLOR_WRITER.store(h, Ordering::Release);
     let foreground = unsafe { GetForegroundWindow() };
     let prefs = super::active().filter(|s| {
-        !s.excludes("SpaceTome")
-            && !s.excludes("SpaceColor")
-            && !s.excludes(source.label())
+        !source::excluded(s, source.label())
             && (pid(foreground) == std::process::id()
                 || !name(foreground).is_some_and(|a| s.excludes(&a)))
     });
@@ -550,7 +548,7 @@ pub(super) fn observe(
     if excluded(&raw) || name(foreground).is_some_and(|s| excluded(&s)) {
         return None;
     }
-    let app = source::resolve(pid(origin), &raw);
+    let app = source::window(origin, &raw);
     if excluded(&app) {
         return None;
     }
@@ -601,7 +599,7 @@ impl Target {
         {
             return None;
         }
-        let app = source::resolve(self.pid, &raw);
+        let app = source::window(self.hwnd, &raw);
         (!source::excluded(settings, &app)).then_some(app)
     }
     pub fn valid(self) -> bool {

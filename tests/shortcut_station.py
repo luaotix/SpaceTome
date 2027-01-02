@@ -332,7 +332,11 @@ def exercise():
     db=profile / "Data/SpaceData/SpaceData.db"
     with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
         d=json.loads(conn.execute("SELECT body FROM clipboard_days ORDER BY day DESC LIMIT 1").fetchone()[0])
-    assert sum(d["pasteHours"]) == before+2 == d["apps"]["spacetome"]["pastes"][0]
+    # One confirmed insertion into the HEX editor, the rest into the launcher.
+    assert sum(d["pasteHours"]) == before+2
+    assert d["apps"]["调色"]["pastes"][0] == 1
+    assert d["apps"]["spacetome.panel|主面板"]["pastes"][0] == before+1
+    assert "spacetome" not in d["apps"]
     assert d["batches"] == 1 and d["taken"] == before+3 and not d["inferred"]
     print("PASS one paste per completed insertion, two selected rows accounted for, no invalidated destination")
     print("PASS shortcut station")

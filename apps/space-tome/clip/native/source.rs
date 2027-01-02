@@ -1,12 +1,13 @@
 //! Resolve a clipboard publisher on the worker, before taking the clipboard lock.
 //! An active application alone is never evidence of who made a copy.
 use super::{pid, Settings, HWND};
+use crate::shortcuts::routing::Window;
 use space_core::clip::{source_key, source_label, SOURCE_NAMES};
 use space_platform::process;
 use std::{cell::RefCell, collections::VecDeque, os::windows::fs::MetadataExt, path::Path};
 use windows_sys::Win32::{
     Storage::FileSystem::*,
-    UI::WindowsAndMessaging::{EnumChildWindows, EnumWindows},
+    UI::WindowsAndMessaging::{EnumChildWindows, EnumWindows, GetAncestor, GA_ROOT},
 };
 
 const WEBVIEW: &str = "msedgewebview2";
@@ -221,9 +222,47 @@ fn chain(
     None
 }
 
-pub(super) fn excluded(prefs: &Settings, name: &str) -> bool {
-    prefs.excludes(source_key(name)) || prefs.excludes(source_label(name))
+// A logical module is not an executable. Keep the host in the key so
+// searches for SpaceTome still match, but group each module separately.
+// The two color tools already have stable on-disk names.
+pub(in crate::clip) const CLIP: &str = "SpaceTome.Clip|剪藏";
+pub(in crate::clip) fn module(kind: Window) -> Option<&'static str> {
+    Some(match kind {
+        Window::Clip => CLIP,
+        Window::Panel => "SpaceTome.Panel|主面板",
+        Window::Color => super::ColorSource::Studio.label(),
+        Window::Mixer => "SpaceTome.Mixer|混音",
+        Window::Network => "SpaceTome.Network|机况",
+        Window::Guide => "SpaceTome.Help|操作表",
+        Window::Practice => "SpaceTome.Practice|键控",
+        Window::External | Window::Exclusive => return None,
+    })
 }
+
+pub(in crate::clip) fn internal(name: &str) -> bool {
+    matches!(name, "取色" | "调色") || name.starts_with("SpaceTome.") && name.contains('|')
+}
+
+pub(in crate::clip) fn excluded(prefs: &Settings, name: &str) -> bool {
+    prefs.excludes(source_key(name))
+        || prefs.excludes(source_label(name))
+        || internal(name) && prefs.excludes("SpaceTome")
+        || matches!(name, "取色" | "调色") && prefs.excludes("SpaceColor")
+}
+
+pub(super) fn window(hwnd: HWND, raw: &str) -> String {
+    let id = pid(hwnd);
+    // EDIT owns its own clipboard writes. Never cache a module by PID or
+    // infer one from the foreground window after focus has moved.
+    if id == std::process::id() && raw.eq_ignore_ascii_case("SpaceTome") {
+        let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+        if let Some(source) = module(Window::at(root)) {
+            return source.to_owned();
+        }
+    }
+    resolve(id, raw)
+}
+
 pub(super) fn resolve(id: u32, raw: &str) -> String {
     let Some(app) = identify(id).filter(|a| source_key(&a.name).eq_ignore_ascii_case(raw)) else {
         return raw.to_owned();
@@ -256,6 +295,23 @@ mod tests {
             name: name.into(),
         }
     }
+    #[test]
+    fn modules_have_separate_sources_and_share_the_host_exclusion() {
+        let mut prefs = Settings::default();
+        let panel = module(Window::Panel).unwrap();
+        assert_eq!(module(Window::Clip), Some(CLIP));
+        assert_eq!(source_label(CLIP), "剪藏");
+        assert_eq!(module(Window::Color), Some("调色"));
+        assert!(module(Window::External).is_none() && module(Window::Exclusive).is_none());
+        prefs.excluded = "剪藏".into();
+        assert!(excluded(&prefs, CLIP) && !excluded(&prefs, panel));
+        prefs.excluded = "SpaceTome.exe".into();
+        for key in [CLIP, panel, "调色", "取色"] {
+            assert!(excluded(&prefs, key));
+        }
+        assert!(!excluded(&prefs, "SpaceNotes"));
+    }
+
     #[test]
     fn resolves_only_a_matching_live_runtime_owner() {
         let child = app(4, 30, WEBVIEW);

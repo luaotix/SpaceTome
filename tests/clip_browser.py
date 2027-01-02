@@ -17,7 +17,7 @@ import uuid
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from clip_station import wait, png, snapshot, Source, card_text, metric, card_click
+from clip_station import wait, png, snapshot, Source, card_text, metric, card_click, post_key
 from SpaceData.packed import migrate
 from desktop import Child, c, u, w, get_pid, find, post, send, visible, get_rect, get_child, text
 from daily_station import prepare, server as service
@@ -182,6 +182,58 @@ def browser_copy(exe, url, root, source, after):
         except subprocess.TimeoutExpired:
             browser.terminate()
             browser.wait(timeout=5)
+
+
+def clip_fields(root,db,view,profile):
+    # Real Win32 EDIT controls, including a surrogate pair and a line break.
+    def select_copy(control, value):
+        edit = get_child(view,control)
+        wait(lambda:visible(edit),'visible editor')
+        buf = c.create_unicode_buffer(value)
+        _check(send(edit,12,0,c.addressof(buf)))
+        send(edit,0xb1,1,2)
+        post_key(view,65,ctrl=True,target=edit)
+        assert send(edit,0xb0,0,0)==(len(value.encode('utf-16-le'))//2)<<16
+        assert not metric(view,3) and text(edit)==value.replace('\r\n','\n')
+        post_key(view,67,ctrl=True,target=edit)
+        def recorded():
+            with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+                row=conn.execute('SELECT f.body,i.source FROM items i JOIN finder f ON f.rowid=i.id ORDER BY i.recent DESC LIMIT 1').fetchone()
+                return row[1] if row and row[0].replace('\r\n','\n')==value.replace('\r\n','\n') else None
+        actual=wait(recorded,'Ctrl+C from native edit '+str(control))
+        assert actual=='SpaceTome.Clip|剪藏',actual
+        assert text(edit)==value.replace('\r\n','\n')
+        return edit
+
+    post_key(view,70,ctrl=True)
+    search=select_copy(501,'试读手记 😀')
+    _check(send(search,12,0,c.addressof(c.create_unicode_buffer(''))))
+    wait(lambda:metric(view,8)>1,'clear query')
+    post_key(view,78,ctrl=True)
+    editor=select_copy(503,'正文选段\r\n第二行 😀')
+    post_key(view,27,target=editor)
+    wait(lambda:not visible(editor),'dismiss draft')
+    card_click(view,30)
+    wait(lambda:card_text(view,profile).startswith('正文选段'),'copied draft appears')
+    card_click(view,36)
+    wait(lambda:metric(view,12) and metric(view,8)==2,'filter both clip controls')
+    # Same publisher PID, different owning window. Copy from the launcher's
+    # own EDIT while the clipboard window remains the active surface.
+    panel=wait(lambda:find("SpaceTome.Launcher",None),'same process launcher')
+    assert get_pid(panel,None)==get_pid(view,None)
+    field=wait(lambda:get_child(panel,700),'panel query')
+    term=c.create_unicode_buffer('同进程主面板测试')
+    _check(send(field,12,0,c.addressof(term)))
+    send(field,0xb1,0,-1)
+    send(field,0x301,0,0)
+    def from_panel():
+        with closing(sqlite3.connect(db.as_uri()+"?mode=ro",uri=True)) as conn:
+            return conn.execute('SELECT title,source FROM items ORDER BY recent DESC LIMIT 1').fetchone()
+    wait(lambda:from_panel()==(term.value,'SpaceTome.Panel|主面板'),'owner beats foreground within one PID')
+    assert metric(view,12) and metric(view,8)==2
+    print('PASS clipboard owner distinguishes main panel from active clipboard window')
+    snapshot(view,root,2,'clip-module.png')
+    print('PASS Ctrl+A and Ctrl+C in search and phrase editors, separate module filter')
 
 
 def embedded_sources(root,db,view,profile):
@@ -537,6 +589,7 @@ def exercise():
         wait(lambda:metric(view,13)>=3,'visible image, link and rich cards ready')
         snapshot(view,root,2,'clip-cards.png')
         embedded_sources(root,db,view,profile)
+        clip_fields(root,db,view,profile)
         print("PASS Chrome and Edge copied image and address bar into SpaceData")
     finally:
         server.shutdown()
